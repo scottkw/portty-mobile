@@ -65,3 +65,25 @@ The resize claim is bit 0 of payload byte 4 of a `0x11` frame, i.e. a sixth byte
 - `ris-replay.json`, `wrapped-replay.json`, `softwrap-replay.json`, `charset-link-replay.json`: replay streams for `ResumeTrackerTests` here and the SwiftTerm rendering test in plan 01-10.
 - `preview-frames.json`, `path-click.json`: 0x21 and 0x20 frame decoding in `RelayFrameTests`; the replay meta frame in `path-click.json` is the first frame of every reconstructed replay.
 - `close_reasons.go.txt`: close-reason literals for `TerminalCloseVerdict`.
+
+## Live captures (Portty 2.0.1)
+
+Recorded on 2026-11-29 from the running Portty (`portty version`: `v2.0.1`) by `scripts/capture-fixtures.swift capture`, against a throwaway empty login-shell session in `/tmp`, never a working session. Not vendored from the Mac repo: these are real wire frames.
+
+| File | sha256 (first 16) | Scenarios |
+|------|-------------------|-----------|
+| `mac-v2.0.1/live-terminal.jsonl` | `9d1f018e7ebbe303` | `cold-join` (full replay, then one typed echo), `resume-delta` (resume = R = 1891, the ring end computed from the cold-join frames), `resume-stale` (resume = R + 1000000), `resize` (report, then claim 100x30, then claim back to 220x50), `share-stopped` (close 1000 "share stopped" after `portty unshare`) |
+| `mac-v2.0.1/live-desktop.jsonl` | `4de23b773f8b8925` | `desktop-hello` (native `/desktop/ws` hello exchange; no offer sent) |
+
+Line formats (`hex` is the whole frame, type byte included; read by `MacScript.terminalSteps` and `desktopSteps`, and by Phase 5 Demo Mode):
+
+- `{"scenario":S,"dir":"server"|"client","t":MS,"hex":HEX}`
+- `{"scenario":S,"dir":"client","t":0,"resume":N}` (resume marker, not a wire message)
+- `{"scenario":S,"dir":"server","t":MS,"close":CODE,"reason":R}`
+- `{"scenario":S,"dir":"server"|"client","t":MS,"text":TEXT}` (desktop)
+
+**Redaction.** Output (0x01) and title (0x03) payloads of each scenario are concatenated, every occurrence of the user name, full-name words, host names, tailnet label and the strings `.ts.net` and `/Users/` is replaced by a run of `x` of the same length (ASCII case-insensitive), and the result is split back at the original frame boundaries, so every frame length and every resume offset stays valid. Meta frames are not touched. Capabilities, URLs and the sessions-meta response are never written. `swift scripts/capture-fixtures.swift verify-redaction FILE...` is the gate and printed `REDACTION OK` for both files; the decoded text was also read once by hand (it holds a shell prompt, a `/private/tmp` working directory and the typed `echo portty-fixture`).
+
+**Offset check.** The Mac's offset meta matched `ResumeTracker` in the `resume-delta` scenario: the tracker fed the cold-join frames ends at 1891, and the Mac answered the resume at 1891 with `replay: delta` and an empty replay. The stale resume got `replay: full`. The 100x30 grid frame arrives only after the claim frame (sixth byte `0x01`), never after the plain report.
+
+Note: after the `resize` scenario's genuine resize the Mac replays the rendered screen rather than the raw ring, so the `share-stopped` replay differs in shape from `cold-join`.
