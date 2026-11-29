@@ -30,33 +30,54 @@ final class DiagnosticsModel {
     var rows: [DiagnosticsRow] = [DiagnosticsRow(id: .S1, title: "GET /api/sessions/meta")]
     var isRunning = false
 
+    /// The host value that selects the built-in fake Mac instead of the network.
+    static let scriptedHost = "scripted"
+    private var script = MacScript.demo
+
     init(host: String = UserDefaults.standard.string(forKey: DiagnosticsModel.hostKey) ?? "") {
         self.host = host
+    }
+
+    static func scripted() -> DiagnosticsModel {
+        DiagnosticsModel(host: scriptedHost)
+    }
+
+    static func scripted(probeDelay: Duration) -> DiagnosticsModel {
+        let model = scripted()
+        model.script.probeDelay = probeDelay
+        return model
     }
 
     func saveHost() {
         UserDefaults.standard.set(host, forKey: Self.hostKey)
     }
 
+    /// Rows never run concurrently: a call while a run is in progress is ignored.
     func run(_ id: DiagnosticsRow.ID) async {
+        guard !isRunning else { return }
         isRunning = true
+        defer { isRunning = false }
         await perform(id)
-        isRunning = false
     }
 
     func runAll() async {
+        guard !isRunning else { return }
         isRunning = true
-        for row in rows { await perform(row.id) }
-        isRunning = false
+        defer { isRunning = false }
+        for row in rows {
+            if Task.isCancelled { break }
+            await perform(row.id)
+        }
     }
 
     private func perform(_ id: DiagnosticsRow.ID) async {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
         rows[index].status = .running
         let start = ContinuousClock.now
-        let (status, detail) = await execute(id)
+        let (result, detail) = await execute(id)
         let elapsed = start.duration(to: .now)
-        rows[index].status = status
+        // Cancelling a run interrupts the row it was on, whatever error the transport surfaced.
+        rows[index].status = Task.isCancelled && result != .pass ? .interrupted : result
         rows[index].detail = detail
         rows[index].ms = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
     }
@@ -69,17 +90,23 @@ final class DiagnosticsModel {
     }
 
     private func runS1() async -> (RowStatus, String) {
-        let macHost: MacHost
-        do {
-            macHost = try MacHost(host)
-        } catch {
-            return (.fail, "invalid host")
+        let backend: any MacBackend
+        if host.lowercased() == Self.scriptedHost {
+            backend = ScriptedMacBackend(script: script)
+        } else {
+            do {
+                backend = LiveMacBackend(host: try MacHost(host))
+            } catch {
+                return (.fail, "invalid host")
+            }
         }
         do {
-            let probe = try await LiveMacBackend(host: macHost).probe()
+            let probe = try await backend.probe()
             return (.pass, "sessions=\(probe.sessions.count) desktopAlways=\(probe.desktopAlways)")
         } catch let error as MacBackendError {
             return (.fail, Self.describe(error))
+        } catch is CancellationError {
+            return (.interrupted, "cancelled")
         } catch {
             return (.fail, "error: \(type(of: error))")
         }
