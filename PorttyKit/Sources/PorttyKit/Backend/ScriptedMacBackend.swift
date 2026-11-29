@@ -1,0 +1,188 @@
+import Foundation
+
+/// One step of a scripted conversation. `server` and `close` play without waiting; `expectClient`
+/// suspends the script until the app sends a message and fails the stream when the predicate says no.
+public enum ScriptStep: Sendable {
+    case server(WireMessage)
+    case expectClient(String, @Sendable (WireMessage) -> Bool)
+    case close(code: Int, reason: String)
+}
+
+public enum ScriptError: Error, Equatable {
+    case unexpectedClientMessage(String)
+}
+
+/// A fake Mac: what it answers to each MacBackend call. Ships in the app (Phase 5 Demo Mode reuses it).
+public struct MacScript: Sendable {
+    public var probe: MacProbe
+    public var probeDelay: Duration
+    public var sessionCaps: [String: String]
+    public var desktopCap: String?
+    public var terminal: [ScriptStep]
+    public var desktop: [ScriptStep]
+
+    public init(
+        probe: MacProbe,
+        probeDelay: Duration = .zero,
+        sessionCaps: [String: String],
+        desktopCap: String?,
+        terminal: [ScriptStep],
+        desktop: [ScriptStep]
+    ) {
+        self.probe = probe
+        self.probeDelay = probeDelay
+        self.sessionCaps = sessionCaps
+        self.desktopCap = desktopCap
+        self.terminal = terminal
+        self.desktop = desktop
+    }
+
+    private static func json(_ prefix: UInt8, _ body: String) -> WireMessage {
+        .binary(Data([prefix]) + Data(body.utf8))
+    }
+
+    /// Hand-written from the join sequence and desktop handshake in 01-RESEARCH (Wire Format C and D).
+    /// The session url uses the reserved .invalid domain so no real host name enters source.
+    public static let demo = MacScript(
+        probe: MacProbe(
+            sessions: [SessionMeta(id: "demo", name: "demo", status: "running", url: "https://demo.invalid:7444/sessions/demo")],
+            desktopAlways: true
+        ),
+        sessionCaps: ["demo": "SCRIPTED-SESSION-CAP-7f3a"],
+        desktopCap: "SCRIPTED-DESKTOP-CAP-91c2",
+        terminal: [
+            .server(.binary(Data([0x02, 0x00, 0x50, 0x00, 0x18]))),
+            .server(json(0x20, #"{"replay":"full"}"#)),
+            .server(.binary(Data([0x01]) + Data("demo$ ".utf8))),
+            .server(json(0x20, #"{"offset":7}"#)),
+            .expectClient("ping", { $0 == .binary(Data([0x12])) }),
+            .server(.binary(Data([0x04]))),
+            .expectClient("ping", { $0 == .binary(Data([0x12])) }),
+            .server(.binary(Data([0x04]))),
+        ],
+        desktop: [
+            .expectClient("hello", isClientHello),
+            .server(.text(#"{"type":"hello","v":1,"viewer":"0123456789abcdef","caps":{"video":1,"input":1},"rights":{"control":true,"clipboard":true,"surface":true},"version":"scripted"}"#)),
+        ]
+    )
+}
+
+private let isClientHello: @Sendable (WireMessage) -> Bool = { message in
+    guard case .text(let text) = message else { return false }
+    do {
+        let object = try JSONSerialization.jsonObject(with: Data(text.utf8))
+        guard let fields = object as? [String: Any] else { return false }
+        return fields["type"] as? String == "hello" && fields["v"] as? Int == 1
+    } catch {
+        return false
+    }
+}
+
+public struct ScriptedMacBackend: MacBackend {
+    private let script: MacScript
+
+    public init(script: MacScript) {
+        self.script = script
+    }
+
+    public func probe() async throws -> MacProbe {
+        try await Task.sleep(for: script.probeDelay)
+        return script.probe
+    }
+
+    public func mintSessionCap(sessionID: String) async throws -> Capability {
+        guard let token = script.sessionCaps[sessionID] else { throw MacBackendError.notShared }
+        return Capability(token: token)
+    }
+
+    public func mintDesktopCap() async throws -> Capability {
+        guard let token = script.desktopCap else { throw MacBackendError.desktopOff }
+        return Capability(token: token)
+    }
+
+    public func openTerminal(sessionID: String, cap: Capability, resume: UInt64?) async throws -> any WireConnection {
+        guard script.sessionCaps[sessionID] == cap.token else {
+            throw MacBackendError.handshakeRefused(status: 403, porttyMarker: true)
+        }
+        return await ScriptedConnection(steps: script.terminal).started()
+    }
+
+    public func openDesktopSignal(cap: Capability) async throws -> any WireConnection {
+        guard script.desktopCap == cap.token else {
+            throw MacBackendError.handshakeRefused(status: 403, porttyMarker: true)
+        }
+        return await ScriptedConnection(steps: script.desktop).started()
+    }
+}
+
+private actor ScriptedConnection: WireConnection {
+    nonisolated let events: AsyncThrowingStream<WireEvent, Error>
+    private let continuation: AsyncThrowingStream<WireEvent, Error>.Continuation
+    private var steps: [ScriptStep]
+    private var closed = false
+
+    init(steps: [ScriptStep]) {
+        let (stream, continuation) = AsyncThrowingStream<WireEvent, Error>.makeStream()
+        self.events = stream
+        self.continuation = continuation
+        self.steps = steps
+        // The consumer cancelling or dropping the stream closes the connection.
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.terminated() }
+        }
+    }
+
+    /// Plays the opening server steps (an actor init cannot run isolated code).
+    func started() -> Self {
+        advance()
+        return self
+    }
+
+    /// Plays steps until the script needs the client to speak, closes, or runs out (then stays open).
+    private func advance() {
+        while !closed, let step = steps.first {
+            switch step {
+            case .server(let message):
+                steps.removeFirst()
+                continuation.yield(.message(message))
+            case .expectClient:
+                return
+            case .close(let code, let reason):
+                steps.removeFirst()
+                closed = true
+                continuation.yield(.closed(code: code, reason: reason))
+                continuation.finish()
+            }
+        }
+    }
+
+    func send(_ message: WireMessage) throws {
+        guard !closed else { throw MacBackendError.unreachable("connectionClosed") }
+        guard case .expectClient(let label, let matches)? = steps.first else {
+            fail(ScriptError.unexpectedClientMessage("unscripted"))
+            return
+        }
+        guard matches(message) else {
+            fail(ScriptError.unexpectedClientMessage(label))
+            return
+        }
+        steps.removeFirst()
+        advance()
+    }
+
+    func close() {
+        guard !closed else { return }
+        closed = true
+        continuation.yield(.closed(code: 1000, reason: ""))
+        continuation.finish()
+    }
+
+    private func fail(_ error: ScriptError) {
+        closed = true
+        continuation.finish(throwing: error)
+    }
+
+    private func terminated() {
+        closed = true
+    }
+}
