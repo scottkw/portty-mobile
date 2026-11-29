@@ -65,10 +65,11 @@ IPAS=(build/testflight/export/*.ipa)
 shopt -u nullglob
 [ "${#IPAS[@]}" -eq 1 ] || { echo "Expected exactly one IPA, found ${#IPAS[@]}" >&2; exit 1; }
 IPA="${IPAS[0]}"
-INFO="$(unzip -p "$IPA" 'Payload/*.app/Info.plist')"
-IPA_BUILD="$(plutil -extract CFBundleVersion raw - <<<"$INFO")"
+# Info.plist is binary: pipe it, a shell variable would drop its NUL bytes.
+ipa_plist() { unzip -p "$IPA" 'Payload/*.app/Info.plist' | plutil -extract "$1" raw -; }
+IPA_BUILD="$(ipa_plist CFBundleVersion)"
 [ "$IPA_BUILD" = "$BUILD_NUMBER" ] || { echo "IPA CFBundleVersion $IPA_BUILD != $BUILD_NUMBER" >&2; exit 1; }
-echo "Build $BUILD_NUMBER, version $(plutil -extract CFBundleShortVersionString raw - <<<"$INFO"), commit $(git rev-parse --short HEAD)"
+echo "Build $BUILD_NUMBER, version $(ipa_plist CFBundleShortVersionString), commit $(git rev-parse --short HEAD)"
 
 [ "$MODE" = export ] && exit 0
 
