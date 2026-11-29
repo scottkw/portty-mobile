@@ -1,0 +1,34 @@
+{"name":"hello-viewer","dir":"viewer","valid":true,"wire":{"type":"hello","v":1,"caps":{"video":1,"input":1}}}
+{"name":"surfaces-request","dir":"viewer","valid":true,"wire":{"type":"surfaces"}}
+{"name":"select-main","dir":"viewer","valid":true,"wire":{"type":"select","kind":"display","id":0}}
+{"name":"select-window","dir":"viewer","valid":true,"wire":{"type":"select","kind":"window","id":4242}}
+{"name":"clip-get","dir":"viewer","valid":true,"wire":{"type":"clip_get","xid":"c1"}}
+{"name":"clip-put-0","dir":"viewer","valid":true,"wire":{"type":"clip_put","xid":"p1","seq":0,"total":2,"len":7,"text":"hel"}}
+{"name":"clip-put-1","dir":"viewer","valid":true,"wire":{"type":"clip_put","xid":"p1","seq":1,"total":2,"len":7,"text":"lo, "}}
+{"name":"hello-server","dir":"server","valid":true,"wire":{"type":"hello","v":1,"viewer":"0123456789abcdef","caps":{"video":1,"input":1},"rights":{"control":true,"clipboard":true,"surface":true}}}
+{"name":"surfaces","dir":"server","valid":true,"wire":{"type":"surfaces","displays":[{"id":1,"name":"Main Display","w":1470,"h":956,"main":true},{"id":2,"name":"Display 2","w":1920,"h":1080,"main":false}],"windows":[{"id":4242,"app":"Terminal","title":"zsh","name":"Terminal \u2014 zsh"}]}}
+{"name":"surfaces-error","dir":"server","valid":true,"wire":{"type":"surfaces","error":"list_failed"}}
+{"name":"surface-window","dir":"server","valid":true,"wire":{"type":"surface","e":2,"kind":"window","id":4242,"name":"Terminal \u2014 zsh","w":1280,"h":800,"reason":""}}
+{"name":"surface-fallback","dir":"server","valid":true,"wire":{"type":"surface","e":3,"kind":"display","id":1,"name":"Main Display","w":1470,"h":956,"reason":"window_closed"}}
+{"name":"select-failed","dir":"server","valid":true,"wire":{"type":"select_failed","code":"switch_failed"}}
+{"name":"clip-data","dir":"server","valid":true,"wire":{"type":"clip_data","xid":"c1","seq":0,"total":1,"len":5,"text":"hello"}}
+{"name":"clip-result-ok","dir":"server","valid":true,"wire":{"type":"clip_result","xid":"c1","outcome":"ok"}}
+{"name":"clip-result-concealed","dir":"server","valid":true,"wire":{"type":"clip_result","xid":"c1","outcome":"concealed"}}
+{"name":"clip-result-waiting","dir":"server","valid":true,"wire":{"type":"clip_result","xid":"c1","outcome":"waiting_approval"}}
+{"name":"hello-viewer-audio","dir":"viewer","valid":true,"wire":{"type":"hello","v":1,"caps":{"video":1,"input":1,"audio":1}}}
+{"name":"hello-server-audio","dir":"server","valid":true,"wire":{"type":"hello","v":1,"viewer":"0123456789abcdef","caps":{"video":1,"input":1,"audio":1},"rights":{"control":true,"clipboard":true,"surface":true}}}
+{"name":"state-audio-failed","dir":"server","valid":true,"wire":{"type":"state","state":"streaming","viewers":1,"locked":false,"audio":"failed"}}
+{"name":"quality-slow-true","dir":"server","valid":true,"wire":{"type":"quality","slow":true}}
+{"name":"quality-slow-false","dir":"server","valid":true,"wire":{"type":"quality","slow":false}}
+{"name":"hello-server-unlock","dir":"server","valid":true,"wire":{"type":"hello","v":1,"viewer":"0123456789abcdef","caps":{"video":1,"input":1,"audio":1,"unlock":1},"rights":{"control":true,"clipboard":true,"surface":true}}}
+{"name":"unlock-unlocking","dir":"server","valid":true,"wire":{"type":"unlock","state":"unlocking","failures":0}}
+{"name":"unlock-unlocked","dir":"server","valid":true,"wire":{"type":"unlock","state":"unlocked","failures":0,"by_portty":true}}
+{"name":"unlock-idle","dir":"server","valid":true,"wire":{"type":"unlock","state":"idle","failures":0}}
+{"name":"unlock-retrying","dir":"server","valid":true,"wire":{"type":"unlock","state":"retrying","failures":0}}
+{"name":"unlock-failed","dir":"server","valid":true,"wire":{"type":"unlock","state":"failed","failures":1}}
+{"name":"unlock-rate-limited","dir":"server","valid":true,"wire":{"type":"unlock","state":"rate_limited","failures":1,"wait_ms":3000}}
+{"name":"unlock-paused","dir":"server","valid":true,"wire":{"type":"unlock","state":"paused","failures":3,"wait_ms":900000}}
+{"name":"unlock-refused-caps-lock","dir":"server","valid":true,"wire":{"type":"unlock","state":"refused","failures":0,"reason":"caps_lock"}}
+{"name":"unlock-refused-unmappable","dir":"server","valid":true,"wire":{"type":"unlock","state":"refused","failures":0,"reason":"unmappable"}}
+{"name":"unlock-unavailable-accessibility","dir":"server","valid":true,"wire":{"type":"unlock","state":"unavailable","failures":0,"reason":"accessibility"}}
+{"name":"unlock-error","dir":"server","valid":true,"wire":{"type":"unlock","state":"error","failures":0}}
