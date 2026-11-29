@@ -1,0 +1,4 @@
+[
+  {"id": "s1", "name": "build", "status": "running", "url": "https://mac.example.invalid:7444/sessions/s1"},
+  {"id": "s2", "name": "notes", "status": "running", "url": "https://mac.example.invalid:7444/sessions/s2"}
+]
