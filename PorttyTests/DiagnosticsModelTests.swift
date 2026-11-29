@@ -50,4 +50,132 @@ struct DiagnosticsModelTests {
         await first.value
         #expect(!model.isRunning)
     }
+
+    // MARK: Terminal rows (S2, S3, S3b, S3c, S4)
+
+    private func row(_ model: DiagnosticsModel, _ id: RowID) -> DiagnosticsRow {
+        model.rows.first { $0.id == id }!
+    }
+
+    @Test func scriptedRunAllPassesTerminalRows() async {
+        let model = DiagnosticsModel.scripted()
+        await model.runAll()
+        let s2 = row(model, .S2)
+        #expect(s2.status == .pass)
+        #expect(s2.detail.contains("capLength=25"))
+        #expect(s2.detail.contains("session=demo"))
+        let s3 = row(model, .S3)
+        #expect(s3.status == .pass)
+        #expect(s3.detail.contains("replay=full"))
+        #expect(s3.detail.contains("offset=7"))
+        #expect(row(model, .S3b).status == .skip)
+        let s3c = row(model, .S3c)
+        #expect(s3c.status == .skip)
+        #expect(s3c.detail == "not needed: S3 passed")
+        #expect(row(model, .S4).status == .skip)
+    }
+
+    @Test func resultsNeverContainTheScriptedCapabilities() async {
+        let model = DiagnosticsModel.scripted()
+        await model.runAll()
+        let json = model.resultsJSON()
+        #expect(!json.contains("SCRIPTED-SESSION-CAP-7f3a"))
+        #expect(!json.contains("SCRIPTED-DESKTOP-CAP-91c2"))
+    }
+
+    @Test func undecodableMetaFailsS3AsBadMeta() async {
+        let model = DiagnosticsModel.scripted(terminal: [Data([0x20, 0x7B])])
+        await model.run(.S3)
+        let s3 = row(model, .S3)
+        #expect(s3.status == .fail)
+        #expect(s3.detail.contains("badMeta"))
+    }
+
+    @Test func missingPongFailsS3AfterTheDeadline() async {
+        let grid = Data([0x02, 0x00, 0x50, 0x00, 0x18])
+        let replay = Data([0x20]) + Data(#"{"replay":"full"}"#.utf8)
+        let offset = Data([0x20]) + Data(#"{"offset":7}"#.utf8)
+        let model = DiagnosticsModel.scripted(terminal: [grid, replay, offset])
+        model.pongDeadline = .milliseconds(200)
+        await model.run(.S3)
+        let s3 = row(model, .S3)
+        #expect(s3.status == .fail)
+        #expect(s3.detail.contains("pong timeout"))
+    }
+
+    @Test func absentTargetSessionFailsS2WithoutMinting() async {
+        let model = DiagnosticsModel.scripted()
+        model.sessionName = "not-listed"
+        await model.run(.S2)
+        let s2 = row(model, .S2)
+        #expect(s2.status == .fail)
+        #expect(s2.detail.contains("target-session-not-shared"))
+        #expect(!s2.detail.contains("capLength"))
+    }
+
+    // MARK: Desktop rows (S5, S6, S7, S3d, S8)
+
+    @Test func scriptedRunAllPassesDesktopRows() async {
+        let model = DiagnosticsModel.scripted()
+        await model.runAll()
+        let s6 = row(model, .S6)
+        #expect(s6.status == .pass)
+        #expect(s6.detail.contains("capLength=25"))
+        #expect(s6.detail.contains("video: manual"))
+        let s8 = row(model, .S8)
+        #expect(s8.status == .pass)
+        #expect(s8.detail.contains("version=scripted"))
+        #expect(s8.detail.contains("viewer=0123456789abcdef"))
+        for id in [RowID.S5, .S7, .S3d] {
+            #expect(row(model, id).status == .skip)
+            #expect(row(model, id).detail == "manual")
+        }
+    }
+
+    @Test func serverHelloWithWrongVersionFailsS8() async {
+        let hello = #"{"type":"hello","v":2,"viewer":"0123456789abcdef","caps":{"video":1}}"#
+        let model = DiagnosticsModel.scripted(desktop: [hello])
+        await model.run(.S8)
+        let s8 = row(model, .S8)
+        #expect(s8.status == .fail)
+        #expect(s8.detail.contains("version"))
+    }
+
+    @Test func silentMacFailsS8WithHelloTimeout() async {
+        let model = DiagnosticsModel.scripted(desktop: [])
+        model.helloDeadline = .milliseconds(200)
+        await model.run(.S8)
+        let s8 = row(model, .S8)
+        #expect(s8.status == .fail)
+        #expect(s8.detail.contains("hello timeout"))
+    }
+
+    @Test func humanAnswersLandInTheResultsJSON() async throws {
+        let model = DiagnosticsModel.scripted()
+        model.setHuman(.S5, "Prompt at S3")
+        model.setHuman(.S6, "Yes")
+        model.setHuman(.S7, "No")
+        model.setHuman(.S3d, "Yes")
+        model.setHuman(.S4, "Yes")
+        await model.runAll()
+        // An answered manual row keeps its answer; runAll does not overwrite it with "manual".
+        #expect(row(model, .S7).human == "No")
+        #expect(row(model, .S7).status == .fail)
+        #expect(row(model, .S5).status == .pass)
+        let object = try JSONSerialization.jsonObject(with: Data(model.resultsJSON().utf8)) as! [String: Any]
+        let rows = object["rows"] as! [[String: Any]]
+        func human(_ id: String) -> String? { rows.first { $0["id"] as? String == id }?["human"] as? String }
+        #expect(human("S5") == "Prompt at S3")
+        #expect(human("S6") == "Yes")
+        #expect(human("S7") == "No")
+        #expect(human("S3d") == "Yes")
+        #expect(human("S4") == "Yes")
+    }
+
+    @Test func runAllLeavesNoRowInItsInitialState() async {
+        let model = DiagnosticsModel.scripted()
+        await model.runAll()
+        #expect(model.rows.allSatisfy { $0.status != .pending && $0.status != .running })
+        #expect(model.rows.map(\.id) == RowID.allCases)
+    }
 }

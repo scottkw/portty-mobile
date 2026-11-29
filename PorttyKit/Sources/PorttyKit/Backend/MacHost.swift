@@ -27,8 +27,8 @@ public struct MacHost: Sendable, Hashable {
 
     public var origin: String { "https://\(fqdn):\(Self.port)" }
 
-    public func httpsURL(path: String) -> URL {
-        url(scheme: "https", path: path, query: [])
+    public func httpsURL(path: String, query: [URLQueryItem] = []) -> URL {
+        url(scheme: "https", path: path, query: query)
     }
 
     public func webSocketURL(path: String, query: [URLQueryItem]) -> URL {

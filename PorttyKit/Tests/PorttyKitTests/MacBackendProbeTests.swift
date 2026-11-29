@@ -27,6 +27,12 @@ struct MacBackendProbeTests {
         #expect(url.path == "/sessions/s1/ws")
     }
 
+    @Test func httpsURLCarriesAQueryForThePageGate() throws {
+        let host = try MacHost("a.b")
+        let url = host.httpsURL(path: "/desktop/", query: [URLQueryItem(name: "cap", value: "x.y")])
+        #expect(url.absoluteString == "https://a.b:7444/desktop/?cap=x.y")
+    }
+
     @Test(arguments: ["", "   "])
     func emptyHostIsRejected(raw: String) {
         #expect(throws: MacHostError.empty) { try MacHost(raw) }
