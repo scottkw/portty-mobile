@@ -146,6 +146,16 @@ struct SwiftTermReplayTests {
         }
     }
 
+    @Test("ris-replay: cursor after live bytes", arguments: Fixtures.ris)
+    func risLive(_ c: RisCase) throws {
+        try known("ris-replay/\(c.name)/live") {
+            let r = Replayer(cols: c.cols, rows: c.rows)
+            try r.feed(c.replay)
+            try r.feed(c.live)
+            #expect(r.cursor == c.cursorAfter)
+        }
+    }
+
     // wrapped-replay.json (one object)
 
     @Test("wrapped-replay: replay screen, cursor and history")
@@ -157,6 +167,18 @@ struct SwiftTermReplayTests {
             #expect(r.screen == f.screen)
             #expect(r.cursor == f.cursor)
             #expect(r.history(f.historyTail.count) == f.historyTail)
+        }
+    }
+
+    @Test("wrapped-replay: screen and cursor after live redraw")
+    func wrappedLive() throws {
+        let f = Fixtures.wrapped
+        try known("wrapped-replay/wrapped/live") {
+            let r = Replayer(cols: f.cols, rows: f.rows)
+            try r.feed(f.replay)
+            try r.feed(f.live)
+            #expect(r.screen == f.screenAfter)
+            #expect(r.cursor == f.cursorAfter)
         }
     }
 
@@ -194,5 +216,59 @@ struct SwiftTermReplayTests {
             #expect(r.screen == host.screen)
             #expect(r.cursor == host.cursor)
         }
+    }
+
+    @Test("charset-link-replay: live bytes continue in the host's charset and link", arguments: Fixtures.charset)
+    func charsetLive(_ c: CharsetCase) async throws {
+        let host = Replayer(cols: c.cols, rows: c.rows)
+        try host.feed(c.host)
+        try host.feed(c.live)
+
+        let r = Replayer(cols: c.cols, rows: c.rows)
+        let seen = OscLog()
+        let observation = r.terminal.observeOscEvents(codes: [8]) { seen.add(String(decoding: $0.payload, as: UTF8.self)) }
+        let sentinel = r.terminal.observeOscEvents(codes: [7777]) { _ in seen.markDone() }
+        try r.feed(c.replay)
+        try r.feed(c.live)
+        r.terminal.feed(text: "\u{1b}]7777;\u{7}")
+        try await seen.waitUntilDone() // events are delivered on a private serial queue, in order
+        withExtendedLifetime((observation, sentinel)) {}
+
+        known("charset-link-replay/\(c.name)/live") {
+            #expect(r.screen == host.screen)
+            #expect(r.cursor == host.cursor)
+            #expect(r.screen.joined(separator: "\n").contains(c.want))
+            #expect(seen.events == c.osc8)
+            // Every OSC 8 SwiftTerm parses must also resolve as a link target on the cells it covers.
+            let uri = c.osc8.compactMap { $0.split(separator: ";", maxSplits: 1).last.map(String.init) }.first { $0.count > 1 }
+            #expect((uri != nil) == !c.osc8.isEmpty)
+            if let uri,
+               let line = r.screen.firstIndex(where: { $0.contains(c.want) }),
+               let range = r.screen[line].range(of: c.want) {
+                let start = r.screen[line].distance(from: r.screen[line].startIndex, to: range.lowerBound)
+                for col in start..<start + c.want.count {
+                    let target = r.terminal.link(at: .screen(Position(col: col, row: line)), mode: .explicitOnly)
+                    #expect(target == uri, "link target at col \(col)")
+                }
+            }
+        }
+    }
+}
+
+private final class OscLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var log: [String] = []
+    private var done = false
+
+    func add(_ event: String) { lock.withLock { log.append(event) } }
+    func markDone() { lock.withLock { done = true } }
+    var events: [String] { lock.withLock { log } }
+
+    func waitUntilDone() async throws {
+        for _ in 0..<500 {
+            if lock.withLock({ done }) { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        Issue.record("OSC event delivery did not complete within 5 s")
     }
 }
