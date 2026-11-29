@@ -7,3 +7,4 @@ xcuserdata/
 PorttyKit/.build/
 PorttyKit/.swiftpm/
 .swiftpm/
+.claude/worktrees/
