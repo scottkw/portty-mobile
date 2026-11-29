@@ -123,3 +123,89 @@ struct RelayFrameTests {
         #expect(TerminalCloseVerdict.classify(code: code, reason: reason) == expected)
     }
 }
+
+// MARK: Mac tag artifacts (v2.0.0, and the byte-identical v2.0.1 copies)
+
+private struct PathClickFixture: Decodable {
+    struct Frames: Decodable {
+        let replayMetaHex: String
+        let noticeUnsupportedHex: String
+        let noticeTooLargeHex: String
+    }
+    let frames: Frames
+}
+
+private struct PreviewFixture: Decodable {
+    struct Case: Decodable {
+        let name: String
+        let frame: String
+    }
+    let cases: [Case]
+}
+
+private struct CloseReasonLiteralError: Error { let name: String; let count: Int }
+
+extension RelayFrameTests {
+    // internal/relay/protocol_test.go lines 214-255 (TestPathClickFrames_Fixture) pins these hex frames
+    // byte for byte against the Mac's own MakeMeta.
+    @Test(arguments: Fixtures.tags)
+    func pathClickMetaFramesDecode(tag: String) throws {
+        let frames = try Fixtures.decode(PathClickFixture.self, tag, "path-click.json").frames
+        #expect(try ServerFrame.decode(Fixtures.hex(frames.replayMetaHex))
+            == .meta(MetaPayload(replay: .full, pathClick: true)))
+        #expect(try ServerFrame.decode(Fixtures.hex(frames.noticeUnsupportedHex))
+            == .meta(MetaPayload(notice: "path-unsupported")))
+        #expect(try ServerFrame.decode(Fixtures.hex(frames.noticeTooLargeHex))
+            == .meta(MetaPayload(notice: "path-too-large")))
+    }
+
+    // frontend/src/lib/__tests__/fixtures/preview-frames.json: seven 0x21 frames (header and chunk cases).
+    @Test(arguments: Fixtures.tags)
+    func previewFramesDecodeToPreviewPayload(tag: String) throws {
+        let cases = try Fixtures.decode(PreviewFixture.self, tag, "preview-frames.json").cases
+        #expect(cases.count == 7)
+        for c in cases {
+            let frame = try Fixtures.base64(c.frame)
+            #expect(frame.first == 0x21, "\(c.name)")
+            #expect(try ServerFrame.decode(frame) == .preview(Data(frame.dropFirst())), "\(c.name)")
+        }
+    }
+
+    // internal/relay/close_reasons.go at v2.0.0 lines 13-21 (literals) and 27-31 (IsTerminalClose). The
+    // literals are read from the vendored file, so a renamed or duplicated constant fails here, not silently.
+    private func closeReasonLiteral(_ name: String, in source: String) throws -> String {
+        let pattern = try Regex("(?m)^\\s*\(name)\\s*=\\s*\"([^\"]*)\"")
+        let found = source.matches(of: pattern)
+        guard found.count == 1, let literal = found[0].output[1].substring else {
+            throw CloseReasonLiteralError(name: name, count: found.count)
+        }
+        return String(literal)
+    }
+
+    @Test(arguments: Fixtures.tags)
+    func closeReasonLiteralsFromTheMacSourceClassify(tag: String) throws {
+        let source = try #require(String(data: Fixtures.data(tag, "close_reasons.go.txt"), encoding: .utf8))
+        let shareStopped = try closeReasonLiteral("CloseReasonShareStopped", in: source)
+        let sessionEnded = try closeReasonLiteral("CloseReasonSessionEnded", in: source)
+        let serviceRestart = try closeReasonLiteral("CloseReasonServiceRestart", in: source)
+        #expect(TerminalCloseVerdict.classify(code: 1000, reason: shareStopped) == .final(.shareStopped))
+        #expect(TerminalCloseVerdict.classify(code: 1000, reason: sessionEnded) == .final(.sessionEnded))
+        #expect(TerminalCloseVerdict.classify(code: 1012, reason: serviceRestart) == .retry)
+    }
+
+    @Test func missingOrDuplicateCloseReasonLiteralFailsLoudly() {
+        #expect(throws: CloseReasonLiteralError.self) {
+            try closeReasonLiteral("CloseReasonShareStopped", in: "const CloseReasonOther = \"x\"")
+        }
+        #expect(throws: CloseReasonLiteralError.self) {
+            try closeReasonLiteral("A", in: "A = \"1\"\nA = \"2\"")
+        }
+    }
+
+    // frontend/src/lib/__tests__/closeReasons.test.ts lines 12-19 (isTerminalClose vectors) and line 66
+    // ("other account" is client-only, never terminal from the wire).
+    @Test(arguments: [(1000, "detach"), (1000, "other account"), (1006, "share stopped"), (1008, "too slow")])
+    func referenceClientRetryVectors(code: Int, reason: String) {
+        #expect(TerminalCloseVerdict.classify(code: code, reason: reason) == .retry)
+    }
+}
