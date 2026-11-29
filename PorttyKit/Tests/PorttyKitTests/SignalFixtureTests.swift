@@ -57,7 +57,7 @@ private let signalFiles = ["signal-v1.jsonl", "signal-guest-v1.jsonl"]
 @Suite("SignalFixtureTests")
 struct SignalFixtureTests {
     /// Decodes every line of `file` in `tag`; returns the decoded values (messages, or closes as nil).
-    private func checkFile(_ tag: String, _ file: String) throws -> [SignalMessage?] {
+    func checkFile(_ tag: String, _ file: String) throws -> [SignalMessage?] {
         let all = try lines(tag, file)
         #expect(!all.isEmpty)
         var decoded: [SignalMessage?] = []
@@ -82,6 +82,23 @@ struct SignalFixtureTests {
             decoded.append(message)
         }
         return decoded
+    }
+
+    // Hand-written from manager.go at v2.0.1 lines 113-154 (msgHello .. msgError), not recorded; see Fixtures/README.md.
+    @Test func handwrittenLinesDecodeToTheirCaseAndRoundTrip() throws {
+        let all = try lines("mac-v2.0.1", "handwritten-signal.jsonl")
+        #expect(all.map(\.name) == ["offer", "answer", "ping", "pong", "size", "error-version"])
+        let decoded = try checkFile("mac-v2.0.1", "handwritten-signal.jsonl")
+        #expect(
+            decoded == [
+                .offer(.init(sdp: "v=0\r\ns=-\r\n")), .answer(.init(sdp: "v=0\r\ns=-\r\n")),
+                .ping(.init(n: 7)), .pong(.init(n: 7)), .size(.init(w: 1470, h: 956)),
+                .error(.init(code: "version")),
+            ])
+    }
+
+    @Test func offerWithoutSDPThrows() {
+        #expect(throws: (any Error).self) { try SignalMessage.decode(text: #"{"type":"offer"}"#) }
     }
 
     @Test(arguments: Fixtures.tags, signalFiles)

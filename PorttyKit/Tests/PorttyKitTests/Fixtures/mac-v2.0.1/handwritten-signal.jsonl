@@ -1,0 +1,6 @@
+{"name":"offer","dir":"viewer","valid":true,"wire":{"type":"offer","sdp":"v=0\r\ns=-\r\n"}}
+{"name":"answer","dir":"server","valid":true,"wire":{"type":"answer","sdp":"v=0\r\ns=-\r\n"}}
+{"name":"ping","dir":"viewer","valid":true,"wire":{"type":"ping","n":7}}
+{"name":"pong","dir":"server","valid":true,"wire":{"type":"pong","n":7}}
+{"name":"size","dir":"server","valid":true,"wire":{"type":"size","w":1470,"h":956}}
+{"name":"error-version","dir":"server","valid":true,"wire":{"type":"error","code":"version"}}

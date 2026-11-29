@@ -32,6 +32,14 @@ Byte copies of artifacts from the Portty Mac repo, taken with `git show <tag>:<p
 | v2.0.1 | `path-click.json` | `frontend/src/lib/__tests__/fixtures/path-click.json` | `484edebe94a37b29` |
 | v2.0.1 | `close_reasons.go.txt` | `internal/relay/close_reasons.go` | `70bcf00096206059` |
 
+## Hand-written (not vendored)
+
+| Directory | File | Source | sha256 |
+|-----------|------|--------|--------|
+| `mac-v2.0.1/` | `handwritten-signal.jsonl` | hand-written from `internal/desktop/manager.go` at v2.0.1 (msgAnswer, msgSize, msgPong, msgError and the `inbound` offer and ping fields, lines 113-163), **not recorded from a Mac** | `c8e1669a184d0444` |
+
+The frozen signalling fixtures lack offer, answer, ping, pong, size and error lines; this file adds one of each in the same `{"name","dir","valid","wire"}` format, for `SignalFixtureTests` (plan 01-09). It is not in `FixtureParityTests` and has no v2.0.0 copy.
+
 `close_reasons.go.txt` is a byte copy of the Go source; the `.txt` suffix marks it as test data. `RelayFrameTests` reads the three `CloseReason*` literals from it at test time.
 
 ## What changed between v2.0.0 and v2.0.1
