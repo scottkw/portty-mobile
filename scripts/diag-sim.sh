@@ -8,6 +8,26 @@ ARG=$1
 cd "$(dirname "$0")/.."
 mkdir -p build/diag
 
+# bounded SECONDS CMD...: run CMD, stop only that child if it outlives the limit (exit 124).
+# Wave 1 saw `simctl launch` hang forever on a wedged Simulator; this never touches the Simulator itself.
+bounded() {
+  local limit=$1 t=0 pid
+  shift
+  "$@" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$t" -ge "$limit" ]; then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      echo "timed out after ${limit}s: $*" >&2
+      return 124
+    fi
+    sleep 1
+    t=$((t + 1))
+  done
+  wait "$pid"
+}
+
 xcodebuild build -project Portty.xcodeproj -scheme Portty -configuration Debug \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
   -derivedDataPath build/dd -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
@@ -19,11 +39,12 @@ UDID=$(xcrun simctl list devices available \
   | sort -V | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
 [ -n "$UDID" ] || { echo "no iPhone 17 simulator found" >&2; exit 1; }
 
-xcrun simctl bootstatus "$UDID" -b > /dev/null
-xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/Portty.app
+bounded 300 xcrun simctl bootstatus "$UDID" -b > /dev/null
+bounded 120 xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/Portty.app
 
 # The exit status is judged from the PORTTY-DIAG line, not from simctl.
-xcrun simctl launch --console-pty --terminate-running-process "$UDID" app.portty.mobile \
+# 240 s: longer than the app's own 180 s watchdog, so a healthy run is never cut short.
+bounded 240 xcrun simctl launch --console-pty --terminate-running-process "$UDID" app.portty.mobile \
   -diagnostics-autorun "$ARG" > "build/diag/$ARG.log" 2>&1 || true
 
 tr -d '\r' < "build/diag/$ARG.log" | grep -a '^PORTTY-DIAG {' | tail -1 | sed 's/^PORTTY-DIAG //' > "build/diag/$ARG.json" || true
