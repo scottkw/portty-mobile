@@ -1,0 +1,3 @@
+{"scenario":"desktop-hello","dir":"client","t":18,"text":"{\"type\":\"hello\",\"v\":1,\"caps\":{\"video\":1,\"input\":1}}"}
+{"scenario":"desktop-hello","dir":"server","t":19,"text":"{\"type\":\"hello\",\"v\":1,\"viewer\":\"cc844410167f2748\",\"caps\":{\"audio\":1,\"input\":1,\"unlock\":1,\"video\":1},\"rights\":{\"clipboard\":true,\"control\":true,\"surface\":true},\"version\":\"v2.0.1\"}"}
+{"scenario":"desktop-hello","dir":"server","t":540,"close":1000,"reason":""}
