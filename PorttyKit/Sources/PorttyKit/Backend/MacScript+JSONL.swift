@@ -66,7 +66,9 @@ extension MacScript {
     }
 
     private static func bytes(_ hex: String, line: Int) throws -> Data {
-        guard hex.count.isMultiple(of: 2) else { throw JSONLError.malformedLine(line: line) }
+        // UInt8(_:radix:) also accepts a leading "+" or "-", so check for ASCII hex digits first (WR-08).
+        guard hex.utf8.allSatisfy({ ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66) || ($0 >= 0x41 && $0 <= 0x46) }), hex.count.isMultiple(of: 2)
+        else { throw JSONLError.malformedLine(line: line) }
         var out = Data()
         var index = hex.startIndex
         while index < hex.endIndex {

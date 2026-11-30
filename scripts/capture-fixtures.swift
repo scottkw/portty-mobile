@@ -32,7 +32,8 @@ func hexString(_ data: Data) -> String {
 }
 
 func hexData(_ text: String) -> Data? {
-    guard text.count.isMultiple(of: 2) else { return nil }
+    // UInt8(_:radix:) also accepts a leading "+" or "-", so check for ASCII hex digits first (WR-08).
+    guard text.utf8.allSatisfy({ ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66) || ($0 >= 0x41 && $0 <= 0x46) }), text.count.isMultiple(of: 2) else { return nil }
     var bytes: [UInt8] = []
     var index = text.startIndex
     while index < text.endIndex {

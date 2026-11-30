@@ -37,6 +37,8 @@ struct MacScriptJSONLTests {
     @Test(arguments: [
         #"{"scenario":"a","dir":"server","t":1,"hex":"zz"}"#,
         #"{"scenario":"a","dir":"server","t":1,"hex":"abc"}"#,
+        #"{"scenario":"a","dir":"server","t":1,"hex":"+f"}"#,
+        #"{"scenario":"a","dir":"server","t":1,"hex":"-0"}"#,
         #"{"scenario":"a","dir":"mac","t":1,"hex":"01"}"#,
         #"{"scenario":"a","dir":"server","t":1}"#,
         #"{"scenario":"a","dir":"server","t":1,"hex":"01","text":"x"}"#,
