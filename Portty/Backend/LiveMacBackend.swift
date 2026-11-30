@@ -375,7 +375,17 @@ private final class NetworkWire: WireConnection, @unchecked Sendable {
         defer { watchdog.cancel() }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
-                wire.state.withLock { $0.openWaiter = waiter }
+                // An already-cancelled task runs onCancel first and records the outcome; resume from it
+                // instead of waiting on a connection that was cancelled before start() (WR-04).
+                let early: Result<Void, Error>? = wire.state.withLock { state in
+                    if let outcome = state.openOutcome { return outcome }
+                    state.openWaiter = waiter
+                    return nil
+                }
+                if let early {
+                    waiter.resume(with: early)
+                    return
+                }
                 wire.connection.stateUpdateHandler = { [weak wire] newState in wire?.handle(newState) }
                 wire.connection.start(queue: wire.queue)
             }
