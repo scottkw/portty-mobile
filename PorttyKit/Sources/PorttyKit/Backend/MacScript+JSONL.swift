@@ -11,6 +11,7 @@ import Foundation
 extension MacScript {
     public enum JSONLError: Error, Equatable {
         case malformedLine(line: Int)
+        case unknownScenario(String)
     }
 
     public static func terminalSteps(jsonl: String, scenario: String) throws -> [ScriptStep] {
@@ -62,6 +63,8 @@ extension MacScript {
                 steps.append(.close(code: code, reason: reason))
             }
         }
+        // A mistyped scenario would otherwise script a connection that never emits or closes.
+        guard !steps.isEmpty else { throw JSONLError.unknownScenario(scenario) }
         return steps
     }
 

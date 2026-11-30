@@ -49,6 +49,12 @@ struct MacScriptJSONLTests {
         #expect(throws: MacScript.JSONLError.self) { try MacScript.terminalSteps(jsonl: line, scenario: "a") }
     }
 
+    @Test func unknownScenarioThrows() {
+        #expect(throws: MacScript.JSONLError.unknownScenario("cold-joinn")) {
+            try MacScript.terminalSteps(jsonl: jsonl, scenario: "cold-joinn")
+        }
+    }
+
     @Test func malformedLineInAnotherScenarioStillThrows() {
         let bad = #"{"scenario":"b","dir":"server","t":1,"hex":"zz"}"#
         #expect(throws: MacScript.JSONLError.self) { try MacScript.terminalSteps(jsonl: bad, scenario: "a") }
