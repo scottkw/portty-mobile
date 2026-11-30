@@ -11,7 +11,7 @@ platform :ios do
     upload_to_testflight(
       api_key: api_key,
       ipa: ENV.fetch("IPA_PATH"),
-      skip_waiting_for_build_processing: true, # default waits; true saves billed minutes
+      skip_waiting_for_build_processing: false, # wait, so an upload App Store Connect rejects fails this job (WR-01)
       distribute_external: false
     )
   end

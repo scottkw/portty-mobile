@@ -69,8 +69,9 @@ jobs:
       - run: scripts/ci-install-signing.sh
       - name: Signed Release archive and export
         run: |
-          # Run number x 100 + attempt: a re-run never repeats a build number.
-          BUILD_NUMBER=$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+          # UTC epoch minutes, the same scheme as scripts/local-testflight.sh: one monotonic source for both
+          # upload paths, so neither can be rejected as lower than the other (WR-01).
+          BUILD_NUMBER=$(($(date -u +%s) / 60))
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           xcodebuild archive -project Portty.xcodeproj -scheme Portty -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Portty.xcarchive" \
