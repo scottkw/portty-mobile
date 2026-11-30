@@ -57,6 +57,13 @@ struct DiagnosticsModelTests {
         model.rows.first { $0.id == id }!
     }
 
+    @Test func originControlPassesOnlyOnAnUnmarked403() throws {
+        #expect(try DiagnosticsModel.originControlDetail(status: 403, marker: false) == "refused status=403")
+        #expect(throws: RowFailure.self) { try DiagnosticsModel.originControlDetail(status: nil, marker: false) }
+        #expect(throws: RowFailure.self) { try DiagnosticsModel.originControlDetail(status: 403, marker: true) }
+        #expect(throws: RowFailure.self) { try DiagnosticsModel.originControlDetail(status: 401, marker: false) }
+    }
+
     @Test func scriptedRunAllPassesTerminalRows() async {
         let model = DiagnosticsModel.scripted()
         await model.runAll()

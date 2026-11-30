@@ -264,12 +264,21 @@ final class DiagnosticsModel {
                 await connection.close()
                 // Contradicts origin_mw.go: a RULE 0 surprise for the SUMMARY, not a pass.
                 throw RowFailure("origin-not-enforced")
-            } catch MacBackendError.handshakeRefused(let status, _) {
-                guard let status else { return "refused, status unavailable" }
-                guard status == 403 else { throw RowFailure("refused with status \(status), expected 403") }
-                return "refused status=403"
+            } catch MacBackendError.handshakeRefused(let status, let marker) {
+                return try Self.originControlDetail(status: status, marker: marker)
             }
         }
+    }
+
+    /// Only positive evidence passes (WR-07). requireAllowedOrigin is outermost and answers a missing Origin
+    /// with a bare 403 "forbidden" and no X-Portty header; the marker is set only by the identity gate behind
+    /// it. So 403 without the marker is the Origin refusal, 403 with it means the request got past the Origin
+    /// check, and a nil status proves nothing (any handshake failure produces it).
+    static func originControlDetail(status: Int?, marker: Bool) throws -> String {
+        guard let status else { throw RowFailure("refused, status unavailable (assumption A2), inconclusive") }
+        guard status == 403 else { throw RowFailure("refused with status \(status), expected 403") }
+        guard !marker else { throw RowFailure("refused 403 by the identity gate (X-Portty), not by the Origin check") }
+        return "refused status=403"
     }
 
     private func runS3c() async -> (RowStatus, String) {
