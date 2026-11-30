@@ -162,6 +162,7 @@ private final class URLSessionWire: NSObject, WireConnection, URLSessionWebSocke
         var completed = false
         var completionError: Error?
         var receiveEnded = false
+        var finished = false
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -253,7 +254,10 @@ private final class URLSessionWire: NSObject, WireConnection, URLSessionWebSocke
 
     private func finishIfDone() {
         let outcome: (closed: (code: Int, reason: String)?, error: Error?)? = state.withLock { state in
-            guard state.receiveEnded, state.completed else { return nil }
+            // Claim `finished` in the same acquisition that reads the flags, so the receive loop and the
+            // delegate completion cannot both emit a terminal event (WR-06).
+            guard state.receiveEnded, state.completed, !state.finished else { return nil }
+            state.finished = true
             if let info = state.closeInfo { return (info, nil) }
             if state.closedByUs { return ((1000, ""), nil) }
             if let error = state.completionError { return (nil, error) }
