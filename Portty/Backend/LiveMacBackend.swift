@@ -199,19 +199,27 @@ private final class URLSessionWire: NSObject, WireConnection, URLSessionWebSocke
             self?.task?.cancel()
         }
         defer { watchdog.cancel() }
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
-                let early: Result<Void, Error>? = state.withLock { state in
-                    if let outcome = state.openOutcome { return outcome }
-                    state.openWaiter = waiter
-                    return nil
+        do {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
+                    let early: Result<Void, Error>? = state.withLock { state in
+                        if let outcome = state.openOutcome { return outcome }
+                        state.openWaiter = waiter
+                        return nil
+                    }
+                    if let early { waiter.resume(with: early) }
+                    task.resume()
                 }
-                if let early { waiter.resume(with: early) }
-                task.resume()
+            } onCancel: {
+                resolveOpen(.failure(CancellationError()))
+                task.cancel()
             }
-        } onCancel: {
-            resolveOpen(.failure(CancellationError()))
-            task.cancel()
+        } catch {
+            // The receive loop never starts, so finishIfDone() would never invalidate: a failed open
+            // would keep the session (and its strong delegate, this object) alive forever (WR-03).
+            session.invalidateAndCancel()
+            continuation.finish(throwing: error)
+            throw error
         }
         Task { [weak self] in await self?.receiveLoop() }
     }
