@@ -57,16 +57,16 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.TESTFLIGHT_UPLOAD == 'true'
     runs-on: xcode-27
     timeout-minutes: 45
-    env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-      DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
-      DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
-      PROVISIONING_PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+    # Secrets are scoped to the single step that reads each one (WR-02): the archive step compiles third-party
+    # packages with -skipPackagePluginValidation and must not see the p8 or the p12 password.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: scripts/ci-install-signing.sh
+      - name: Install signing material
+        env:
+          DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
+          DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
+          PROVISIONING_PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+        run: scripts/ci-install-signing.sh
       - name: Signed Release archive and export
         run: |
           # UTC epoch minutes, the same scheme as scripts/local-testflight.sh: one monotonic source for both
@@ -81,6 +81,10 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Portty.xcarchive" \
             -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist ExportOptions.plist
       - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
         run: |
           printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           chmod 600 "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
