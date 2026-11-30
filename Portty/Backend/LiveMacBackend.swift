@@ -451,13 +451,20 @@ private final class NetworkWire: WireConnection, @unchecked Sendable {
     }
 
     private func receiveNext() {
-        connection.receiveMessage { [weak self] data, context, _, error in
+        connection.receiveMessage { [weak self] data, context, isComplete, error in
             guard let self else { return }
             if let error {
                 self.fail(MacBackendError.unreachable("nw-\(Self.name(error))"))
                 return
             }
             let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+            // No frame and no data on a completed read is end of stream (peer dropped TCP without a close
+            // frame); re-arming here would spin hot (WR-05).
+            if metadata == nil, data == nil, isComplete {
+                self.end(closed: self.state.withLock { $0.closedByUs } ? (1000, "") : (1005, ""))
+                self.connection.cancel()
+                return
+            }
             switch metadata?.opcode {
             case .binary?:
                 self.continuation.yield(.message(.binary(data ?? Data())))
