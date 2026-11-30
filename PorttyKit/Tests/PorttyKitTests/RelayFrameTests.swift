@@ -22,6 +22,19 @@ struct RelayFrameTests {
         #expect(try ServerFrame.decode(Data([0x02, 0x01, 0x2C, 0x00, 0x02])) == .grid(cols: 300, rows: 2))
     }
 
+    @Test(arguments: [
+        [0x02, 0x00, 0x00, 0x00, 0x18], [0x02, 0x00, 0x50, 0x00, 0x00],
+        [0x02, 0xFF, 0xFF, 0xFF, 0xFF], [0x02, 0x03, 0xE9, 0x00, 0x18], [0x02, 0x00, 0x50, 0x03, 0xE9],
+    ] as [[UInt8]])
+    func gridFrameOutsideSaneBoundsThrows(bytes: [UInt8]) {
+        #expect(throws: RelayDecodeError.badGrid) { try ServerFrame.decode(Data(bytes)) }
+    }
+
+    @Test func gridFrameAtTheBoundsDecodes() throws {
+        #expect(try ServerFrame.decode(Data([0x02, 0x00, 0x01, 0x00, 0x01])) == .grid(cols: 1, rows: 1))
+        #expect(try ServerFrame.decode(Data([0x02, 0x03, 0xE8, 0x03, 0xE8])) == .grid(cols: 1000, rows: 1000))
+    }
+
     @Test(arguments: [[0x02], [0x02, 0x00, 0x50], [0x02, 0x00, 0x50, 0x00]] as [[UInt8]])
     func shortGridFrameThrows(bytes: [UInt8]) {
         #expect(throws: RelayDecodeError.truncated(type: 0x02)) { try ServerFrame.decode(Data(bytes)) }

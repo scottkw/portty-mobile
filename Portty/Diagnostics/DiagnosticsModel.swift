@@ -631,6 +631,7 @@ private actor TerminalObservation {
         case .truncated(let type): return "truncatedFrame type=\(type)"
         case .badMeta: return "badMeta"
         case .badTitle: return "badTitle"
+        case .badGrid: return "badGrid"
         }
     }
 }

@@ -34,10 +34,15 @@ public enum RelayDecodeError: Error, Equatable, Sendable {
     case truncated(type: UInt8)
     case badMeta(String)
     case badTitle
+    case badGrid
 }
 
 /// A frame the Mac sends on the terminal WebSocket; the first byte is the type.
 public enum ServerFrame: Sendable, Equatable {
+    /// Sanity bound on a host grid, per axis. The Mac itself clamps to 500x200 (hub.go MaxGridCols/Rows);
+    /// 1000 matches its handoff bound and keeps a hostile Mac from driving SwiftTerm to a huge allocation.
+    public static let maxGridDimension: UInt16 = 1000
+
     case output(Data)
     case grid(cols: UInt16, rows: UInt16)
     case title(String)
@@ -56,7 +61,11 @@ public enum ServerFrame: Sendable, Equatable {
             // MakeResizeFrame, protocol.go lines 64-70: big-endian cols then rows.
             guard payload.count >= 4 else { throw RelayDecodeError.truncated(type: type) }
             let b = [UInt8](payload.prefix(4))
-            return .grid(cols: UInt16(b[0]) << 8 | UInt16(b[1]), rows: UInt16(b[2]) << 8 | UInt16(b[3]))
+            let cols = UInt16(b[0]) << 8 | UInt16(b[1]), rows = UInt16(b[2]) << 8 | UInt16(b[3])
+            guard (1...maxGridDimension).contains(cols), (1...maxGridDimension).contains(rows) else {
+                throw RelayDecodeError.badGrid
+            }
+            return .grid(cols: cols, rows: rows)
         case 0x03:
             guard let text = String(data: payload, encoding: .utf8) else { throw RelayDecodeError.badTitle }
             return .title(text)
