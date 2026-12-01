@@ -17,24 +17,28 @@ extension MacHost {
 struct HostListView: View {
     let directory: HostDirectory
     @State private var showingAdd = false
+    @State private var replacingKind: TailscaleCredential.Kind?
     @State private var didFirstRefresh = false
 
     var body: some View {
         NavigationStack {
             List {
                 if let banner = directory.credentialBanner {
-                    // Plan 02-15 adds Replace Key with the credential form it opens.
                     Section {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(banner.title).font(.headline)
-                                Text(banner.body).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(banner.title).font(.headline)
+                                    Text(banner.body).foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(TerminalPresentation.StatusRole.attention.color)
                             }
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(TerminalPresentation.StatusRole.attention.color)
+                            .accessibilityElement(children: .combine)
+                            Button("Replace Key") { replacingKind = directory.credential?.kind }
+                                .buttonStyle(.borderedProminent)
                         }
-                        .accessibilityElement(children: .combine)
                     }
                 }
                 if directory.refreshFailed {
@@ -74,7 +78,22 @@ struct HostListView: View {
                 TerminalScreen(route: route, directory: directory)
             }
             .sheet(isPresented: $showingAdd) {
-                TypedMacForm(directory: directory) { showingAdd = false }
+                AddMacsSheet(directory: directory)
+            }
+            .sheet(isPresented: Binding(get: { replacingKind != nil }, set: { if !$0 { replacingKind = nil } })) {
+                if let kind = replacingKind {
+                    // Replace mode: the stored credential stays until Tailscale accepts the new one.
+                    NavigationStack {
+                        CredentialForm(directory: directory, kind: kind, replacing: true, draft: AddMacsDraft()) {
+                            replacingKind = nil
+                        }
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { replacingKind = nil } }
+                        }
+                    }
+                    .presentationDetents([.medium, .large])
+                    .presentationSizing(.form)
+                }
             }
         }
     }
@@ -123,55 +142,6 @@ extension CredentialBanner {
         switch self {
         case .expiring: "Replace it to keep finding new Macs."
         case .expired: "Your cached and typed Macs still work. Replace the key to find new Macs."
-        }
-    }
-}
-
-/// Plan 02-10 moves this into the Add Macs sheet with the UI-SPEC example-name copy.
-struct TypedMacForm: View {
-    let directory: HostDirectory
-    let done: () -> Void
-    @State private var name = ""
-    @State private var error: TypedHostError?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Mac name", text: $name)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit(add)
-                    if let error {
-                        Text(Self.message(error)).foregroundStyle(.red)
-                    }
-                }
-                Section {
-                    Button("Add Mac", action: add)
-                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .navigationTitle("Add Mac")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Cancel", action: done) }
-        }
-    }
-
-    private func add() {
-        do {
-            try directory.addTyped(name)
-            done()
-        } catch {
-            self.error = error
-        }
-    }
-
-    private static func message(_ error: TypedHostError) -> String {
-        switch error {
-        case .empty: "Enter your Mac's name."
-        case .duplicate: "That Mac is already in your list."
-        case .invalid: "Enter the full name of your Mac."
         }
     }
 }
