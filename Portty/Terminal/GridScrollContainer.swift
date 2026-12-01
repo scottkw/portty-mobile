@@ -5,9 +5,10 @@ import UIKit
 /// Keeps the terminal at exactly the Mac's grid and lets the user pan across it. The terminal view derives its own
 /// grid from its frame, so the frame is set to the host grid in points (plus 1 pt so rounding never loses a column)
 /// and nothing else ever sizes the emulator. One finger pans sideways (this scroll view only scrolls horizontally;
-/// SwiftTerm keeps one-finger vertical drags for scrollback and program scroll). Two fingers pan both axes, which is
-/// the only way to reach the top rows of a grid taller than the screen. A pinch scales the view live and reports the
-/// final font size once, when it ends.
+/// SwiftTerm keeps one-finger vertical drags for scrollback and program scroll), except in a mouse-reporting program,
+/// where one finger belongs to the program (A7, device spike). Two fingers always pan both axes: the only sideways pan
+/// in those programs and the only way to reach the top rows of a grid taller than the screen. A pinch scales the view
+/// live once it reaches another whole point and reports the final font size once, when it ends.
 final class GridScrollContainer: UIScrollView {
     let terminalView: TerminalView
     private(set) var hostGrid: GridSize?
@@ -21,8 +22,19 @@ final class GridScrollContainer: UIScrollView {
     /// user input, keyboard show and rotation resume it.
     private(set) var autoFollow = true
 
+    /// The program asked for mouse reports: one-finger drags go to it, so the one-finger sideways pan is off and taps
+    /// show a highlight where the click landed.
+    var mouseReportingActive = false {
+        didSet { panGestureRecognizer.isEnabled = !mouseReportingActive }
+    }
+
+    /// The tap highlight on screen, if any.
+    private(set) weak var tapHighlight: UIView?
+
     private let arbiter = GestureArbiter()
     private var pinchStartSize = FitMaths.defaultFontSize
+    /// The pinch reached another whole point at least once; until then it is a two-finger pan, not a zoom.
+    private var pinchEngaged = false
     private var lastBoundsSize = CGSize.zero
 
     init(terminalView: TerminalView) {
@@ -37,6 +49,9 @@ final class GridScrollContainer: UIScrollView {
         // The built-in pan is the one-finger sideways pan; two fingers belong to the recognizer below.
         panGestureRecognizer.maximumNumberOfTouches = 1
         panGestureRecognizer.addTarget(self, action: #selector(oneFingerPanChanged(_:)))
+        // Two fingers belong to this container (device finding 2): SwiftTerm's own scroll pan took two-finger drags as
+        // vertical scrollback, so the two-finger pan never ran. SwiftTerm only ever changes its minimum touch count.
+        terminalView.panGestureRecognizer.maximumNumberOfTouches = 1
 
         let twoFinger = UIPanGestureRecognizer(target: self, action: #selector(twoFingerPan(_:)))
         twoFinger.minimumNumberOfTouches = 2
@@ -47,6 +62,14 @@ final class GridScrollContainer: UIScrollView {
         pinch.delegate = arbiter
         addGestureRecognizer(pinch)
         arbiter.pair = (twoFinger, pinch)
+
+        // Watches taps without taking them from SwiftTerm, which sends the click to the program.
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = arbiter
+        addGestureRecognizer(tap)
+        arbiter.observer = tap
 
         NotificationCenter.default.addObserver(
             self, selector: #selector(keyboardWillShow), name: UIResponder.keyboardWillShowNotification, object: nil)
@@ -160,9 +183,13 @@ final class GridScrollContainer: UIScrollView {
 
     @objc private func twoFingerPan(_ pan: UIPanGestureRecognizer) {
         guard pan.state == .began || pan.state == .changed else { return }
-        autoFollow = false
-        let delta = pan.translation(in: self)
+        panByTwoFingers(pan.translation(in: self))
         pan.setTranslation(.zero, in: self)
+    }
+
+    /// Moves the view over the grid by a finger translation: sideways, and up and down for a grid taller than the screen.
+    func panByTwoFingers(_ delta: CGPoint) {
+        autoFollow = false
         let size = terminalView.bounds.size
         let viewport = viewportSize
         let maxX = max(0, size.width - viewport.width)
@@ -173,16 +200,26 @@ final class GridScrollContainer: UIScrollView {
     }
 
     @objc private func pinched(_ pinch: UIPinchGestureRecognizer) {
-        switch pinch.state {
+        handlePinch(pinch.state, scale: pinch.scale)
+    }
+
+    func handlePinch(_ state: UIGestureRecognizer.State, scale: CGFloat) {
+        switch state {
         case .began:
             pinchStartSize = Int(terminalView.font.pointSize.rounded())
+            pinchEngaged = false
         case .changed:
+            let size = FitMaths.pinchFontSize(start: pinchStartSize, scale: scale)
+            // A two-finger pan also moves the fingers apart a little; that is not a zoom (device finding 1).
+            pinchEngaged = pinchEngaged || size != pinchStartSize
+            guard pinchEngaged else { return }
             // Live feedback by transform only: no font change, no reflow until the pinch ends.
-            terminalView.transform = CGAffineTransform(scaleX: pinch.scale, y: pinch.scale)
-            onPinchProgress?(FitMaths.pinchFontSize(start: pinchStartSize, scale: pinch.scale))
+            terminalView.transform = CGAffineTransform(scaleX: scale, y: scale)
+            onPinchProgress?(size)
         case .ended:
             terminalView.transform = .identity
-            onPinchEnded?(FitMaths.pinchFontSize(start: pinchStartSize, scale: pinch.scale))
+            // The model claims only when this differs from the size in use.
+            onPinchEnded?(FitMaths.pinchFontSize(start: pinchStartSize, scale: scale))
         case .cancelled, .failed:
             terminalView.transform = .identity
             onPinchProgress?(nil)
@@ -192,15 +229,44 @@ final class GridScrollContainer: UIScrollView {
     }
 }
 
-/// Lets the container's two-finger pan and pinch run together and nothing else: SwiftTerm's own recognizers keep
-/// their default exclusivity.
+extension GridScrollContainer {
+    @objc fileprivate func tapped(_ tap: UITapGestureRecognizer) {
+        showTapFeedback(at: tap.location(in: self))
+    }
+
+    /// A 32 pt circle in the theme foreground at 25 % for 150 ms where a tap was sent to the program as a click
+    /// (UI-SPEC visible feedback; Phase 1 S4). Nothing when mouse reporting is off: the tap only focuses the terminal.
+    func showTapFeedback(at point: CGPoint) {
+        guard mouseReportingActive else { return }
+        tapHighlight?.removeFromSuperview()
+        let dot = UIView(frame: CGRect(x: 0, y: 0, width: 32, height: 32))
+        dot.center = point
+        dot.layer.cornerRadius = 16
+        dot.backgroundColor = terminalView.nativeForegroundColor.withAlphaComponent(0.25)
+        dot.isUserInteractionEnabled = false
+        addSubview(dot)
+        tapHighlight = dot
+        // Held for 150 ms, then a short fade: a fade only, so Reduce Motion needs no other path.
+        Task { [weak dot] in
+            try? await Task.sleep(for: .milliseconds(150))
+            UIView.animate(withDuration: 0.1) { dot?.alpha = 0 }
+            try? await Task.sleep(for: .milliseconds(100))
+            dot?.removeFromSuperview()
+        }
+    }
+}
+
+/// Lets the container's two-finger pan and pinch run together, and the tap observer run with anything. SwiftTerm's
+/// own recognizers keep their default exclusivity.
 private final class GestureArbiter: NSObject, UIGestureRecognizerDelegate {
     var pair: (UIGestureRecognizer, UIGestureRecognizer)?
+    var observer: UIGestureRecognizer?
 
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool {
+        if gestureRecognizer === observer || other === observer { return true }
         guard let pair else { return false }
         return (gestureRecognizer === pair.0 && other === pair.1) || (gestureRecognizer === pair.1 && other === pair.0)
     }

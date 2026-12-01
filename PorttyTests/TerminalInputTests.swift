@@ -430,7 +430,10 @@ struct TerminalInputTests {
         #expect(highlight.bounds.size == CGSize(width: 32, height: 32))
         #expect(highlight.center == CGPoint(x: 50, y: 60))
         #expect(!highlight.isUserInteractionEnabled)
-        #expect(await wait(.seconds(1)) { highlight.superview == nil })
+        // Held at least 150 ms; the upper bound is loose because parallel hosted tests share the main actor.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(highlight.superview === container)
+        #expect(await wait(.seconds(5)) { highlight.superview == nil })
     }
 
     @Test func jumpToBottomShowsWhenScrolledBackAndReturnsToLiveOutput() async throws {

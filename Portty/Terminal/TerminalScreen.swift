@@ -170,6 +170,21 @@ struct TerminalScreen: View {
                 }
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if model.showsJumpToBottom {
+                Button {
+                    model.jumpToBottom()
+                } label: {
+                    Image(systemName: "chevron.down.circle.fill").font(.title2).frame(width: 44, height: 44)
+                }
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .accessibilityLabel("Jump to Bottom")
+                .help("Jump to Bottom")
+                .padding(.trailing, 16)
+                .padding(.bottom, 8)
+                .transition(.opacity)
+            }
+        }
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
                 TerminalToast(text: toast).padding(.bottom, 16).transition(.opacity)
@@ -177,6 +192,7 @@ struct TerminalScreen: View {
         }
         .animation(.easeOut(duration: 0.2), value: presentation.banner)
         .animation(.easeOut(duration: 0.2), value: model.pasteWarning)
+        .animation(.easeOut(duration: 0.2), value: model.showsJumpToBottom)
         .animation(.easeOut(duration: 0.2), value: model.pinchHUD)
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .task(id: model.toast) {

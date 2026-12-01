@@ -34,6 +34,8 @@ final class TerminalSessionModel: TerminalViewDelegate {
     private(set) var pasteWarning = false
     /// Whether the terminal is first responder, for the toolbar keyboard toggle.
     private(set) var keyboardShown = false
+    /// The user scrolled back into the scrollback; the screen shows Jump to Bottom.
+    private(set) var showsJumpToBottom = false
     /// Session ended, and the user chose Show Last Screen.
     var showsLastScreen = false
     private(set) var prefersDarkChrome = false
@@ -89,6 +91,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
             self?.outbound.continuation.yield(.paste(bytes))
         }
         terminalView.onFocusChanged = { [weak self] focused in self?.keyboardShown = focused }
+        terminalView.onMouseReportingChanged = { [weak self] active in self?.container.mouseReportingActive = active }
         terminalView.font = TerminalTheme.font(macFamily: nil, size: fontSize)
         // Web viewer parity (RESEARCH Pattern 12).
         terminalView.changeScrollback(10_000)
@@ -217,7 +220,12 @@ final class TerminalSessionModel: TerminalViewDelegate {
 
     /// A pinch ended at `fontSize`: store it as this device's size, commit the font, keep the emulator at the Mac's
     /// grid, then claim the grid once with the fit for this screen. The new grid applies when the Mac echoes it.
+    /// An unchanged size stores and claims nothing: a two-finger pan also ends a pinch (device finding 1, TERM-05).
     func pinchEnded(fontSize: Int) {
+        guard fontSize != self.fontSize else {
+            pinchHUD = nil
+            return
+        }
         TerminalFontSize.setDeviceSize(fontSize, defaults: defaults)
         applyFont(fontSize)
         let viewport = container.viewportSize
@@ -269,6 +277,13 @@ final class TerminalSessionModel: TerminalViewDelegate {
         _ = keyboardShown ? terminalView.resignFirstResponder() : terminalView.becomeFirstResponder()
     }
 
+    /// Jump to Bottom: back to live output, and the view follows the cursor again.
+    func jumpToBottom() {
+        terminalView.scroll(toPosition: 1)
+        container.resumeAutoFollow()
+        showsJumpToBottom = false
+    }
+
     /// The only place a resize is requested. Returns whether it was queued (only while live).
     @discardableResult
     func claim(_ grid: GridSize) -> Bool {
@@ -315,7 +330,10 @@ final class TerminalSessionModel: TerminalViewDelegate {
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
     func setTerminalTitle(source: TerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-    func scrolled(source: TerminalView, position: Double) {}
+    /// Position 0 also means "no scrollback" (and the alternate screen), so it counts only when there is some.
+    func scrolled(source: TerminalView, position: Double) {
+        showsJumpToBottom = position < 1 && source.canScroll
+    }
     /// Bell banners are QUICK-04 (Phase 4).
     func bell(source: TerminalView) {}
     func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}

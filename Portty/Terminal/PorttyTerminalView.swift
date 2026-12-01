@@ -6,8 +6,11 @@ import UIKit
 /// `send(data:)` call, so the model sends one input frame per key (CONTEXT wire rule).
 final class PorttyTerminalView: TerminalView {
     private(set) var modifiers = KeyModifierState()
-    /// Whether the program asked for mouse reports (plan 02-14's gestures read it).
-    private(set) var mouseReportingActive = false
+    /// Whether the program asked for mouse reports; the container switches its pan rule and tap highlight on it.
+    private(set) var mouseReportingActive = false {
+        didSet { if oldValue != mouseReportingActive { onMouseReportingChanged?(mouseReportingActive) } }
+    }
+    var onMouseReportingChanged: ((Bool) -> Void)?
 
     var onModifiersChanged: (() -> Void)?
     /// Typing or a key press was dropped because the session is read-only.
