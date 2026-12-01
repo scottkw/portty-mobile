@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct PorttyApp: App {
+    @State private var directory = HostDirectory.live()
+
     init() {
         #if DIAGNOSTICS
         let arguments = ProcessInfo.processInfo.arguments
@@ -13,11 +15,7 @@ struct PorttyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if DIAGNOSTICS
-            DiagnosticsView()
-            #else
-            Text("Portty")
-            #endif
+            HostListView(directory: directory)
         }
     }
 }
