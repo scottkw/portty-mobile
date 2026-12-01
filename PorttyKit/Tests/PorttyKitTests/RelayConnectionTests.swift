@@ -311,6 +311,27 @@ struct RelayConnectionTests {
         await h.finish()
     }
 
+    /// CR-01: a reset on an open socket (lock, Wi-Fi blip) and a stale keep-alive mint that fails with -1005/54
+    /// both retry; neither ends the session as Sharing was turned off.
+    @Test func aStreamResetMidSessionRetriesInsteadOfEndingTheShare() async {
+        let backend = StubMacBackend([.connecting(), .failing(.unreachable(UnreachableKind.classify(
+            NetworkErrorShape(urlErrorCode: -1005, streamErrorDomain: 1, streamErrorCode: 54)
+        ))), .connecting()])
+        let h = Harness(backend)
+        await h.relay.start()
+        #expect(await until { h.log.states.contains(.open) })
+        await backend.connection(0).fail(MacBackendError.unreachable(.refused))
+        #expect(await until { h.log.states.last == .reconnecting(attempt: 0) })
+        await h.clock.advance(by: .seconds(1))
+        #expect(await until { await backend.mintCount == 2 })
+        #expect(await until { h.log.states.last == .reconnecting(attempt: 1) })
+        await h.clock.advance(by: .seconds(2))
+        #expect(await until { await backend.openCount == 2 })
+        #expect(await until { h.log.states.last == .open })
+        #expect(!h.log.states.contains(.final(.shareStopped)))
+        await h.finish()
+    }
+
     // MARK: Backoff reset
 
     @Test(arguments: [(10, 2), (30, 1)])

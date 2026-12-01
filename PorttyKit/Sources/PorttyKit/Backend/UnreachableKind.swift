@@ -30,8 +30,9 @@ public enum UnreachableKind: Sendable, Equatable, Hashable {
         switch shape.urlErrorCode {
         case -1004: return .refused
         case -1005:
-            // CFStream domain 1 is POSIX: 54 ECONNRESET and 61 ECONNREFUSED.
-            return domain == 1 && (code == 54 || code == 61) ? .refused : .connectionLost
+            // Never refused: the 54/61 rows were plain-HTTP loopback, and ECONNRESET is also what an established
+            // socket or a stale keep-alive POST gets on a blip (CR-01). An HTTPS refusal is -1004 or -1200/-9816.
+            return .connectionLost
         case -1200:
             // CFStream domain 3 is SSL: -9816 is a closed-by-peer handshake, which is what a refused port looks like over HTTPS.
             return domain == 3 && code == -9816 ? .refused : .tls

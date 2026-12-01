@@ -302,9 +302,9 @@ public actor RelayConnection {
                 }
             }
         } catch {
-            // shortcut: a transport error on the stream is classified like a connect error, so a refused or 403
-            // handshake that surfaces here ends the session; revisit if a device shows a stream error mid-session.
-            end = self.end(of: ReconnectPolicy.connectFailure(error))
+            // A stream that dies after the upgrade is never a verdict on the share: both wires surface a refused
+            // upgrade from openTerminal, so only a close frame or a dial error can end the session (CR-01).
+            end = .retry
         }
 
         if stopping {

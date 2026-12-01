@@ -7,8 +7,8 @@ struct UnreachableKindTests {
     @Test(arguments: [
         (-1004, nil, nil, UnreachableKind.refused),
         (-1200, 3, -9816, .refused),
-        (-1005, 1, 54, .refused),
-        (-1005, 1, 61, .refused),
+        (-1005, 1, 54, .connectionLost),
+        (-1005, 1, 61, .connectionLost),
         (-1005, nil, nil, .connectionLost),
         (-1005, 1, 32, .connectionLost),
         (-1200, 3, -9806, .tls),
