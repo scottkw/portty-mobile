@@ -86,7 +86,9 @@ public actor RelayConnection {
     private var supervisor: Task<Void, Never>?
     private var attemptTask: Task<AttemptEnd, Never>?
     private var watchdog: Task<Void, Never>?
-    private var stopping = false
+    private(set) var stopping = false
+    /// A start() that arrived while stop() was unwinding; honoured once the stop finishes (WR-01).
+    private var startAfterStop = false
     private var interrupt: Interrupt?
 
     // Reconnect bookkeeping
@@ -139,8 +141,13 @@ public actor RelayConnection {
     // MARK: Control
 
     /// Starts connecting. A second call while running does nothing, so there is never a second connection.
+    /// A call while stop() is still unwinding runs once that stop finishes.
     public func start() {
-        guard supervisor == nil, !stopping else { return }
+        if stopping {
+            startAfterStop = true
+            return
+        }
+        guard supervisor == nil else { return }
         attempt = 0
         resetAttemptOnRedial = false
         connectTimeouts = 0
@@ -150,6 +157,7 @@ public actor RelayConnection {
 
     /// Closes the socket and stops for good until `start()` is called again.
     public func stop() async {
+        startAfterStop = false
         guard let task = supervisor else { return }
         stopping = true
         supervisor = nil
@@ -158,6 +166,10 @@ public actor RelayConnection {
         cutWait()
         await task.value
         stopping = false
+        if startAfterStop {
+            startAfterStop = false
+            start()
+        }
     }
 
     public func send(input: Data) -> Bool {

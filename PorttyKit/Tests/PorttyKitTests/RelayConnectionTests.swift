@@ -615,6 +615,24 @@ struct RelayConnectionTests {
         await h.finish()
     }
 
+    /// WR-01: going back and reopening the same session while the old stop is still unwinding must not drop the
+    /// start and leave a stopped relay under a live screen.
+    @Test func aStartDuringAnUnwindingStopRunsOnceTheStopFinishes() async {
+        let backend = StubMacBackend([StubAttempt(open: .gate), .connecting()])
+        let h = Harness(backend)
+        await h.relay.start()
+        #expect(await until { await backend.openCount == 1 })
+        let stopping = Task { await h.relay.stop() }
+        #expect(await until { await h.relay.stopping })
+        await h.relay.start()
+        await backend.releaseGate()
+        await stopping.value
+        #expect(await until { await backend.openCount == 2 })
+        #expect(await until { h.log.states.last == .open })
+        #expect(backend.gauge.most == 1)
+        await h.finish()
+    }
+
     @Test func stopDuringABackoffWaitEndsWithoutAnotherMint() async {
         let backend = StubMacBackend()
         let h = Harness(backend)
