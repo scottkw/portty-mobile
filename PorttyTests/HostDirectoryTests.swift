@@ -466,4 +466,93 @@ struct HostDirectoryTests {
         #expect(!after.contains("tskey"))
         #expect(!after.contains("FAKEKEY"))
     }
+
+    // MARK: Presentation
+
+    static func entry(_ state: HostState?, seenPortty: Bool = true, desktopAlways: Bool = true, checking: Bool = false) throws -> HostEntry {
+        HostEntry(host: try MacHost("mac.example.invalid"), source: .typed,
+                  phase: checking ? .checking(lastKnown: state) : .resolved(try #require(state)),
+                  sessions: [], desktopAlways: desktopAlways, seenPortty: seenPortty)
+    }
+
+    @Test func eachStateHasItsSymbolRoleLabelAndExplanation() throws {
+        typealias Row = HostRowContent
+        #expect(Row.make(entry: try Self.entry(.ready)) ==
+            Row(statusLabel: "Ready", symbol: "checkmark.circle.fill", role: .good, explanation: nil, action: nil, desktopFooter: nil))
+        #expect(Row.make(entry: try Self.entry(.nothingShared, seenPortty: true)) ==
+            Row(statusLabel: "Nothing shared", symbol: "tray", role: .neutral,
+                explanation: "Portty is running, but nothing is shared from this Mac. Share a session in Portty on the Mac, then pull down to refresh.",
+                action: nil, desktopFooter: nil))
+        #expect(Row.make(entry: try Self.entry(.nothingShared, seenPortty: false)) ==
+            Row(statusLabel: "Nothing shared, or Portty isn't running", symbol: "tray", role: .neutral,
+                explanation: "This Mac refused the connection. Share a session in Portty on this Mac, or open Portty on it, then pull down to refresh.",
+                action: nil, desktopFooter: nil))
+        #expect(Row.make(entry: try Self.entry(.notRunningPortty)) ==
+            Row(statusLabel: "Not running Portty", symbol: "questionmark.app", role: .neutral,
+                explanation: "This device didn't answer like a Mac running Portty. Check the name, and that Portty 2.0 or later is running.",
+                action: nil, desktopFooter: nil))
+        #expect(Row.make(entry: try Self.entry(.otherAccount)) ==
+            Row(statusLabel: "Other account", symbol: "person.crop.circle.badge.exclamationmark", role: .attention,
+                explanation: "This Mac uses a different Tailscale account. Portty only opens Macs signed in to the same account. Sign in to the same account in the Tailscale app.",
+                action: nil, desktopFooter: nil))
+        #expect(Row.make(entry: try Self.entry(.tailscaleOff)) ==
+            Row(statusLabel: "Tailscale off", symbol: "network.slash", role: .attention,
+                explanation: "This device isn't connected to Tailscale. Open the Tailscale app and connect, then pull down to refresh.",
+                action: nil, desktopFooter: nil))
+        #expect(Row.make(entry: try Self.entry(.unreachable)) ==
+            Row(statusLabel: "Can't reach", symbol: "wifi.exclamationmark", role: .attention,
+                explanation: "The Mac didn't answer. It may be asleep or offline. Wake it, then check again.",
+                action: .checkAgain, desktopFooter: nil))
+    }
+
+    @Test func checkingShowsCheckingAndKeepsTheLastKnownRows() throws {
+        let fresh = HostRowContent.make(entry: try Self.entry(nil, checking: true))
+        #expect(fresh.statusLabel == "Checking...")
+        #expect(fresh.explanation == nil)
+        let cached = HostRowContent.make(entry: try Self.entry(.otherAccount, checking: true))
+        #expect(cached.statusLabel == "Checking...")
+        #expect(cached.explanation?.hasPrefix("This Mac uses a different Tailscale account.") == true)
+    }
+
+    @Test func desktopOffIsAFooterUnderAReadyMac() throws {
+        #expect(HostRowContent.make(entry: try Self.entry(.ready, desktopAlways: false)).desktopFooter ==
+            "Desktop is off. Turn on Always-available desktop in Portty on the Mac to open its screen.")
+        #expect(HostRowContent.make(entry: try Self.entry(.ready, desktopAlways: true)).desktopFooter == nil)
+        #expect(HostRowContent.make(entry: try Self.entry(.nothingShared, desktopAlways: false)).desktopFooter == nil)
+    }
+
+    @Test func bannerCopyPluralises() {
+        #expect(CredentialBanner.expiring(0).title == "Tailscale key expires today")
+        #expect(CredentialBanner.expiring(1).title == "Tailscale key expires in 1 day")
+        #expect(CredentialBanner.expiring(5).title == "Tailscale key expires in 5 days")
+        #expect(CredentialBanner.expiring(5).body == "Replace it to keep finding new Macs.")
+        #expect(CredentialBanner.expired.title == "Tailscale key expired")
+        #expect(CredentialBanner.expired.body == "Your cached and typed Macs still work. Replace the key to find new Macs.")
+    }
+
+    @Test func storeKnowsReadOnlyOnlyForSessionsItHolds() async throws {
+        let store = TerminalSessionStore()
+        #expect(!store.isKnownReadOnly(fqdn: "mac.example.invalid", sessionID: "s1"))
+        #expect(store.count == 0)
+        let script = MacScript(
+            probe: MacProbe(sessions: [Self.session("s1", "build")], desktopAlways: false),
+            sessionCaps: ["s1": "CAP"],
+            desktopCap: nil,
+            terminal: [
+                .server(.binary(Data([0x02, 0x00, 0x50, 0x00, 0x18]))),
+                .server(.binary(Data([0x20]) + Data(#"{"replay":"full"}"#.utf8))),
+                .server(.binary(Data([0x20]) + Data(#"{"offset":0}"#.utf8))),
+            ],
+            desktop: [],
+            sessionInfo: ["s1": SessionInfo(id: "s1", name: "build", status: "running", hostname: "scripted", perms: "read")]
+        )
+        let route = SessionRoute(host: try MacHost("mac.example.invalid"), sessionID: "s1", sessionName: "build")
+        let model = store.model(for: route, makeBackend: { ScriptedMacBackend(script: script) })
+        await model.run()
+        #expect(await wait { model.isReadOnly })
+        #expect(store.isKnownReadOnly(fqdn: "mac.example.invalid", sessionID: "s1"))
+        #expect(!store.isKnownReadOnly(fqdn: "mac.example.invalid", sessionID: "s2"))
+        #expect(store.count == 1)
+        await model.stop()
+    }
 }
