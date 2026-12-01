@@ -29,13 +29,15 @@ jobs:
           key: spm-${{ hashFiles('Portty.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - run: swift test --package-path PorttyKit
       - run: scripts/check-backend-boundary.sh
+      # Ad hoc signing (no identity or profile needed) embeds the application-identifier entitlement the
+      # Simulator Keychain requires; REQUIRE_KEYCHAIN makes KeychainCredentialStoreTests fail rather than skip.
       - name: xcodebuild test (iPhone 17 Simulator)
         run: |
-          xcodebuild test -project Portty.xcodeproj -scheme Portty \
+          TEST_RUNNER_REQUIRE_KEYCHAIN=1 xcodebuild test -project Portty.xcodeproj -scheme Portty \
             -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
             -derivedDataPath build/dd \
             -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation \
-            -resultBundlePath "$RUNNER_TEMP/Test.xcresult" CODE_SIGNING_ALLOWED=NO
+            -resultBundlePath "$RUNNER_TEMP/Test.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-
       - name: Scripted Diagnostics run (offline)
         run: scripts/diag-sim.sh scripted
       - name: Unsigned Release archive (does-it-archive check only)

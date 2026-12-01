@@ -4,9 +4,18 @@ import Security
 import Testing
 @testable import Portty
 
+/// The Simulator Keychain answers errSecMissingEntitlement (-34018) to a build without the application-identifier
+/// entitlement, which CODE_SIGNING_ALLOWED=NO builds lack. CI signs ad hoc and sets TEST_RUNNER_REQUIRE_KEYCHAIN=1,
+/// so there the suite always runs and a missing entitlement fails it instead of skipping.
+private let keychainUsable: Bool = {
+    if ProcessInfo.processInfo.environment["REQUIRE_KEYCHAIN"] == "1" { return true }
+    let probe: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "app.portty.mobile.tests.probe"]
+    return SecItemCopyMatching(probe as CFDictionary, nil) != errSecMissingEntitlement
+}()
+
 /// Hosted in the app, so this is the real Simulator Keychain. Each test uses its own service string and deletes
 /// its items, so the app's real credential item is never touched.
-@Suite("KeychainCredentialStoreTests")
+@Suite("KeychainCredentialStoreTests", .enabled(if: keychainUsable, "unsigned build: run with CODE_SIGN_IDENTITY=- to use the Keychain"))
 struct KeychainCredentialStoreTests {
     let service = "app.portty.mobile.tests.\(UUID().uuidString)"
     var store: KeychainCredentialStore { KeychainCredentialStore(service: service) }
