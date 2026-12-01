@@ -2,6 +2,8 @@
 //
 //   swift scripts/capture-fixtures.swift capture FQDN
 //   swift scripts/capture-fixtures.swift verify-redaction FILE...
+//   swift scripts/capture-fixtures.swift grid FQDN portty-mobile-spike
+//   swift scripts/capture-fixtures.swift claim FQDN portty-mobile-spike COLS ROWS
 //
 // Foundation only; it cannot import PorttyKit. Capture touches only the throwaway session
 // "portty-mobile-capture" (recreated on every run so the Mac's offset model starts from a clean ring).
@@ -372,7 +374,7 @@ struct Mac {
         return id
     }
 
-    func wire(path: String, cap: String, resume: UInt64? = nil, client: Bool = true) -> Wire {
+    func wire(path: String, cap: String, resume: UInt64? = nil, client: Bool = true, clientName: String = "portty-capture") -> Wire {
         var components = URLComponents()
         components.scheme = "wss"
         components.host = fqdn
@@ -380,7 +382,7 @@ struct Mac {
         components.path = path
         var query = [URLQueryItem(name: "cap", value: cap)]
         if let resume { query.append(URLQueryItem(name: "resume", value: String(resume))) }
-        if client { query.append(URLQueryItem(name: "client", value: "portty-capture")) }
+        if client { query.append(URLQueryItem(name: "client", value: clientName)) }
         components.queryItems = query
         return Wire(url: components.url!, origin: origin)
     }
@@ -561,6 +563,43 @@ func lines(scenario: String, recs: [Rec]) -> [String] {
     }
 }
 
+// MARK: - Grid helpers (plan 02-06 device spike)
+
+/// The only session these modes may touch. The user's own sessions are never joined, let alone claimed.
+let spikeSession = "portty-mobile-spike"
+
+func spikeWire(_ mac: Mac, session: String) -> Wire {
+    guard session == spikeSession else { stop("refusing session \"\(session)\": only \(spikeSession) may be used") }
+    let id = mac.sessionID(named: session)
+    let cap = mac.mintCap("/api/peer/sessions/\(id)/cap")
+    return mac.wire(path: "/sessions/\(id)/ws", cap: cap, clientName: "portty-grid")
+}
+
+/// Joins the spike session and prints the grid the Mac announces first (a pure viewer: no resize, no claim).
+func printGrid(fqdn: String, session: String) {
+    let wire = spikeWire(Mac(fqdn: fqdn), session: session)
+    guard wire.waitFor(timeout: 10, { wire.firstGrid != nil }), let grid = wire.firstGrid else {
+        stop("no grid frame within 10s")
+    }
+    wire.closeNormally()
+    print("GRID \(grid.0)x\(grid.1)")
+}
+
+/// Claims the grid (flag 0x01) on the spike session and prints the grid the Mac echoes back.
+func claimGrid(fqdn: String, session: String, cols: Int, rows: Int) {
+    guard (1...0xFFFF).contains(cols), (1...0xFFFF).contains(rows) else { stop("cols and rows must be 1...65535") }
+    let wire = spikeWire(Mac(fqdn: fqdn), session: session)
+    wire.waitOffsetMeta()
+    let index = wire.records.count
+    wire.sendFrame([0x11, UInt8(cols >> 8), UInt8(cols & 0xFF), UInt8(rows >> 8), UInt8(rows & 0xFF), 0x01])
+    // A claim of the grid the session already has may not be echoed; the announced grid then already matches.
+    guard wire.waitGrid(cols: cols, rows: rows, after: index) || Wire.grids(wire.records, from: 0).last.map({ $0 == (cols, rows) }) == true else {
+        stop("the Mac did not confirm \(cols)x\(rows) (last grid \(Wire.grids(wire.records, from: 0).last.map { "\($0.0)x\($0.1)" } ?? "none"))")
+    }
+    wire.closeNormally()
+    print("GRID \(cols)x\(rows)")
+}
+
 // MARK: - Verify
 
 func verifyRedaction(files: [String]) {
@@ -618,6 +657,11 @@ case "capture" where arguments.count == 2:
     capture(fqdn: arguments[1])
 case "verify-redaction" where arguments.count >= 2:
     verifyRedaction(files: Array(arguments.dropFirst()))
+case "grid" where arguments.count == 3:
+    printGrid(fqdn: arguments[1], session: arguments[2])
+case "claim" where arguments.count == 5:
+    guard let cols = Int(arguments[3]), let rows = Int(arguments[4]) else { stop("COLS and ROWS must be numbers") }
+    claimGrid(fqdn: arguments[1], session: arguments[2], cols: cols, rows: rows)
 default:
-    stop("usage: capture-fixtures.swift capture FQDN | verify-redaction FILE...")
+    stop("usage: capture-fixtures.swift capture FQDN | verify-redaction FILE... | grid FQDN SESSION | claim FQDN SESSION COLS ROWS")
 }
