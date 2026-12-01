@@ -100,6 +100,25 @@ struct SettingsTests {
         #expect(SettingsCredentialRow.make(summary: directory.credential, banner: directory.credentialBanner).actions == [.connect])
     }
 
+    // MARK: Acknowledgements
+
+    @Test func everyAcknowledgementLoadsItsBundledLicenceText() {
+        #expect(AcknowledgementsView.entries.map(\.name) == ["SwiftTerm", "Symbols Nerd Font Mono"])
+        #expect(Set(AcknowledgementsView.entries.flatMap(\.resources))
+            == ["SwiftTerm-LICENSE", "SymbolsNerdFontMono-LICENSE", "NerdFonts-GlyphSets"])
+        for entry in AcknowledgementsView.entries {
+            let text = AcknowledgementsView.text(for: entry)
+            #expect(text?.isEmpty == false, "\(entry.name) licence text missing from the app bundle")
+        }
+    }
+
+    @Test func glyphSetTextSaysFontLogosWasRemoved() throws {
+        let symbols = try #require(AcknowledgementsView.entries.first { $0.name == "Symbols Nerd Font Mono" })
+        let text = try #require(AcknowledgementsView.text(for: symbols))
+        #expect(text.contains("Font Logos"))
+        #expect(text.contains("removed"))
+    }
+
     // MARK: Font size
 
     @Test func fontSizeStepperWritesTheClampedDeviceSize() throws {
