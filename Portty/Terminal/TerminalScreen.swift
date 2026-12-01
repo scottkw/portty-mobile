@@ -64,6 +64,17 @@ struct TerminalScreen: View {
         TerminalHost(model: model)
             .background(Color(uiColor: model.terminalView.nativeBackgroundColor).ignoresSafeArea())
             .overlay {
+                if let hud = model.pinchHUD {
+                    Text(hud)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .glassEffect(.regular, in: Capsule())
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: model.pinchHUD)
+            .overlay {
                 if model.status == .connecting, model.hostGrid == nil {
                     VStack(spacing: 12) {
                         ProgressView()

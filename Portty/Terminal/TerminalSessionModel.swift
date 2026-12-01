@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import PorttyKit
 import SwiftTerm
+import UIKit
 
 /// One live terminal session: mints a capability, opens the stream, feeds SwiftTerm and sends what the user types.
 /// A pure grid follower: the Mac owns the grid and this viewer only ever claims it on an explicit user action.
@@ -15,6 +16,10 @@ final class TerminalSessionModel: TerminalViewDelegate {
 
     private(set) var status = Status.connecting
     private(set) var hostGrid: GridSize?
+    /// Plan 02-07 supplies the Mac's font and the device setting; plan 02-09 wires them.
+    private(set) var fontSize = FitMaths.defaultFontSize
+    /// "{n} pt" while pinching, then "{cols} × {rows}" for a second after the claim is sent.
+    private(set) var pinchHUD: String?
 
     let route: SessionRoute
 
@@ -31,6 +36,8 @@ final class TerminalSessionModel: TerminalViewDelegate {
         self.backend = backend
         container = GridScrollContainer(terminalView: terminalView)
         terminalView.terminalDelegate = self
+        container.onPinchProgress = { [weak self] size in self?.pinchHUD = size.map { "\($0) pt" } }
+        container.onPinchEnded = { [weak self] size in self?.pinchEnded(fontSize: size) }
     }
 
     func run() async {
@@ -85,10 +92,40 @@ final class TerminalSessionModel: TerminalViewDelegate {
             case .output(let payload):
                 terminalView.feed(byteArray: ArraySlice(payload))
                 rendered = true
+                container.outputDidArrive()
             case .meta, .title, .pong, .preview, .unknown:
                 break
             }
         }
+    }
+
+    /// A pinch ended at `fontSize`: commit the font, keep the emulator at the Mac's grid, then claim the grid once with
+    /// the fit for this screen. The new grid is applied only when the Mac echoes it as a grid frame.
+    func pinchEnded(fontSize: Int) {
+        self.fontSize = fontSize
+        terminalView.font = UIFont.monospacedSystemFont(ofSize: CGFloat(fontSize), weight: .regular)
+        // Setting the font re-fits the emulator to the old frame; put it back at the host grid at the new cell size.
+        if let hostGrid { container.applyHostGrid(hostGrid) }
+        let viewport = container.viewportSize
+        let fit = FitMaths.fit(viewportWidth: viewport.width, viewportHeight: viewport.height, cell: container.cellSize)
+        guard claim(fit) else {
+            pinchHUD = nil
+            return
+        }
+        let hud = "\(fit.cols) × \(fit.rows)"
+        pinchHUD = hud
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if pinchHUD == hud { pinchHUD = nil }
+        }
+    }
+
+    /// The only place a resize frame is sent. Returns whether it was sent (only while live).
+    @discardableResult
+    func claim(_ grid: GridSize) -> Bool {
+        guard status == .live else { return false }
+        input.continuation.yield(ClientFrame.claimResize(cols: UInt16(grid.cols), rows: UInt16(grid.rows)))
+        return true
     }
 
     /// Short and URL-free: a Mac's error text may carry the address, which carries a capability.
@@ -104,6 +141,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
     // MARK: TerminalViewDelegate
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        container.resumeAutoFollow()
         for frame in ClientFrame.input(Data(data)) { input.continuation.yield(frame) }
     }
 

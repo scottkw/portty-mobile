@@ -132,6 +132,59 @@ struct HostToTerminalTests {
         await model.stop()
     }
 
+    @Test func pinchClaimsOnceAndRotationNeverSendsResize() async throws {
+        let isClaim: @Sendable (WireMessage) -> Bool = { message in
+            guard case .binary(let data) = message else { return false }
+            return data.count == 6 && data[0] == 0x11 && data[5] == 0x01
+        }
+        let script = Self.script(sessions: [Self.session("s1", "build")], terminal: [
+            .server(.binary(Data([0x02, 0x00, 0x50, 0x00, 0x18]))),
+            Self.meta(#"{"replay":"full"}"#),
+            Self.output("demo$ "),
+            Self.meta(#"{"offset":7}"#),
+            .expectClient("claim", isClaim),
+        ])
+        let recorder = SentRecorder()
+        let backend = RecordingBackend(inner: ScriptedMacBackend(script: script), recorder: recorder)
+        let host = try MacHost("mac.example.invalid")
+        let model = TerminalSessionModel(route: SessionRoute(host: host, sessionID: "s1", sessionName: "build"), backend: backend)
+        let run = Task { await model.run() }
+        defer { run.cancel() }
+        #expect(await wait { model.status == .live })
+        let hostGrid = GridSize(cols: 80, rows: 24)
+        #expect(model.hostGrid == hostGrid)
+
+        // Rotation and the keyboard only move the viewport.
+        let container = model.container
+        container.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        container.layoutIfNeeded()
+        container.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
+        container.layoutIfNeeded()
+        container.keyboardWillShow()
+        container.layoutIfNeeded()
+        #expect(model.terminalView.terminalDimensions.cols == 80 && model.terminalView.terminalDimensions.rows == 24)
+        #expect(recorder.binaryFrames(startingWith: 0x11).isEmpty)
+
+        // A pinch that ends at 20 pt claims exactly once, with this screen's fit at the new cell size.
+        container.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        container.layoutIfNeeded()
+        model.pinchEnded(fontSize: 20)
+        #expect(model.fontSize == 20)
+        let viewport = container.viewportSize
+        let fit = FitMaths.fit(viewportWidth: viewport.width, viewportHeight: viewport.height, cell: container.cellSize)
+        #expect(fit.cols < 80)
+        #expect(await wait { recorder.binaryFrames(startingWith: 0x11).count == 1 })
+        try await Task.sleep(for: .milliseconds(100))
+        let claims = recorder.binaryFrames(startingWith: 0x11)
+        #expect(claims == [ClientFrame.claimResize(cols: UInt16(fit.cols), rows: UInt16(fit.rows))])
+        // The emulator stays at the Mac's grid until the Mac echoes a new one.
+        let dimensions = model.terminalView.terminalDimensions
+        #expect(dimensions.cols == 80 && dimensions.rows == 24)
+        #expect(model.status == .live)
+        #expect(model.pinchHUD == "\(fit.cols) × \(fit.rows)")
+        await model.stop()
+    }
+
     @Test func typedNameValidation() throws {
         let directory = Self.directory(Self.script(sessions: []), recorder: SentRecorder())
         #expect(throws: TypedHostError.empty) { try directory.addTyped("") }
