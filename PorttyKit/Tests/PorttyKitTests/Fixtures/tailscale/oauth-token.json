@@ -1,0 +1,6 @@
+{
+  "access_token": "redacted",
+  "expires_in": 3600,
+  "scope": "devices:core:read",
+  "token_type": "Bearer"
+}

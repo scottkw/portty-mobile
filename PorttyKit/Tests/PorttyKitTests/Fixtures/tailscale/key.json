@@ -1,0 +1,13 @@
+{
+  "created": "2026-12-01T05:15:50Z",
+  "description": "redacted",
+  "expires": "2026-12-08T05:15:50Z",
+  "expirySeconds": 604800,
+  "id": "redacted",
+  "keyType": "api",
+  "scopes": [
+    "all",
+    "all:read"
+  ],
+  "userId": "redacted"
+}
