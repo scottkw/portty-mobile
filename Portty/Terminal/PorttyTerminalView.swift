@@ -12,8 +12,15 @@ final class PorttyTerminalView: TerminalView {
     var onModifiersChanged: (() -> Void)?
     /// Typing or a key press was dropped because the session is read-only.
     var onBlockedInput: (() -> Void)?
-    /// Plan 02-14's copy override reports a copy here.
+    /// A copy put non-empty selected text on the pasteboard.
     var onCopied: (() -> Void)?
+    /// The bytes of one paste, already bracketed and sanitised by SwiftTerm. The model sends them with relay.paste.
+    var onPaste: ((Data) -> Void)?
+    /// The terminal became or stopped being first responder (the toolbar keyboard toggle).
+    var onFocusChanged: ((Bool) -> Void)?
+
+    /// Collects what SwiftTerm sends while `paste(text:)` runs. Touched on the main thread only.
+    nonisolated(unsafe) private var pasteCapture: [UInt8]?
 
     /// Installed as the input accessory while the session is writable.
     var keyBar: KeyBar? {
@@ -67,6 +74,56 @@ final class PorttyTerminalView: TerminalView {
         case .right: sendKeyRight()
         default: break
         }
+    }
+
+    /// Pastes `text` the way SwiftTerm pastes the clipboard (bracketed paste, paste safety), but hands the bytes to
+    /// `onPaste` instead of the typed-input path, so the model can acknowledge and warn (TERM-07).
+    func paste(text: String) {
+        guard !isReadOnly else {
+            onBlockedInput?()
+            return
+        }
+        guard !text.isEmpty else { return }
+        // SwiftTerm delivers sends to the delegate asynchronously, so the bytes are taken where it encodes them.
+        pasteCapture = []
+        pasteText(text)
+        let bytes = pasteCapture ?? []
+        pasteCapture = nil
+        if !bytes.isEmpty { onPaste?(Data(bytes)) }
+    }
+
+    /// Edit-menu Paste. shortcut: skips SwiftTerm's kitty clipboard paste events (mode 5522); add them if a Mac program uses them.
+    override func paste(_ sender: Any?) {
+        paste(text: UIPasteboard.general.string ?? "")
+    }
+
+    /// Copies only a non-empty selection, so an empty Copy neither clears the pasteboard nor shows "Copied".
+    override func copy(_ sender: Any?) {
+        guard let text = getSelection(), !text.isEmpty else { return }
+        super.copy(sender)
+        onCopied?()
+    }
+
+    nonisolated override func send(source: Terminal, data: ArraySlice<UInt8>) {
+        if Thread.isMainThread, pasteCapture != nil {
+            pasteCapture?.append(contentsOf: data)
+            return
+        }
+        super.send(source: source, data: data)
+    }
+
+    @discardableResult
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        onFocusChanged?(isFirstResponder)
+        return became
+    }
+
+    @discardableResult
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        onFocusChanged?(isFirstResponder)
+        return resigned
     }
 
     nonisolated override func mouseModeChanged(source: Terminal) {

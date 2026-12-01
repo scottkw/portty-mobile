@@ -30,6 +30,10 @@ final class TerminalSessionModel: TerminalViewDelegate {
     var backOnline = false
     /// A short confirmation ("Copied"); the screen clears it after 1.5 s.
     var toast: String?
+    /// The socket closed before the Mac confirmed a paste; stays until `dismissPasteWarning()`.
+    private(set) var pasteWarning = false
+    /// Whether the terminal is first responder, for the toolbar keyboard toggle.
+    private(set) var keyboardShown = false
     /// Session ended, and the user chose Show Last Screen.
     var showsLastScreen = false
     private(set) var prefersDarkChrome = false
@@ -59,6 +63,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
     private enum Outbound: Sendable {
         case input(Data)
         case claim(GridSize)
+        case paste(Data)
     }
 
     private static let log = Logger(subsystem: "app.portty.mobile", category: "terminal")
@@ -78,6 +83,12 @@ final class TerminalSessionModel: TerminalViewDelegate {
         terminalView.terminalDelegate = self
         terminalView.keyBar = KeyBar(terminalView: terminalView)
         terminalView.onBlockedInput = { [weak self] in self?.toast = "This session is read-only." }
+        terminalView.onCopied = { [weak self] in self?.toast = "Copied" }
+        terminalView.onPaste = { [weak self] bytes in
+            self?.container.resumeAutoFollow()
+            self?.outbound.continuation.yield(.paste(bytes))
+        }
+        terminalView.onFocusChanged = { [weak self] focused in self?.keyboardShown = focused }
         terminalView.font = TerminalTheme.font(macFamily: nil, size: fontSize)
         // Web viewer parity (RESEARCH Pattern 12).
         terminalView.changeScrollback(10_000)
@@ -94,13 +105,16 @@ final class TerminalSessionModel: TerminalViewDelegate {
         Task { [weak self] in
             for await event in events { self?.handle(event) }
         }
-        // One sender keeps typed bytes and claims in order.
+        // One sender keeps typed bytes, pastes and claims in order. A paste holds the queue until the Mac confirms it.
         let items = outbound.stream
-        Task { [relay] in
+        Task { [weak self, relay] in
             for await item in items {
                 switch item {
                 case .input(let data): _ = await relay.send(input: data)
                 case .claim(let grid): _ = await relay.claim(cols: UInt16(grid.cols), rows: UInt16(grid.rows))
+                case .paste(let data):
+                    // Never resent: the Mac may already have run part of it.
+                    if await relay.paste(data) == .mayBeIncomplete { self?.pasteWarning = true }
                 }
             }
         }
@@ -218,6 +232,41 @@ final class TerminalSessionModel: TerminalViewDelegate {
             try? await Task.sleep(for: .seconds(1))
             if pinchHUD == hud { pinchHUD = nil }
         }
+    }
+
+    /// Fit to Screen: claims the Mac's grid once with the fit for the visible viewport at the current cell size.
+    func fitToScreen() {
+        let viewport = container.viewportSize
+        claim(FitMaths.fit(viewportWidth: viewport.width, viewportHeight: viewport.height, cell: container.cellSize))
+    }
+
+    /// Font Size Larger and Smaller: a local font change stored for this device. Never claims.
+    func adjustFontSize(_ delta: Int) {
+        TerminalFontSize.setDeviceSize(fontSize + delta, defaults: defaults)
+        applyFont(TerminalFontSize.effectiveSize(macSize: macFont?.size, defaults: defaults))
+    }
+
+    /// Font Size Reset: back to the Mac's size (or the default). Never claims.
+    func resetFontSize() {
+        TerminalFontSize.clearDeviceSize(defaults: defaults)
+        applyFont(TerminalFontSize.effectiveSize(macSize: macFont?.size, defaults: defaults))
+    }
+
+    // MARK: Paste and keyboard
+
+    var canPaste: Bool { !isReadOnly && pasteboard.hasStrings }
+
+    /// Overflow-menu Paste: the clipboard text through SwiftTerm's paste encoding, then relay.paste.
+    func paste() {
+        terminalView.paste(text: pasteboard.string ?? "")
+    }
+
+    func dismissPasteWarning() {
+        pasteWarning = false
+    }
+
+    func toggleKeyboard() {
+        _ = keyboardShown ? terminalView.resignFirstResponder() : terminalView.becomeFirstResponder()
     }
 
     /// The only place a resize is requested. Returns whether it was queued (only while live).

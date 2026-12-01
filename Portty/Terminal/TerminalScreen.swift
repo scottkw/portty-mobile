@@ -25,6 +25,8 @@ struct TerminalScreen: View {
     // Taken from the store on first appear, not in init: SwiftUI re-runs init whenever the list above refreshes. The
     // store keeps the model (and its last screen) after this screen goes away.
     @State private var model: TerminalSessionModel?
+    /// Non-nil while the find bar is open.
+    @State private var find: FindController?
 
     var body: some View {
         let presentation = model?.presentation
@@ -50,6 +52,9 @@ struct TerminalScreen: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if let model { trailingControls(model) }
+            }
         }
         .toolbarColorScheme(model?.prefersDarkChrome == true ? .dark : .light, for: .navigationBar)
         .task {
@@ -61,6 +66,53 @@ struct TerminalScreen: View {
             let model = self.model
             Task { await model?.stop() }
         }
+    }
+
+    /// Trailing toolbar in UI-SPEC order: Find, soft-keyboard toggle (not in read-only), overflow menu.
+    @ViewBuilder
+    private func trailingControls(_ model: TerminalSessionModel) -> some View {
+        Button {
+            if find == nil { find = FindController(terminalView: model.terminalView) } else { closeFind() }
+        } label: {
+            Image(systemName: "magnifyingglass")
+        }
+        .keyboardShortcut("f", modifiers: .command)
+        .accessibilityLabel("Find in Scrollback")
+        .help("Find in Scrollback")
+        if !model.isReadOnly {
+            let label = model.keyboardShown ? "Hide Keyboard" : "Show Keyboard"
+            Button {
+                model.toggleKeyboard()
+            } label: {
+                Image(systemName: model.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
+            }
+            .accessibilityLabel(label)
+            .help(label)
+        }
+        Menu {
+            Button("Paste", systemImage: "doc.on.clipboard") { model.paste() }
+                .disabled(!model.canPaste)
+            Menu("Font Size", systemImage: "textformat.size") {
+                Button("Larger") { model.adjustFontSize(1) }
+                Button("Smaller") { model.adjustFontSize(-1) }
+                Button("Reset") { model.resetFontSize() }
+            }
+            Button {
+                model.fitToScreen()
+            } label: {
+                Text("Fit to Screen")
+                Text("Resizes the terminal on the Mac")
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("Terminal Options")
+        .help("Terminal Options")
+    }
+
+    private func closeFind() {
+        find?.close()
+        find = nil
     }
 
     private var transition: AnyTransition {
@@ -81,7 +133,7 @@ struct TerminalScreen: View {
             }
         }
         .overlay(alignment: .top) {
-            Group {
+            VStack(spacing: 8) {
                 if let banner = presentation.banner {
                     if banner.role == .good {
                         BackOnlineBanner()
@@ -89,10 +141,21 @@ struct TerminalScreen: View {
                         ReconnectBanner(banner: banner)
                     }
                 }
+                if model.pasteWarning {
+                    PasteWarningBanner { model.dismissPasteWarning() }
+                }
             }
             .padding(.top, 8)
             .padding(.horizontal, 16)
             .transition(transition)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let find {
+                FindBar(
+                    find: find,
+                    background: Color(uiColor: model.terminalView.keyBar?.backgroundColor ?? .secondarySystemBackground),
+                    close: closeFind)
+            }
         }
         .overlay {
             if let hud = model.pinchHUD {
@@ -113,6 +176,7 @@ struct TerminalScreen: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: presentation.banner)
+        .animation(.easeOut(duration: 0.2), value: model.pasteWarning)
         .animation(.easeOut(duration: 0.2), value: model.pinchHUD)
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .task(id: model.toast) {
@@ -146,5 +210,34 @@ struct TerminalScreen: View {
 
     private func announce(_ text: String) {
         AccessibilityNotification.Announcement(text).post()
+    }
+}
+
+/// Paste cut short: Attention role, stays until dismissed (TERM-07). Same glass as the reconnect banner.
+private struct PasteWarningBanner: View {
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(TerminalPresentation.StatusRole.attention.color)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Paste may be incomplete").font(.headline)
+                Text("The connection closed while pasting. The Mac may have received only part of the text.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            Button(action: dismiss) {
+                Image(systemName: "xmark").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Dismiss")
+            .help("Dismiss")
+        }
+        .padding(.leading, 16)
+        .padding(.vertical, 4)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
     }
 }
