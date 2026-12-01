@@ -179,6 +179,49 @@ struct DiagnosticsModelTests {
         #expect(human("S4") == "Yes")
     }
 
+    // MARK: Row E (error shapes, plan 02-06)
+
+    @Test func recordingTwoScenariosAppendsTwoRecords() async {
+        let model = DiagnosticsModel.scripted()
+        model.errorScenario = .nothingShared
+        await model.recordErrorShape()
+        model.errorScenario = .tailscaleOff
+        await model.recordErrorShape()
+        #expect(model.errorShapes.map(\.scenario) == [.nothingShared, .tailscaleOff])
+        for record in model.errorShapes {
+            #expect(record.shape?.urlErrorCode == -1004)
+            #expect(record.status == nil)
+            #expect(record.kind == "refused")
+        }
+        #expect(row(model, .E).detail == "2 recorded")
+    }
+
+    @Test func resultsJSONCarriesErrorShapesWithoutTheTargetHost() async throws {
+        let model = DiagnosticsModel.scripted()
+        model.errorTarget = "secret-target.example.invalid"
+        await model.recordErrorShape()
+        let json = model.resultsJSON()
+        #expect(!json.contains("secret-target"))
+        #expect(!json.contains("cap="))
+        let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
+        let shapes = object["errorShapes"] as! [[String: Any]]
+        #expect(shapes.count == 1)
+        #expect(shapes[0]["scenario"] as? String == "nothingShared")
+        #expect(shapes[0]["kind"] as? String == "refused")
+        #expect(shapes[0]["tailscaleInterfaceUp"] is Bool)
+        #expect(object["schema"] as? Int == 1)
+    }
+
+    @Test func runAllNeverRunsRowE() async {
+        let model = DiagnosticsModel.scripted()
+        await model.runAll()
+        #expect(model.errorShapes.isEmpty)
+        #expect(row(model, .E).status == .skip)
+        #expect(row(model, .E).detail == "manual")
+        await model.run(.E)
+        #expect(model.errorShapes.isEmpty)
+    }
+
     @Test func runAllLeavesNoRowInItsInitialState() async {
         let model = DiagnosticsModel.scripted()
         await model.runAll()
