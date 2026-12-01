@@ -343,4 +343,114 @@ struct TerminalInputTests {
         #expect(!model.terminalView.isFirstResponder)
         #expect(!model.keyboardShown)
     }
+
+    // MARK: Plan 02-14 Task 2: pan per the device result, pinch guard, tap feedback, Jump to Bottom
+
+    /// Device finding 1: a two-finger drag also ran the pinch recognizer, and its end claimed the Mac grid with the
+    /// font size unchanged. A gesture whose scale stays near 1 must send no claim and store no size; a real pinch still
+    /// claims once.
+    @Test func aTwoFingerPanWithScaleNearOneNeverClaimsButARealPinchDoes() async throws {
+        let recorder = SentRecorder()
+        let defaults = Self.freshDefaults()
+        let model = try Self.model(recorder: recorder, after: [.expectClient("claim", Self.isClaim)], defaults: defaults)
+        await model.run()
+        #expect(await wait { model.status == .live })
+        let container = model.container
+        container.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        container.layoutIfNeeded()
+
+        container.handlePinch(.began, scale: 1)
+        container.handlePinch(.changed, scale: 1.02)
+        // No live zoom or HUD while the scale has not reached another whole point.
+        #expect(model.terminalView.transform == .identity)
+        #expect(model.pinchHUD == nil)
+        container.handlePinch(.ended, scale: 1.02)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(recorder.binaryFrames(startingWith: 0x11).isEmpty)
+        #expect(TerminalFontSize.deviceSize(defaults: defaults) == nil)
+        #expect(model.fontSize == FitMaths.defaultFontSize)
+        #expect(model.pinchHUD == nil)
+
+        container.handlePinch(.began, scale: 1)
+        container.handlePinch(.changed, scale: 1.5)
+        #expect(model.pinchHUD == "21 pt")
+        container.handlePinch(.ended, scale: 1.5)
+        #expect(await wait { recorder.binaryFrames(startingWith: 0x11).count == 1 })
+        #expect(TerminalFontSize.deviceSize(defaults: defaults) == 21)
+        #expect(model.terminalView.transform == .identity)
+        await model.stop()
+    }
+
+    /// Device finding 2: two fingers pan both axes. SwiftTerm's own scroll pan keeps one finger only, so a two-finger
+    /// drag reaches the container's pan instead of scrolling the scrollback vertically.
+    @Test func twoFingersPanBothAxesAndBelongToTheContainer() async throws {
+        let model = try Self.model(recorder: SentRecorder())
+        await model.run()
+        #expect(await wait { model.status == .live })
+        #expect(model.terminalView.panGestureRecognizer.maximumNumberOfTouches == 1)
+        let container = model.container
+        container.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        container.layoutIfNeeded()
+        let size = model.terminalView.bounds.size
+        #expect(size.width > 300 && size.height > 200)
+        container.contentOffset.x = 0
+        let top = model.terminalView.frame.minY
+
+        container.panByTwoFingers(CGPoint(x: -100, y: 40))
+        #expect(container.contentOffset.x == 100)
+        #expect(model.terminalView.frame.minY == min(0, top + 40))
+        #expect(!container.autoFollow)
+    }
+
+    /// Device finding 3 and A7 (no on both devices): inside a mouse-reporting program the one-finger sideways pan is
+    /// off, so one-finger drags reach the program, and the two-finger pan is the sideways pan.
+    @Test func mouseReportingTurnsOffTheOneFingerSidewaysPan() async throws {
+        let model = try Self.model(recorder: SentRecorder())
+        let container = model.container
+        #expect(container.panGestureRecognizer.isEnabled)
+        model.terminalView.feed(text: "\u{1B}[?1000h\u{1B}[?1006h")
+        #expect(await wait { container.mouseReportingActive })
+        #expect(!container.panGestureRecognizer.isEnabled)
+        #expect(model.terminalView.panGestureRecognizer.maximumNumberOfTouches == 1)
+        model.terminalView.feed(text: "\u{1B}[?1000l\u{1B}[?1006l")
+        #expect(await wait { !container.mouseReportingActive })
+        #expect(container.panGestureRecognizer.isEnabled)
+    }
+
+    @Test func aTapInAMouseReportingProgramShowsABriefHighlight() async throws {
+        let model = try Self.model(recorder: SentRecorder())
+        let container = model.container
+        container.showTapFeedback(at: CGPoint(x: 50, y: 60))
+        #expect(container.tapHighlight == nil)
+
+        container.mouseReportingActive = true
+        container.showTapFeedback(at: CGPoint(x: 50, y: 60))
+        let highlight = try #require(container.tapHighlight)
+        #expect(highlight.superview === container)
+        #expect(highlight.bounds.size == CGSize(width: 32, height: 32))
+        #expect(highlight.center == CGPoint(x: 50, y: 60))
+        #expect(!highlight.isUserInteractionEnabled)
+        #expect(await wait(.seconds(1)) { highlight.superview == nil })
+    }
+
+    @Test func jumpToBottomShowsWhenScrolledBackAndReturnsToLiveOutput() async throws {
+        let model = try Self.model(recorder: SentRecorder())
+        await model.run()
+        #expect(await wait { model.status == .live })
+        let terminal = model.terminalView
+        // No scrollback yet: position 0 means nothing to jump to.
+        model.scrolled(source: terminal, position: 0)
+        #expect(!model.showsJumpToBottom)
+
+        terminal.feed(text: String(repeating: "line\r\n", count: 200))
+        #expect(await wait { terminal.canScroll })
+        terminal.scroll(toPosition: 0)
+        model.scrolled(source: terminal, position: terminal.scrollPosition)
+        #expect(model.showsJumpToBottom)
+
+        model.jumpToBottom()
+        #expect(terminal.scrollPosition == 1)
+        #expect(!model.showsJumpToBottom)
+        await model.stop()
+    }
 }
