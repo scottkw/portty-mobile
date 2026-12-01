@@ -34,6 +34,12 @@ final class TerminalSessionStore {
         return model
     }
 
+    /// Read-only is known only for sessions opened in this process (the Mac's session list carries no permissions).
+    /// Reads existing entries only; never creates a model or touches the LRU order.
+    func isKnownReadOnly(fqdn: String, sessionID: String) -> Bool {
+        entries.first { $0.key == Key(fqdn: fqdn, sessionID: sessionID) }?.model.isReadOnly ?? false
+    }
+
     /// Foreground or a network change: every running session reconnects or probes at once.
     func wakeAll(_ signal: WakeSignal) {
         for (_, model) in entries where model.isRunning {

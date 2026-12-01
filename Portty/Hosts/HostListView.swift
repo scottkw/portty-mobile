@@ -17,24 +17,52 @@ extension MacHost {
 struct HostListView: View {
     let directory: HostDirectory
     @State private var showingAdd = false
+    @State private var didFirstRefresh = false
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(directory.entries) { entry in
+                if let banner = directory.credentialBanner {
+                    // Plan 02-15 adds Replace Key with the credential form it opens.
                     Section {
-                        rows(for: entry)
-                    } header: {
-                        header(for: entry)
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(banner.title).font(.headline)
+                                Text(banner.body).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(TerminalPresentation.StatusRole.attention.color)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
+                if directory.refreshFailed {
+                    Section {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Couldn't reach Tailscale to refresh. Showing your last list.")
+                            Button("Refresh Macs") { Task { await directory.refresh() } }
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+                ForEach(directory.entries) { entry in
+                    HostSectionView(entry: entry, directory: directory)
+                }
             }
+            .overlay { emptyOrLoading }
             .navigationTitle("Macs")
             .refreshable { await directory.refresh() }
+            .task {
+                guard !didFirstRefresh else { return }
+                didFirstRefresh = true
+                await directory.refresh()
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showingAdd = true } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add Mac")
+                        .help("Add Mac")
                 }
                 #if DIAGNOSTICS
                 ToolbarItem(placement: .secondaryAction) {
@@ -51,36 +79,50 @@ struct HostListView: View {
         }
     }
 
-    private func header(for entry: HostEntry) -> some View {
-        HStack {
-            Text(entry.host.displayName)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer()
-            if entry.isChecking {
-                Label {
-                    Text("Checking...")
-                } icon: {
-                    ProgressView().controlSize(.small)
+    @ViewBuilder
+    private var emptyOrLoading: some View {
+        if directory.entries.isEmpty {
+            if directory.isLoadingFirstList {
+                ProgressView()
+            } else if directory.credential == nil {
+                ContentUnavailableView {
+                    Label { Text("No Macs yet").font(.title2.weight(.semibold)) } icon: { Image(systemName: "desktopcomputer") }
+                } description: {
+                    Text("Connect Tailscale to find your Macs automatically, or type a Mac's name.")
+                } actions: {
+                    Button("Add a Mac") { showingAdd = true }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                }
+            } else {
+                ContentUnavailableView {
+                    Label { Text("No online Macs found").font(.title2.weight(.semibold)) } icon: { Image(systemName: "desktopcomputer") }
+                } description: {
+                    Text("Make sure Portty is running on a Mac signed in to the same Tailscale account, then pull down to refresh.")
+                } actions: {
+                    Button("Refresh Macs") { Task { await directory.refresh() } }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
                 }
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func rows(for entry: HostEntry) -> some View {
-        switch entry.state {
-        case .ready:
-            ForEach(entry.sessions, id: \.id) { session in
-                NavigationLink(value: SessionRoute(host: entry.host, sessionID: session.id, sessionName: session.name)) {
-                    Text(session.name).lineLimit(1)
-                }
-            }
-        case nil:
-            EmptyView()
-        case .some:
-            Text("Can't reach")
-                .foregroundStyle(.secondary)
+extension CredentialBanner {
+    var title: String {
+        switch self {
+        case .expiring(0): "Tailscale key expires today"
+        case .expiring(1): "Tailscale key expires in 1 day"
+        case .expiring(let days): "Tailscale key expires in \(days) days"
+        case .expired: "Tailscale key expired"
+        }
+    }
+
+    var body: String {
+        switch self {
+        case .expiring: "Replace it to keep finding new Macs."
+        case .expired: "Your cached and typed Macs still work. Replace the key to find new Macs."
         }
     }
 }

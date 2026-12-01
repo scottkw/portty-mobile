@@ -1,0 +1,168 @@
+import PorttyKit
+import SwiftUI
+import UIKit
+
+/// The status words, symbol, explanation and action for one Mac, with the UI-SPEC Host states copy verbatim.
+struct HostRowContent: Equatable {
+    enum Action: Equatable { case checkAgain }
+
+    var statusLabel: String
+    var symbol: String
+    var role: TerminalPresentation.StatusRole
+    /// The one non-tappable row shown instead of sessions; nil for Ready.
+    var explanation: String?
+    var action: Action?
+    var desktopFooter: String?
+
+    static func make(entry: HostEntry) -> HostRowContent {
+        var row: HostRowContent
+        switch entry.state {
+        case nil:
+            row = HostRowContent(statusLabel: "Checking...", symbol: "ellipsis", role: .neutral, explanation: nil, action: nil, desktopFooter: nil)
+        case .ready:
+            row = HostRowContent(
+                statusLabel: "Ready", symbol: "checkmark.circle.fill", role: .good, explanation: nil, action: nil,
+                desktopFooter: entry.desktopAlways
+                    ? nil : "Desktop is off. Turn on Always-available desktop in Portty on the Mac to open its screen.")
+        case .nothingShared where HostStateMapper.isHedged(.nothingShared, seenPortty: entry.seenPortty):
+            row = HostRowContent(
+                statusLabel: "Nothing shared, or Portty isn't running", symbol: "tray", role: .neutral,
+                explanation: "This Mac refused the connection. Share a session in Portty on this Mac, or open Portty on it, then pull down to refresh.",
+                action: nil, desktopFooter: nil)
+        case .nothingShared:
+            row = HostRowContent(
+                statusLabel: "Nothing shared", symbol: "tray", role: .neutral,
+                explanation: "Portty is running, but nothing is shared from this Mac. Share a session in Portty on the Mac, then pull down to refresh.",
+                action: nil, desktopFooter: nil)
+        case .notRunningPortty:
+            row = HostRowContent(
+                statusLabel: "Not running Portty", symbol: "questionmark.app", role: .neutral,
+                explanation: "This device didn't answer like a Mac running Portty. Check the name, and that Portty 2.0 or later is running.",
+                action: nil, desktopFooter: nil)
+        case .otherAccount:
+            row = HostRowContent(
+                statusLabel: "Other account", symbol: "person.crop.circle.badge.exclamationmark", role: .attention,
+                explanation: "This Mac uses a different Tailscale account. Portty only opens Macs signed in to the same account. Sign in to the same account in the Tailscale app.",
+                action: nil, desktopFooter: nil)
+        case .tailscaleOff:
+            row = HostRowContent(
+                statusLabel: "Tailscale off", symbol: "network.slash", role: .attention,
+                explanation: "This device isn't connected to Tailscale. Open the Tailscale app and connect, then pull down to refresh.",
+                action: nil, desktopFooter: nil)
+        case .unreachable:
+            row = HostRowContent(
+                statusLabel: "Can't reach", symbol: "wifi.exclamationmark", role: .attention,
+                explanation: "The Mac didn't answer. It may be asleep or offline. Wake it, then check again.",
+                action: .checkAgain, desktopFooter: nil)
+        }
+        // While probing, the last known rows stay under a "Checking..." header.
+        if entry.isChecking {
+            row.statusLabel = "Checking..."
+            row.role = .neutral
+            row.action = nil
+        }
+        return row
+    }
+}
+
+/// One Mac: header with its name and status, then its sessions (Ready) or one explanation row.
+struct HostSectionView: View {
+    let entry: HostEntry
+    let directory: HostDirectory
+    @Environment(TerminalSessionStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var nameLines: Int { typeSize.isAccessibilitySize ? 3 : 1 }
+
+    var body: some View {
+        let row = HostRowContent.make(entry: entry)
+        Section {
+            if entry.state == .ready {
+                ForEach(entry.sessions, id: \.id) { session in
+                    sessionRow(session)
+                }
+            } else if let explanation = row.explanation {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(explanation)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if row.action == .checkAgain {
+                        Button("Check Mac Again") {
+                            Task { await directory.checkAgain(entry.id) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .frame(minHeight: 44)
+                .removable(entry, from: directory)
+            }
+        } header: {
+            header(row)
+        } footer: {
+            if let footer = row.desktopFooter {
+                Text(footer)
+            }
+        }
+    }
+
+    private func sessionRow(_ session: CachedSession) -> some View {
+        let readOnly = store.isKnownReadOnly(fqdn: entry.id, sessionID: session.id)
+        return NavigationLink(value: SessionRoute(host: entry.host, sessionID: session.id, sessionName: session.name)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.name)
+                    .lineLimit(nameLines)
+                    .truncationMode(.tail)
+                if readOnly {
+                    Label("Read-only", systemImage: "lock.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(readOnly ? "\(session.name), \(entry.host.displayName), read-only" : "\(session.name), \(entry.host.displayName)")
+        .accessibilityAddTraits(.isButton)
+        .removable(entry, from: directory)
+    }
+
+    private func header(_ row: HostRowContent) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(entry.host.displayName)
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .lineLimit(nameLines)
+                .truncationMode(.middle)
+                .accessibilityLabel(entry.id)
+            Spacer()
+            Label {
+                Text(row.statusLabel).foregroundStyle(.secondary)
+            } icon: {
+                if entry.isChecking {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: row.symbol).foregroundStyle(row.role.color)
+                }
+            }
+            .font(.footnote)
+        }
+        .textCase(nil)
+        .contextMenu {
+            Button("Copy Name", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.id }
+        }
+    }
+}
+
+private extension View {
+    /// Typed Macs only; no dialog (cheap to undo by typing the name again).
+    @ViewBuilder
+    func removable(_ entry: HostEntry, from directory: HostDirectory) -> some View {
+        if entry.source == .typed {
+            swipeActions {
+                Button("Remove Mac", role: .destructive) { directory.removeTyped(entry.id) }
+            }
+        } else {
+            self
+        }
+    }
+}
