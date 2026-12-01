@@ -294,7 +294,14 @@ public actor RelayConnection {
         // One sender keeps frames in order.
         let sender = Task {
             for await frame in frames {
-                do { try await wire.send(.binary(frame)) } catch { return }
+                do { try await wire.send(.binary(frame)) } catch {
+                    // A failed send is a dead socket even if receive is still up: abandon it and redial (WR-06).
+                    if socket?.id == id {
+                        interrupt = .abandoned
+                        attemptTask?.cancel()
+                    }
+                    return
+                }
             }
         }
         let pinger = Task { await pingLoop(id) }

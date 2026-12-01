@@ -61,7 +61,7 @@ final class ConnectionGauge: Sendable {
 final class StubConnection: WireConnection, Sendable {
     let events: AsyncThrowingStream<WireEvent, Error>
     private let continuation: AsyncThrowingStream<WireEvent, Error>.Continuation
-    private let state = Mutex((sent: [Data](), closed: false))
+    private let state = Mutex((sent: [Data](), closed: false, sendsFail: false))
     private let onClosed: @Sendable () -> Void
 
     init(frames: [Data], closeCode: Int?, closeReason: String, onClosed: @escaping @Sendable () -> Void) {
@@ -78,6 +78,9 @@ final class StubConnection: WireConnection, Sendable {
 
     func push(_ frame: Data) { continuation.yield(.message(.binary(frame))) }
 
+    /// Every later send throws while the receive side stays up.
+    func failSends() { state.withLock { $0.sendsFail = true } }
+
     func closeFromMac(code: Int, reason: String) {
         guard markClosed() else { return }
         continuation.yield(.closed(code: code, reason: reason))
@@ -91,7 +94,7 @@ final class StubConnection: WireConnection, Sendable {
 
     func send(_ message: WireMessage) async throws {
         try state.withLock { state in
-            if state.closed { throw MacBackendError.unreachable(.connectionLost) }
+            if state.closed || state.sendsFail { throw MacBackendError.unreachable(.connectionLost) }
             if case .binary(let data) = message { state.sent.append(data) }
         }
     }

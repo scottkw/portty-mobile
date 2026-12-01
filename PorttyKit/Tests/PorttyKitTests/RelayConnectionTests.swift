@@ -332,6 +332,20 @@ struct RelayConnectionTests {
         await h.finish()
     }
 
+    /// WR-06: a send that fails while the receive side is still up abandons the socket and redials at once.
+    @Test func aFailedSendAbandonsTheSocketAndRedials() async {
+        let backend = StubMacBackend([.connecting(), .connecting()])
+        let h = Harness(backend)
+        await h.relay.start()
+        #expect(await until { h.log.states.contains(.open) })
+        await backend.connection(0).failSends()
+        #expect(await h.relay.send(input: Data("x".utf8)) == true)
+        #expect(await until { await backend.openCount == 2 })
+        #expect(await backend.connection(0).isClosed)
+        #expect(await until { h.log.states.last == .open })
+        await h.finish()
+    }
+
     // MARK: Backoff reset
 
     @Test(arguments: [(10, 2), (30, 1)])
