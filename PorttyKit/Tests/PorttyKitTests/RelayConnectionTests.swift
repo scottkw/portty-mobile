@@ -119,6 +119,7 @@ struct RelayConnectionTests {
         await h.relay.start()
         #expect(await until { h.log.states.contains(.open) })
         #expect(await h.relay.send(input: Data("rm -rf".utf8)) == false)
+        #expect(await h.relay.claim(cols: 80, rows: 24) == false)
         #expect(await h.relay.paste(Data("x".utf8)) == .notSent)
         await h.clock.settle()
         #expect(await backend.connection(0).sent.isEmpty)

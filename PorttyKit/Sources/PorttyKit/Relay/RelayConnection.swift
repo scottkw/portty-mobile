@@ -178,9 +178,10 @@ public actor RelayConnection {
         return true
     }
 
-    /// The user's size change takes the Mac's grid. Dropped unless open.
+    /// The user's size change takes the Mac's grid. Dropped unless open and writable: the Mac ignores a
+    /// read-only viewer's resize.
     public func claim(cols: UInt16, rows: UInt16) -> Bool {
-        guard state == .open, let socket else { return false }
+        guard state == .open, let socket, !socket.readOnly else { return false }
         socket.outbound.yield(ClientFrame.claimResize(cols: cols, rows: rows))
         return true
     }
