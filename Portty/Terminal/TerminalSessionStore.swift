@@ -1,0 +1,43 @@
+import Observation
+import PorttyKit
+
+/// Keeps up to four sessions alive in memory so reopening one shows its last screen at once while it reconnects with
+/// its resume offset (CONN-03). Least recently used is dropped first. Memory only: nothing here is ever persisted.
+@MainActor @Observable
+final class TerminalSessionStore {
+    /// RESEARCH Pattern 12; memory is measured on device in plan 02-13.
+    let capacity = 4
+
+    private struct Key: Hashable {
+        let fqdn: String
+        let sessionID: String
+    }
+
+    /// Least recently used first.
+    @ObservationIgnored private var entries: [(key: Key, model: TerminalSessionModel)] = []
+
+    var count: Int { entries.count }
+
+    func model(for route: SessionRoute, makeBackend: () -> any MacBackend) -> TerminalSessionModel {
+        let key = Key(fqdn: route.host.fqdn, sessionID: route.sessionID)
+        if let index = entries.firstIndex(where: { $0.key == key }) {
+            let entry = entries.remove(at: index)
+            entries.append(entry)
+            return entry.model
+        }
+        let model = TerminalSessionModel(route: route, backend: makeBackend())
+        entries.append((key, model))
+        if entries.count > capacity {
+            let evicted = entries.removeFirst().model
+            Task { await evicted.stop() }
+        }
+        return model
+    }
+
+    /// Foreground or a network change: every running session reconnects or probes at once.
+    func wakeAll(_ signal: WakeSignal) {
+        for (_, model) in entries where model.isRunning {
+            Task { await model.wake(signal) }
+        }
+    }
+}

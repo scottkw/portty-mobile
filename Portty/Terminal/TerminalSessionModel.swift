@@ -35,6 +35,8 @@ final class TerminalSessionModel: TerminalViewDelegate {
     private(set) var prefersDarkChrome = false
     /// "{n} pt" while pinching, then "{cols} × {rows}" for a second after the claim is sent.
     private(set) var pinchHUD: String?
+    /// Between `run()` and `stop()`; the store wakes only running sessions.
+    @ObservationIgnored private(set) var isRunning = false
 
     let route: SessionRoute
 
@@ -99,11 +101,13 @@ final class TerminalSessionModel: TerminalViewDelegate {
 
     /// Starts (or restarts) the connection. Returns at once; the relay keeps the session up until `stop()`.
     func run() async {
+        isRunning = true
         await relay.start()
     }
 
     /// Closes the connection. The view and its content stay, so reopening shows the last screen at once.
     func stop() async {
+        isRunning = false
         await relay.stop()
     }
 
@@ -113,6 +117,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
 
     /// Reconnect Session (account mismatch only): a user-driven restart after a final state.
     func reconnect() {
+        isRunning = true
         Task { await relay.start() }
     }
 

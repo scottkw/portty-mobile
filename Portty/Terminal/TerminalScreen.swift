@@ -17,8 +17,9 @@ private struct TerminalHost: UIViewRepresentable {
 struct TerminalScreen: View {
     let route: SessionRoute
     let directory: HostDirectory
-    // Built on first appear, not in init: SwiftUI re-runs init whenever the list above refreshes, and each model owns a
-    // terminal view and a backend.
+    @Environment(TerminalSessionStore.self) private var store
+    // Taken from the store on first appear, not in init: SwiftUI re-runs init whenever the list above refreshes. The
+    // store keeps the model (and its last screen) after this screen goes away.
     @State private var model: TerminalSessionModel?
 
     var body: some View {
@@ -42,7 +43,7 @@ struct TerminalScreen: View {
             }
         }
         .task {
-            let model = self.model ?? TerminalSessionModel(route: route, backend: directory.backend(for: route.host))
+            let model = self.model ?? store.model(for: route, makeBackend: { directory.backend(for: route.host) })
             self.model = model
             await model.run()
         }
