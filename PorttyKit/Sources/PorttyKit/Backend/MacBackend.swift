@@ -8,6 +8,22 @@ public protocol MacBackend: Sendable {
     func mintDesktopCap() async throws -> Capability
     func openTerminal(sessionID: String, cap: Capability, resume: UInt64?) async throws -> any WireConnection
     func openDesktopSignal(cap: Capability) async throws -> any WireConnection
+    /// Read-only state of one session, read with the capability minted for this connect.
+    func sessionInfo(sessionID: String, cap: Capability) async throws -> SessionInfo
+    /// The Mac's terminal font, or nil when the Mac sends none or an invalid one (the app keeps its default).
+    func pluginConfig(cap: Capability) async throws -> TerminalFont?
+}
+
+/// Defaults let conformers written before these two calls existed compile. They throw rather than
+/// return a value, so a missing implementation fails loudly.
+public extension MacBackend {
+    func sessionInfo(sessionID: String, cap: Capability) async throws -> SessionInfo {
+        throw MacBackendError.unsupported("sessionInfo")
+    }
+
+    func pluginConfig(cap: Capability) async throws -> TerminalFont? {
+        throw MacBackendError.unsupported("pluginConfig")
+    }
 }
 
 public enum WireMessage: Sendable, Equatable {
@@ -65,6 +81,103 @@ public struct MacProbe: Sendable, Equatable {
     }
 }
 
+/// GET /api/sessions/{id}/info (server.go sessionListItem). `perms` is the verified capability's permissions.
+public struct SessionInfo: Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let status: String
+    public let hostname: String
+    public let perms: String?
+
+    public init(id: String, name: String, status: String, hostname: String, perms: String? = nil) {
+        self.id = id
+        self.name = name
+        self.status = status
+        self.hostname = hostname
+        self.perms = perms
+    }
+
+    /// Same rule as the Mac's web viewer (App.tsx:995): anything without "write" is read-only, and so is a
+    /// missing perms.
+    public var isReadOnly: Bool {
+        guard let perms else { return true }
+        return !perms.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces) == "write" }
+    }
+
+    private struct Body: Decodable {
+        let id: String
+        let name: String
+        let status: String
+        let hostname: String
+        let perms: String?
+    }
+
+    public static func decode(status: Int, headers: [String: String], body: Data) throws -> SessionInfo {
+        guard status == 200 else {
+            throw MacBackendError.classify(status: status, headers: headers, context: .sessionCap)
+        }
+        // The decoder's own error text is dropped on purpose: it must never echo body bytes.
+        let decoded: Body
+        do {
+            decoded = try JSONDecoder().decode(Body.self, from: body)
+        } catch {
+            throw MacBackendError.malformedResponse("session info is missing a required key")
+        }
+        return SessionInfo(id: decoded.id, name: decoded.name, status: decoded.status, hostname: decoded.hostname, perms: decoded.perms)
+    }
+}
+
+/// The Mac's Terminal Font setting from /api/plugin-config. An empty family means the app's default stack.
+public struct TerminalFont: Sendable, Equatable {
+    public let family: String
+    public let size: Int
+
+    public init(family: String, size: Int) {
+        self.family = family
+        self.size = size
+    }
+
+    /// Port of terminalFont.ts parseTerminalFont and isSafeFamily. Any violation is nil, which is the Mac's
+    /// own defined fallback, so nothing is thrown.
+    public static func parse(pluginConfig body: Data) -> TerminalFont? {
+        guard let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let object = root["terminalFont"] as? [String: Any],
+              let rawFamily = object["family"] as? String,
+              let number = object["size"] as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID()
+        else { return nil }
+        let family = rawFamily.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSafeFamily(family) else { return nil }
+        // JS Number.isInteger accepts 13.0, so an integral double passes.
+        let size = number.doubleValue
+        guard size == size.rounded(), (6...32).contains(size) else { return nil }
+        return TerminalFont(family: family, size: Int(size))
+    }
+
+    public static func decodePluginConfig(status: Int, headers: [String: String], body: Data) throws -> TerminalFont? {
+        guard status == 200 else {
+            throw MacBackendError.classify(status: status, headers: headers, context: .sessionCap)
+        }
+        guard (try? JSONSerialization.jsonObject(with: body)) is [String: Any] else {
+            throw MacBackendError.malformedResponse("plugin config is not a JSON object")
+        }
+        return parse(pluginConfig: body)
+    }
+
+    /// Nothing that could escape the double-quoted family in a font string: at most 64 scalars, and none of
+    /// " ' ; { } \ or a C0/C1 control character.
+    private static func isSafeFamily(_ family: String) -> Bool {
+        let scalars = family.unicodeScalars
+        guard scalars.count <= 64 else { return false }
+        return !scalars.contains { scalar in
+            switch scalar.value {
+            case 0x22, 0x27, 0x3B, 0x7B, 0x7D, 0x5C, 0x00...0x1F, 0x7F...0x9F: true
+            default: false
+            }
+        }
+    }
+}
+
 /// A bearer capability. Printing it, in any form, shows only its length.
 public struct Capability: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public let token: String
@@ -114,7 +227,7 @@ public enum MacBackendError: Error, Equatable {
     case unexpectedStatus(Int)
     case malformedResponse(String)
     case handshakeRefused(status: Int?, porttyMarker: Bool)
-    case unreachable(String)
+    case unreachable(UnreachableKind)
     case unsupported(String)
 
     public enum Context: Sendable {

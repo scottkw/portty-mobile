@@ -1,0 +1,45 @@
+import Foundation
+
+/// The raw numbers of a failed network call: the URL error code plus the CFStream error domain and code
+/// (`_kCFStreamErrorDomainKey` / `_kCFStreamErrorCodeKey`). Codable because plan 02-06 freezes device shapes
+/// as test vectors. It carries no host, URL or token.
+public struct NetworkErrorShape: Sendable, Equatable, Codable {
+    public let urlErrorCode: Int
+    public let streamErrorDomain: Int?
+    public let streamErrorCode: Int?
+
+    public init(urlErrorCode: Int, streamErrorDomain: Int? = nil, streamErrorCode: Int? = nil) {
+        self.urlErrorCode = urlErrorCode
+        self.streamErrorDomain = streamErrorDomain
+        self.streamErrorCode = streamErrorCode
+    }
+}
+
+/// Why a Mac could not be reached. Exactly one kind per failure, so the host list can show a different
+/// state for each instead of one generic error.
+public enum UnreachableKind: Sendable, Equatable, Hashable {
+    case refused, timeout, dns, tls, offline, connectionLost, cancelled
+    case other(Int)
+
+    /// Shapes are loopback measurements on macOS 27.2 (02-RESEARCH Pattern 3). Plan 02-08 adds the shapes
+    /// measured on the iPhone and iPad.
+    public static func classify(_ shape: NetworkErrorShape) -> UnreachableKind {
+        let domain = shape.streamErrorDomain
+        let code = shape.streamErrorCode
+        switch shape.urlErrorCode {
+        case -1004: return .refused
+        case -1005:
+            // CFStream domain 1 is POSIX: 54 ECONNRESET and 61 ECONNREFUSED.
+            return domain == 1 && (code == 54 || code == 61) ? .refused : .connectionLost
+        case -1200:
+            // CFStream domain 3 is SSL: -9816 is a closed-by-peer handshake, which is what a refused port looks like over HTTPS.
+            return domain == 3 && code == -9816 ? .refused : .tls
+        case -1206 ... -1201: return .tls
+        case -1001: return .timeout
+        case -1003, -1006: return .dns
+        case -1009: return .offline
+        case -999: return .cancelled
+        case let other: return .other(other)
+        }
+    }
+}

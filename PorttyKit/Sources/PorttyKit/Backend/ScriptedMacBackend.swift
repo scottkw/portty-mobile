@@ -20,6 +20,9 @@ public struct MacScript: Sendable {
     public var desktopCap: String?
     public var terminal: [ScriptStep]
     public var desktop: [ScriptStep]
+    /// Answers to `sessionInfo`; an id without an entry gets a writable default built from the probe session.
+    public var sessionInfo: [String: SessionInfo]
+    public var terminalFont: TerminalFont?
 
     public init(
         probe: MacProbe,
@@ -27,7 +30,9 @@ public struct MacScript: Sendable {
         sessionCaps: [String: String],
         desktopCap: String?,
         terminal: [ScriptStep],
-        desktop: [ScriptStep]
+        desktop: [ScriptStep],
+        sessionInfo: [String: SessionInfo] = [:],
+        terminalFont: TerminalFont? = nil
     ) {
         self.probe = probe
         self.probeDelay = probeDelay
@@ -35,6 +40,8 @@ public struct MacScript: Sendable {
         self.desktopCap = desktopCap
         self.terminal = terminal
         self.desktop = desktop
+        self.sessionInfo = sessionInfo
+        self.terminalFont = terminalFont
     }
 
     private static func json(_ prefix: UInt8, _ body: String) -> WireMessage {
@@ -107,6 +114,20 @@ public struct ScriptedMacBackend: MacBackend {
         return await ScriptedConnection(steps: script.terminal).started()
     }
 
+    public func sessionInfo(sessionID: String, cap: Capability) async throws -> SessionInfo {
+        guard let expected = script.sessionCaps[sessionID] else { throw MacBackendError.notShared }
+        guard expected == cap.token else {
+            throw MacBackendError.handshakeRefused(status: 403, porttyMarker: true)
+        }
+        if let scripted = script.sessionInfo[sessionID] { return scripted }
+        guard let session = script.probe.sessions.first(where: { $0.id == sessionID }) else { throw MacBackendError.notShared }
+        return SessionInfo(id: session.id, name: session.name, status: session.status, hostname: "scripted", perms: "read,write")
+    }
+
+    public func pluginConfig(cap: Capability) async throws -> TerminalFont? {
+        script.terminalFont
+    }
+
     public func openDesktopSignal(cap: Capability) async throws -> any WireConnection {
         guard script.desktopCap == cap.token else {
             throw MacBackendError.handshakeRefused(status: 403, porttyMarker: true)
@@ -157,7 +178,7 @@ private actor ScriptedConnection: WireConnection {
     }
 
     func send(_ message: WireMessage) throws {
-        guard !closed else { throw MacBackendError.unreachable("connectionClosed") }
+        guard !closed else { throw MacBackendError.unreachable(.connectionLost) }
         guard case .expectClient(let label, let matches)? = steps.first else {
             fail(ScriptError.unexpectedClientMessage("unscripted"))
             return
