@@ -47,7 +47,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
             showsLastScreen: showsLastScreen)
     }
 
-    @ObservationIgnored let terminalView = TerminalView(frame: .zero)
+    @ObservationIgnored let terminalView = PorttyTerminalView(frame: .zero)
     @ObservationIgnored let container: GridScrollContainer
     @ObservationIgnored var pasteboard = UIPasteboard.general
     @ObservationIgnored private let relay: RelayConnection
@@ -76,6 +76,8 @@ final class TerminalSessionModel: TerminalViewDelegate {
         fontSize = TerminalFontSize.effectiveSize(macSize: nil, defaults: defaults)
         container = GridScrollContainer(terminalView: terminalView)
         terminalView.terminalDelegate = self
+        terminalView.keyBar = KeyBar(terminalView: terminalView)
+        terminalView.onBlockedInput = { [weak self] in self?.toast = "This session is read-only." }
         terminalView.font = TerminalTheme.font(macFamily: nil, size: fontSize)
         // Web viewer parity (RESEARCH Pattern 12).
         terminalView.changeScrollback(10_000)
@@ -163,6 +165,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
             applyPalette()
         case .sessionInfo(let info):
             isReadOnly = info.isReadOnly
+            terminalView.isReadOnly = isReadOnly
             if isReadOnly { _ = terminalView.resignFirstResponder() }
         case .terminalFont(let font):
             macFont = font
@@ -187,6 +190,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
     private func applyPalette() {
         TerminalTheme.apply(palette, to: terminalView)
         container.backgroundColor = terminalView.nativeBackgroundColor
+        terminalView.keyBar?.apply(background: terminalView.nativeBackgroundColor, foreground: terminalView.nativeForegroundColor)
         prefersDarkChrome = palette.prefersDarkChrome
     }
 
