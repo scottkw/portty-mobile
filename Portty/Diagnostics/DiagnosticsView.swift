@@ -16,6 +16,8 @@ struct DiagnosticsView: View {
     @State private var model = DiagnosticsModel()
     @State private var sheet: DiagnosticsSheet?
 
+    private var hostIsEmpty: Bool { model.host.trimmingCharacters(in: .whitespaces).isEmpty }
+
     var body: some View {
         NavigationStack {
             List {
@@ -32,8 +34,11 @@ struct DiagnosticsView: View {
                 }
                 Section {
                     Button("Run all") { Task { await model.runAll() } }
-                        .disabled(model.isRunning)
+                        .disabled(model.isRunning || hostIsEmpty)
                     Button("Copy results (JSON)") { UIPasteboard.general.string = model.resultsJSON() }
+                } footer: {
+                    // Fresh-install finding 7: with no name every row fails, so say so instead.
+                    if hostIsEmpty { Text("Enter your Mac's MagicDNS name above to run the checks.") }
                 }
                 Section("Probe error shape (row E)") {
                     ErrorShapeSection(model: model)

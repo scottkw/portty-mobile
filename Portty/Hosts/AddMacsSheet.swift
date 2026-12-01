@@ -35,45 +35,60 @@ struct AddMacsSheet: View {
     }
 
     let directory: HostDirectory
-    @State private var draft = AddMacsDraft()
+    /// Called by "Manage in Settings" just before the sheet dismisses itself; the host list then presents Settings.
+    let manageSettings: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    ForEach(Self.options(hasCredential: directory.credential != nil), id: \.self) { option in
-                        if option == .connected {
-                            // shortcut: not tappable yet; plan 02-12 makes this row open Settings.
-                            row(option)
-                        } else {
-                            NavigationLink(value: option) { row(option) }
-                        }
-                    }
-                } footer: {
-                    Text("No admin access in Tailscale? Type a Mac name instead. It needs no key.")
+            AddMacsOptions(directory: directory, done: { dismiss() }, manageSettings: { manageSettings(); dismiss() })
+                .navigationTitle("Add Macs")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 }
-            }
-            .navigationTitle("Add Macs")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-            .navigationDestination(for: Option.self) { option in
-                switch option {
-                case .oauthClient, .apiKey:
-                    CredentialForm(directory: directory, kind: option == .oauthClient ? .oauthClient : .apiKey,
-                                   replacing: false, draft: draft) { dismiss() }
-                case .typedName, .connected:
-                    TypedMacForm(directory: directory, draft: draft) { dismiss() }
-                }
-            }
         }
         .presentationDetents([.medium, .large])
         .presentationSizing(.form)
     }
+}
 
-    private func row(_ option: Option) -> some View {
+/// The Add Macs option list and its forms; used inside the sheet and pushed from Settings' Connect Tailscale.
+/// Needs an enclosing NavigationStack.
+struct AddMacsOptions: View {
+    let directory: HostDirectory
+    let done: () -> Void
+    let manageSettings: () -> Void
+    /// Typed values for the life of this list, so switching options loses nothing.
+    @State private var draft = AddMacsDraft()
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(AddMacsSheet.options(hasCredential: directory.credential != nil), id: \.self) { option in
+                    if option == .connected {
+                        Button(action: manageSettings) { row(option) }
+                            .foregroundStyle(.primary)
+                    } else {
+                        NavigationLink(value: option) { row(option) }
+                    }
+                }
+            } footer: {
+                Text("No admin access in Tailscale? Type a Mac name instead. It needs no key.")
+            }
+        }
+        .navigationDestination(for: AddMacsSheet.Option.self) { option in
+            switch option {
+            case .oauthClient, .apiKey:
+                CredentialForm(directory: directory, kind: option == .oauthClient ? .oauthClient : .apiKey,
+                               replacing: false, draft: draft, done: done)
+            case .typedName, .connected:
+                TypedMacForm(directory: directory, draft: draft, done: done)
+            }
+        }
+    }
+
+    private func row(_ option: AddMacsSheet.Option) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(option.title)
             Text(option.subtitle).font(.footnote).foregroundStyle(.secondary)

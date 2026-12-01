@@ -1,0 +1,186 @@
+import PorttyKit
+import SwiftUI
+
+/// The Tailscale section's credential row as pure values, so the UI-SPEC copy is unit-tested without a window.
+/// Built from CredentialSummary, which never holds the secret.
+struct SettingsCredentialRow: Equatable {
+    enum Action: Hashable {
+        case connect
+        case replace(TailscaleCredential.Kind)
+        case remove(TailscaleCredential.Kind)
+
+        var title: String {
+            switch self {
+            case .connect: "Connect Tailscale"
+            case .replace(.apiKey): "Replace Key"
+            case .replace(.oauthClient): "Replace Client"
+            case .remove(.apiKey): "Remove Key"
+            case .remove(.oauthClient): "Remove Client"
+            }
+        }
+    }
+
+    struct RemovalPrompt: Equatable {
+        let title: String
+        let message: String
+        let confirm: String
+        let keep: String
+
+        init(kind: TailscaleCredential.Kind) {
+            switch kind {
+            case .apiKey:
+                title = "Remove Tailscale key?"
+                message = "Portty forgets this key on this device. Macs found through Tailscale leave your list. Macs you typed in stay."
+                confirm = "Remove Key"
+                keep = "Keep Key"
+            case .oauthClient:
+                title = "Remove Tailscale client?"
+                message = "Portty forgets this client on this device. Macs found through Tailscale leave your list. Macs you typed in stay."
+                confirm = "Remove Client"
+                keep = "Keep Client"
+            }
+        }
+    }
+
+    let title: String
+    let detail: String?
+    let role: TerminalPresentation.StatusRole?
+    let actions: [Action]
+
+    static func make(summary: CredentialSummary?, banner: CredentialBanner?) -> SettingsCredentialRow {
+        guard let summary else {
+            return SettingsCredentialRow(title: "Not connected", detail: nil, role: nil, actions: [.connect])
+        }
+        let actions: [Action] = [.replace(summary.kind), .remove(summary.kind)]
+        let title = summary.kind == .apiKey ? "API key" : "OAuth client"
+        switch summary.expiry {
+        case .expired?:
+            return SettingsCredentialRow(title: title, detail: "Expired", role: .attention, actions: actions)
+        case _ where banner == .expired:
+            // Tailscale refused a credential that hasn't reached its own date (revoked).
+            return SettingsCredentialRow(title: title, detail: "Key expired", role: .attention, actions: actions)
+        case nil:
+            return SettingsCredentialRow(title: title, detail: summary.clientIDSuffix.map { "Client ID ending \($0)" },
+                                         role: nil, actions: actions)
+        case .ok(let days)?, .expiringSoon(let days)?:
+            let detail = days == 0 ? "Expires today" : days == 1 ? "Expires in 1 day" : "Expires in \(days) days"
+            return SettingsCredentialRow(title: title, detail: detail, role: nil, actions: actions)
+        }
+    }
+}
+
+/// Settings sheet: the Tailscale credential, the terminal font size, Diagnostics (Diagnostics builds only) and licences.
+struct SettingsView: View {
+    let directory: HostDirectory
+    @State private var path = NavigationPath()
+    @State private var fontSize = SettingsView.fontSize()
+    @State private var removing: TailscaleCredential.Kind?
+    @State private var removeFailed = false
+    @Environment(\.dismiss) private var dismiss
+
+    /// The stored per-device size, or the UI-SPEC default 14 pt when none is stored (sessions then follow the Mac).
+    static func fontSize(defaults: UserDefaults = .standard) -> Int {
+        TerminalFontSize.deviceSize(defaults: defaults) ?? FitMaths.defaultFontSize
+    }
+
+    private enum Route: Hashable {
+        case replace(TailscaleCredential.Kind)
+        case connect
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                tailscaleSection
+                Section {
+                    Stepper(value: $fontSize, in: TerminalFontSize.range) {
+                        LabeledContent("Font size", value: "\(fontSize) pt")
+                    }
+                } header: {
+                    Text("Terminal")
+                } footer: {
+                    Text("Pinch in a session to change this too.")
+                }
+                #if DIAGNOSTICS
+                Section {
+                    NavigationLink("Diagnostics") { DiagnosticsView() }
+                }
+                #endif
+            }
+            .onChange(of: fontSize) { _, size in TerminalFontSize.setDeviceSize(size) }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Close Settings") { dismiss() }
+                }
+            }
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .replace(let kind):
+                    // Replace mode: the stored credential stays until Tailscale accepts the new one.
+                    CredentialForm(directory: directory, kind: kind, replacing: true, draft: AddMacsDraft()) { popToRoot() }
+                case .connect:
+                    AddMacsOptions(directory: directory, done: popToRoot, manageSettings: popToRoot)
+                        .navigationTitle("Add Macs")
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationSizing(.form)
+    }
+
+    private var tailscaleSection: some View {
+        let row = SettingsCredentialRow.make(summary: directory.credential, banner: directory.credentialBanner)
+        let prompt = removing.map(SettingsCredentialRow.RemovalPrompt.init(kind:))
+        return Section("Tailscale") {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title).font(.headline)
+                if let detail = row.detail {
+                    if let role = row.role {
+                        Label {
+                            Text(detail)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(role.color)
+                        }
+                        .font(.subheadline)
+                    } else {
+                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            ForEach(row.actions, id: \.self) { action in
+                // Accent only on Connect Tailscale and Replace Key/Client (UI-SPEC accent list).
+                switch action {
+                case .connect:
+                    NavigationLink(value: Route.connect) { Text(action.title).foregroundStyle(.tint) }
+                case .replace(let kind):
+                    NavigationLink(value: Route.replace(kind)) { Text(action.title).foregroundStyle(.tint) }
+                case .remove(let kind):
+                    Button(action.title, role: .destructive) { removing = kind }
+                }
+            }
+            if removeFailed {
+                Text("Couldn't remove this from your device. Try again.").foregroundStyle(.red)
+            }
+        }
+        .confirmationDialog(prompt?.title ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: prompt) { prompt in
+            Button(prompt.confirm, role: .destructive) {
+                do {
+                    try directory.removeCredential()
+                    removeFailed = false
+                } catch {
+                    removeFailed = true
+                }
+            }
+            Button(prompt.keep, role: .cancel) {}
+        } message: { prompt in
+            Text(prompt.message)
+        }
+    }
+
+    private func popToRoot() { path = NavigationPath() }
+}

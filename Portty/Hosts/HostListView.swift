@@ -17,6 +17,8 @@ extension MacHost {
 struct HostListView: View {
     let directory: HostDirectory
     @State private var showingAdd = false
+    @State private var showingSettings = false
+    @State private var settingsAfterAdd = false
     @State private var replacingKind: TailscaleCredential.Kind?
     @State private var didFirstRefresh = false
 
@@ -68,17 +70,26 @@ struct HostListView: View {
                         .accessibilityLabel("Add Mac")
                         .help("Add Mac")
                 }
-                #if DIAGNOSTICS
-                ToolbarItem(placement: .secondaryAction) {
-                    NavigationLink("Diagnostics") { DiagnosticsView() }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showingSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
+                        .help("Settings")
                 }
-                #endif
             }
             .navigationDestination(for: SessionRoute.self) { route in
                 TerminalScreen(route: route, directory: directory)
             }
-            .sheet(isPresented: $showingAdd) {
-                AddMacsSheet(directory: directory)
+            // One sheet at a time: "Manage in Settings" opens Settings once the Add Macs sheet has gone.
+            .sheet(isPresented: $showingAdd, onDismiss: {
+                if settingsAfterAdd {
+                    settingsAfterAdd = false
+                    showingSettings = true
+                }
+            }) {
+                AddMacsSheet(directory: directory) { settingsAfterAdd = true }
+            }
+            .sheet(isPresented: $showingSettings) {
+                SettingsView(directory: directory)
             }
             .sheet(isPresented: Binding(get: { replacingKind != nil }, set: { if !$0 { replacingKind = nil } })) {
                 if let kind = replacingKind {
