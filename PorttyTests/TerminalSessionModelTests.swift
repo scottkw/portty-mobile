@@ -285,6 +285,95 @@ struct TerminalSessionModelTests {
         await open.stop()
     }
 
+    // MARK: Task 3: presentation
+
+    private static func present(
+        _ status: TerminalSessionModel.Status, rendered: Bool = true, readOnly: Bool = false, banner: Bool = false,
+        stillTrying: Bool = false, backOnline: Bool = false, lastScreen: Bool = false
+    ) -> TerminalPresentation {
+        TerminalPresentation.make(
+            status: status, hasRendered: rendered, isReadOnly: readOnly, bannerVisible: banner, stillTrying: stillTrying,
+            sessionName: "build", backOnline: backOnline, showsLastScreen: lastScreen)
+    }
+
+    @Test func connectingWithNothingRenderedShowsTheOverlay() {
+        let first = Self.present(.connecting, rendered: false)
+        #expect(first.statusWord == "Connecting...")
+        #expect(first.dotRole == .neutral)
+        #expect(first.showsConnectingOverlay)
+        #expect(first.connectingText == "Connecting to build...")
+        #expect(first.banner == nil && first.finalContent == nil)
+        // A reopened session keeps its last screen instead.
+        #expect(!Self.present(.connecting, rendered: true).showsConnectingOverlay)
+    }
+
+    @Test func liveReadOnly() {
+        let p = Self.present(.live, readOnly: true)
+        #expect(p.statusWord == "Live · Read-only")
+        #expect(p.dotRole == .good)
+        #expect(p.banner == nil)
+        #expect(Self.present(.live).statusWord == "Live")
+    }
+
+    @Test func reconnectingBannerTiming() {
+        let early = Self.present(.reconnecting)
+        #expect(early.statusWord == "Reconnecting...")
+        #expect(early.dotRole == .attention)
+        #expect(early.banner == nil)
+        #expect(Self.present(.reconnecting, banner: true).banner
+            == .init(title: "Reconnecting...", body: "Typing resumes when the session is back.", role: .attention))
+        #expect(Self.present(.reconnecting, banner: true, stillTrying: true).banner
+            == .init(title: "Still trying.", body: "Check that Tailscale is on and the Mac is awake.", role: .attention))
+        #expect(Self.present(.live, backOnline: true).banner == .init(title: "Back online", body: nil, role: .good))
+    }
+
+    @Test func finalStates() {
+        let off = Self.present(.final(.shareStopped))
+        #expect(off.statusWord == "Sharing off")
+        #expect(off.dotRole == .neutral)
+        #expect(off.finalContent == .init(
+            title: "Sharing was turned off",
+            body: "The Mac stopped sharing this session. Turn sharing back on in Portty on the Mac, then open it again.",
+            primary: .backToMacs, secondary: nil))
+
+        let ended = Self.present(.final(.sessionEnded))
+        #expect(ended.statusWord == "Ended")
+        #expect(ended.finalContent == .init(
+            title: "Session ended", body: "This session was closed on the Mac.", primary: .backToMacs, secondary: .showLastScreen))
+        let lastScreen = Self.present(.final(.sessionEnded), lastScreen: true)
+        #expect(lastScreen.finalContent == nil)
+        #expect(lastScreen.statusWord == "Ended")
+
+        let other = Self.present(.final(.otherAccount))
+        #expect(other.statusWord == "Account mismatch")
+        #expect(other.dotRole == .attention)
+        #expect(other.finalContent == .init(
+            title: "Different Tailscale account",
+            body: "This Mac only accepts devices signed in to the same Tailscale account. Sign in to the same account in the Tailscale app, then reconnect.",
+            primary: .reconnectSession, secondary: .backToMacs))
+    }
+
+    @Test func backOnlineFollowsAReconnectThatShowedTheBanner() throws {
+        let model = try Self.model(Self.script(Self.opening))
+        model.handle(.state(.open))
+        #expect(!model.backOnline)
+        model.handle(.state(.reconnecting(attempt: 0)))
+        model.handle(.bannerVisible(true))
+        model.handle(.bannerVisible(false))
+        model.handle(.state(.open))
+        #expect(model.backOnline)
+        #expect(model.presentation.banner?.title == "Back online")
+    }
+
+    @Test func sessionEndedCloseGivesTheSessionEndedPresentation() async throws {
+        let model = try Self.model(Self.script(Self.opening + [.close(code: 1000, reason: "session ended")]))
+        await model.run()
+        #expect(await wait { model.status == .final(.sessionEnded) })
+        #expect(model.presentation.finalContent?.title == "Session ended")
+        #expect(model.presentation.statusWord == "Ended")
+        await model.stop()
+    }
+
     /// Device finding 5: prompt icons rendered as "?" because the live terminal had no glyph fallback. These are the
     /// Powerlevel10k nerdfont-v3 icons before the path (os_icon, dir, vcs, lock) and Starship's defaults.
     @Test(arguments: [
