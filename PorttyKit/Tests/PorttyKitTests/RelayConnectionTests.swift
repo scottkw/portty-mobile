@@ -155,6 +155,18 @@ struct RelayConnectionTests {
         await h.finish()
     }
 
+    @Test func aFailedPluginConfigUsesTheDefaultFontAndStillOpens() async {
+        var attempt = StubAttempt.connecting()
+        attempt.font = .failure(.unreachable(.timeout))
+        let backend = StubMacBackend([attempt])
+        let h = Harness(backend)
+        await h.relay.start()
+        #expect(await until { h.log.states.last == .open })
+        #expect(h.log.all.contains(.terminalFont(nil)))
+        #expect(await backend.summary == ["mint", "info cap-1", "font cap-1", "open cap-1"])
+        await h.finish()
+    }
+
     @Test func anEmptyCapabilityIsRetriedNotUsed() async {
         let backend = StubMacBackend([StubAttempt(mint: .empty), .connecting()])
         let h = Harness(backend)

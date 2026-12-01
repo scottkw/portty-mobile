@@ -9,8 +9,12 @@ import UIKit
 /// Records every message the app sends on a terminal connection, then forwards it.
 final class SentRecorder: Sendable {
     private let store = Mutex<[WireMessage]>([])
+    private let resumeStore = Mutex<[UInt64?]>([])
     var messages: [WireMessage] { store.withLock { $0 } }
+    /// The `resume` offset of every terminal dial, in order.
+    var resumes: [UInt64?] { resumeStore.withLock { $0 } }
     func record(_ message: WireMessage) { store.withLock { $0.append(message) } }
+    func recordResume(_ resume: UInt64?) { resumeStore.withLock { $0.append(resume) } }
 
     /// Frames whose first byte is `type`.
     func binaryFrames(startingWith type: UInt8) -> [Data] {
@@ -24,14 +28,26 @@ final class SentRecorder: Sendable {
 struct RecordingBackend: MacBackend {
     let inner: any MacBackend
     let recorder: SentRecorder
+    var failsPluginConfig = false
 
     func probe() async throws -> MacProbe { try await inner.probe() }
     func mintSessionCap(sessionID: String) async throws -> Capability { try await inner.mintSessionCap(sessionID: sessionID) }
     func mintDesktopCap() async throws -> Capability { try await inner.mintDesktopCap() }
     func openDesktopSignal(cap: Capability) async throws -> any WireConnection { try await inner.openDesktopSignal(cap: cap) }
 
+    // Forwarded, or the protocol's throwing defaults would fail every connect for the wrong reason.
+    func sessionInfo(sessionID: String, cap: Capability) async throws -> SessionInfo {
+        try await inner.sessionInfo(sessionID: sessionID, cap: cap)
+    }
+
+    func pluginConfig(cap: Capability) async throws -> TerminalFont? {
+        if failsPluginConfig { throw MacBackendError.unreachable(.timeout) }
+        return try await inner.pluginConfig(cap: cap)
+    }
+
     func openTerminal(sessionID: String, cap: Capability, resume: UInt64?) async throws -> any WireConnection {
-        RecordingConnection(inner: try await inner.openTerminal(sessionID: sessionID, cap: cap, resume: resume), recorder: recorder)
+        recorder.recordResume(resume)
+        return RecordingConnection(inner: try await inner.openTerminal(sessionID: sessionID, cap: cap, resume: resume), recorder: recorder)
     }
 }
 
