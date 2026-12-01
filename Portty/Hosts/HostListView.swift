@@ -57,7 +57,7 @@ struct HostListView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer()
-            if case .checking = entry.probe {
+            if entry.isChecking {
                 Label {
                     Text("Checking...")
                 } icon: {
@@ -69,19 +69,16 @@ struct HostListView: View {
 
     @ViewBuilder
     private func rows(for entry: HostEntry) -> some View {
-        switch entry.probe {
-        case .checking:
-            EmptyView()
-        case .answered(let probe) where probe.sessions.isEmpty:
-            Text("Portty is running, but nothing is shared from this Mac. Share a session in Portty on the Mac, then pull down to refresh.")
-                .foregroundStyle(.secondary)
-        case .answered(let probe):
-            ForEach(probe.sessions, id: \.id) { session in
+        switch entry.state {
+        case .ready:
+            ForEach(entry.sessions, id: \.id) { session in
                 NavigationLink(value: SessionRoute(host: entry.host, sessionID: session.id, sessionName: session.name)) {
                     Text(session.name).lineLimit(1)
                 }
             }
-        case .failed:
+        case nil:
+            EmptyView()
+        case .some:
             Text("Can't reach")
                 .foregroundStyle(.secondary)
         }
