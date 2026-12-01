@@ -42,6 +42,60 @@ struct ScriptedMacBackendTests {
         #expect(start.duration(to: .now) < .seconds(1))
     }
 
+    // MARK: Session info and font
+
+    @Test func sessionInfoDefaultsToWritableFromTheProbeSession() async throws {
+        let cap = try await backend.mintSessionCap(sessionID: "demo")
+        let info = try await backend.sessionInfo(sessionID: "demo", cap: cap)
+        #expect(info.id == "demo")
+        #expect(info.name == "demo")
+        #expect(info.perms == "read,write")
+        #expect(!info.isReadOnly)
+    }
+
+    @Test func sessionInfoUsesTheScriptedValue() async throws {
+        var script = MacScript.demo
+        script.sessionInfo = ["demo": SessionInfo(id: "demo", name: "demo", status: "running", hostname: "mac", perms: "read")]
+        let custom = ScriptedMacBackend(script: script)
+        let info = try await custom.sessionInfo(sessionID: "demo", cap: Capability(token: "SCRIPTED-SESSION-CAP-7f3a"))
+        #expect(info.isReadOnly)
+    }
+
+    @Test func sessionInfoUnknownSessionIsNotSharedAndWrongCapIsRefused() async {
+        await #expect(throws: MacBackendError.notShared) {
+            try await backend.sessionInfo(sessionID: "missing", cap: Capability(token: "SCRIPTED-SESSION-CAP-7f3a"))
+        }
+        await #expect(throws: MacBackendError.handshakeRefused(status: 403, porttyMarker: true)) {
+            try await backend.sessionInfo(sessionID: "demo", cap: Capability(token: "nope"))
+        }
+    }
+
+    @Test func pluginConfigIsNilByDefaultAndScriptable() async throws {
+        let cap = try await backend.mintSessionCap(sessionID: "demo")
+        #expect(try await backend.pluginConfig(cap: cap) == nil)
+        var script = MacScript.demo
+        script.terminalFont = TerminalFont(family: "MesloLGS NF", size: 13)
+        let custom = ScriptedMacBackend(script: script)
+        #expect(try await custom.pluginConfig(cap: cap) == TerminalFont(family: "MesloLGS NF", size: 13))
+    }
+
+    @Test func demoScriptStillReplaysUnchanged() async throws {
+        let cap = try await backend.mintSessionCap(sessionID: "demo")
+        let connection = try await backend.openTerminal(sessionID: "demo", cap: cap, resume: nil)
+        var events = connection.events.makeAsyncIterator()
+        #expect(try await next(&events) == .message(.binary(Data([0x02, 0x00, 0x50, 0x00, 0x18]))))
+        await connection.close()
+    }
+
+    @Test func sendAfterCloseIsConnectionLost() async throws {
+        let cap = try await backend.mintSessionCap(sessionID: "demo")
+        let connection = try await backend.openTerminal(sessionID: "demo", cap: cap, resume: nil)
+        await connection.close()
+        await #expect(throws: MacBackendError.unreachable(.connectionLost)) {
+            try await connection.send(.binary(Data([0x12])))
+        }
+    }
+
     // MARK: Terminal
 
     private func next(_ iterator: inout AsyncThrowingStream<WireEvent, Error>.Iterator) async throws -> WireEvent {

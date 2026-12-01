@@ -101,6 +101,34 @@ struct MacBackendProbeTests {
         #expect(MacBackendError.classify(status: status, headers: headers, context: context) == expected)
     }
 
+    // MARK: Default implementations
+
+    /// A conformer written before sessionInfo and pluginConfig existed (02-01's RecordingBackend is one).
+    private struct LegacyBackend: MacBackend {
+        func probe() async throws -> MacProbe { MacProbe(sessions: [], desktopAlways: false) }
+        func mintSessionCap(sessionID: String) async throws -> Capability { Capability(token: "x") }
+        func mintDesktopCap() async throws -> Capability { Capability(token: "x") }
+        func openTerminal(sessionID: String, cap: Capability, resume: UInt64?) async throws -> any WireConnection {
+            throw MacBackendError.notShared
+        }
+        func openDesktopSignal(cap: Capability) async throws -> any WireConnection { throw MacBackendError.desktopOff }
+    }
+
+    @Test func missingImplementationsThrowInsteadOfReturningAValue() async {
+        let backend = LegacyBackend()
+        await #expect(throws: MacBackendError.unsupported("sessionInfo")) {
+            try await backend.sessionInfo(sessionID: "s1", cap: Capability(token: "x"))
+        }
+        await #expect(throws: MacBackendError.unsupported("pluginConfig")) {
+            try await backend.pluginConfig(cap: Capability(token: "x"))
+        }
+    }
+
+    @Test func unreachableCarriesAKindNotAString() {
+        #expect(MacBackendError.unreachable(.refused) != MacBackendError.unreachable(.timeout))
+        #expect(MacBackendError.unreachable(.other(-1011)) == MacBackendError.unreachable(.other(-1011)))
+    }
+
     // MARK: Capability
 
     @Test func capabilityDecodesAndRedacts() throws {
