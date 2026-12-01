@@ -5,7 +5,7 @@ import PorttyKit
 import UIKit
 
 enum RowID: String, Codable, Sendable, CaseIterable {
-    case S1, S2, S3, S3b, S3c, S3d, S4, S5, S6, S7, S8
+    case S1, S2, S3, S3b, S3c, S3d, S4, S5, S6, S7, S8, E
 }
 
 enum RowStatus: String, Codable, Sendable {
@@ -19,6 +19,22 @@ struct DiagnosticsRow: Identifiable {
     var ms: Int?
     var detail = ""
     var human: String?
+}
+
+/// The failure situations plan 02-06 measures on a device (RESEARCH Pitfall 3).
+enum ErrorScenario: String, Codable, CaseIterable, Sendable {
+    case nothingShared, notPorttyDevice, offlineDevice, unknownName, tailscaleOff
+}
+
+/// One row E measurement. `kind` is the classified UnreachableKind, or "http <status>" when the host answered.
+/// It never holds the target host.
+struct ErrorShapeRecord: Codable, Sendable {
+    let scenario: ErrorScenario
+    let status: Int?
+    let shape: NetworkErrorShape?
+    let kind: String
+    let tailscaleInterfaceUp: Bool
+    let ms: Int
 }
 
 /// A row's failure, with the one-line detail the Diagnostics screen and the results JSON show.
@@ -51,7 +67,12 @@ final class DiagnosticsModel {
         DiagnosticsRow(id: .S6, title: "Desktop capability and video (video manual)"),
         DiagnosticsRow(id: .S7, title: "Touch input in the desktop page (manual)"),
         DiagnosticsRow(id: .S8, title: "Native /desktop/ws hello"),
+        DiagnosticsRow(id: .E, title: "Probe error shape (manual, repeatable)"),
     ]
+    /// Row E's target host; empty means the main host field. Never written to results.
+    var errorTarget = ""
+    var errorScenario = ErrorScenario.nothingShared
+    private(set) var errorShapes: [ErrorShapeRecord] = []
     var isRunning = false
 
     /// How long S3 keeps the socket open: past the Mac's 30 s ping plus 15 s timeout (assumption A1).
@@ -65,7 +86,7 @@ final class DiagnosticsModel {
     private var script = MacScript.demo
 
     /// Rows with no automated part: runAll records "manual" for them until a human answers.
-    private static let manualOnly: Set<RowID> = [.S3d, .S4, .S5, .S7]
+    private static let manualOnly: Set<RowID> = [.S3d, .S4, .S5, .S7, .E]
 
     init(
         host: String = UserDefaults.standard.string(forKey: DiagnosticsModel.hostKey) ?? "",
@@ -131,7 +152,7 @@ final class DiagnosticsModel {
             if Task.isCancelled { break }
             if Self.manualOnly.contains(row.id) {
                 // An exported results JSON never carries a row in its initial state.
-                if row.human == nil { set(row.id, .skip, "manual") }
+                if row.human == nil, errorShapes.isEmpty || row.id != .E { set(row.id, .skip, "manual") }
                 continue
             }
             if row.id == .S3c, status(.S3) == .pass {
@@ -196,7 +217,7 @@ final class DiagnosticsModel {
         case .S3c: await runS3c()
         case .S6: await runS6()
         case .S8: await runS8()
-        case .S3d, .S4, .S5, .S7: (.skip, "manual")
+        case .S3d, .S4, .S5, .S7, .E: (.skip, "manual")
         }
     }
 
@@ -444,6 +465,32 @@ final class DiagnosticsModel {
         }
     }
 
+    // MARK: Row E
+
+    /// Probes the target once (the same 5 s request the host list will use) and records what came back.
+    /// The scripted host answers with a canned refused shape.
+    func recordErrorShape() async {
+        let start = ContinuousClock.now
+        let outcome: (status: Int?, shape: NetworkErrorShape?)
+        if isScripted {
+            outcome = (nil, NetworkErrorShape(urlErrorCode: -1004, streamErrorDomain: 1, streamErrorCode: 61))
+        } else {
+            let target = errorTarget.isEmpty ? host : errorTarget
+            guard let macHost = try? MacHost(target) else {
+                set(.E, .fail, "invalid host")
+                return
+            }
+            outcome = await LiveMacBackend(host: macHost).probeShape()
+        }
+        let elapsed = start.duration(to: .now)
+        let kind = outcome.shape.map { "\(UnreachableKind.classify($0))" } ?? "http \(outcome.status.map(String.init) ?? "none")"
+        errorShapes.append(ErrorShapeRecord(
+            scenario: errorScenario, status: outcome.status, shape: outcome.shape, kind: kind,
+            tailscaleInterfaceUp: TailscaleInterface.isUp(),
+            ms: Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)))
+        set(.E, .pass, "\(errorShapes.count) recorded")
+    }
+
     // MARK: Pages that carry a capability (S6 viewer, S7, S3d)
 
     /// https://FQDN:7444/desktop/?cap=CAP. The URL goes straight to DesktopWebView: never logged, never shown.
@@ -510,6 +557,7 @@ final class DiagnosticsModel {
         let build: String
         let appVersion: String
         let rows: [Row]
+        let errorShapes: [ErrorShapeRecord]
     }
 
     func resultsJSON() -> String {
@@ -523,7 +571,8 @@ final class DiagnosticsModel {
             system: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
             build: info["CFBundleVersion"] as! String,
             appVersion: info["CFBundleShortVersionString"] as! String,
-            rows: rows.map { Results.Row(id: $0.id.rawValue, status: $0.status.rawValue, ms: $0.ms, detail: $0.detail, human: $0.human) }
+            rows: rows.map { Results.Row(id: $0.id.rawValue, status: $0.status.rawValue, ms: $0.ms, detail: $0.detail, human: $0.human) },
+            errorShapes: errorShapes
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

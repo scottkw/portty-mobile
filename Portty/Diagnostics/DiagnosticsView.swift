@@ -35,6 +35,9 @@ struct DiagnosticsView: View {
                         .disabled(model.isRunning)
                     Button("Copy results (JSON)") { UIPasteboard.general.string = model.resultsJSON() }
                 }
+                Section("Probe error shape (row E)") {
+                    ErrorShapeSection(model: model)
+                }
                 Section("Checks") {
                     ForEach(model.rows) { row in
                         VStack(alignment: .leading, spacing: 4) {
@@ -82,6 +85,8 @@ struct DiagnosticsView: View {
                         Button(answer) { model.setHuman(.S5, answer) }
                     }
                 }
+            case .E:
+                EmptyView()
             case .S6:
                 Button("Viewer") { sheet = .desktop }
                 Button("Run") { Task { await model.run(id) } }.disabled(model.isRunning)
@@ -96,6 +101,40 @@ struct DiagnosticsView: View {
         let time = row.ms.map { " \($0) ms" } ?? ""
         let human = row.human.map { " [\($0)]" } ?? ""
         return "\(row.status.rawValue)\(time) \(row.detail)\(human)"
+    }
+}
+
+/// Row E: pick a scenario, point at a target and record what a probe returns. Records stay on screen so a
+/// tap that did nothing is visible, and they feed the results JSON.
+private struct ErrorShapeSection: View {
+    let model: DiagnosticsModel
+    @State private var recording = false
+
+    var body: some View {
+        @Bindable var model = model
+        TextField("Target (empty = the Mac above)", text: $model.errorTarget)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.URL)
+        Picker("Scenario", selection: $model.errorScenario) {
+            ForEach(ErrorScenario.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        Button {
+            recording = true
+            Task {
+                await model.recordErrorShape()
+                recording = false
+            }
+        } label: {
+            Text(recording ? "Recording..." : "Record")
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(recording)
+        Text("Recorded: \(model.errorShapes.count)").font(.headline)
+        ForEach(Array(model.errorShapes.enumerated()), id: \.offset) { index, record in
+            Text("\(index + 1). \(record.scenario.rawValue): \(record.kind) tailscaleUp=\(record.tailscaleInterfaceUp ? "yes" : "no") \(record.ms) ms")
+                .font(.footnote)
+        }
     }
 }
 
