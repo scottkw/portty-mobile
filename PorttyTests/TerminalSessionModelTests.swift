@@ -195,6 +195,96 @@ struct TerminalSessionModelTests {
         await model.stop()
     }
 
+    // MARK: Task 2: store and wake
+
+    private static func route(_ sessionID: String, host: String = "mac.example.invalid") throws -> SessionRoute {
+        SessionRoute(host: try MacHost(host), sessionID: sessionID, sessionName: "build")
+    }
+
+    private static func backend(_ script: MacScript, _ recorder: SentRecorder = SentRecorder()) -> any MacBackend {
+        RecordingBackend(inner: ScriptedMacBackend(script: script), recorder: recorder)
+    }
+
+    @Test func storeReturnsOneModelPerHostAndSession() throws {
+        let store = TerminalSessionStore()
+        let script = Self.script(Self.opening)
+        let first = store.model(for: try Self.route("s1"), makeBackend: { Self.backend(script) })
+        let again = store.model(for: try Self.route("s1"), makeBackend: { Self.backend(script) })
+        let other = store.model(for: try Self.route("s2"), makeBackend: { Self.backend(script) })
+        let otherMac = store.model(for: try Self.route("s1", host: "other.example.invalid"), makeBackend: { Self.backend(script) })
+        #expect(first === again)
+        #expect(first !== other)
+        #expect(first !== otherMac)
+    }
+
+    @Test func reopeningShowsTheLastScreenAtOnceAndResumes() async throws {
+        let store = TerminalSessionStore()
+        let recorder = SentRecorder()
+        let script = Self.script(Self.opening)
+        let route = try Self.route("s1")
+        let model = store.model(for: route, makeBackend: { Self.backend(script, recorder) })
+        await model.run()
+        #expect(await wait { firstRow(model).hasPrefix("demo$ ") && model.status == .live })
+        let view = model.terminalView
+        await model.stop()
+
+        let reopened = store.model(for: route, makeBackend: { Self.backend(script, recorder) })
+        #expect(reopened === model)
+        #expect(reopened.terminalView === view)
+        #expect(firstRow(reopened).hasPrefix("demo$ "))
+        await reopened.run()
+        #expect(await wait { recorder.resumes.count == 2 })
+        #expect(recorder.resumes == [nil, 7])
+        #expect(await wait { reopened.status == .live })
+        await reopened.stop()
+    }
+
+    @Test func aFifthSessionEvictsTheLeastRecentlyUsed() async throws {
+        let store = TerminalSessionStore()
+        #expect(store.capacity == 4)
+        var models: [TerminalSessionModel] = []
+        for id in ["s1", "s2", "s3", "s4"] {
+            let script = Self.script(Self.opening, sessionID: id)
+            let model = store.model(for: try Self.route(id), makeBackend: { Self.backend(script) })
+            await model.run()
+            models.append(model)
+        }
+        // Touch s1 so s2 becomes the oldest.
+        let s1Script = Self.script(Self.opening, sessionID: "s1")
+        #expect(store.model(for: try Self.route("s1"), makeBackend: { Self.backend(s1Script) }) === models[0])
+        let s5Script = Self.script(Self.opening, sessionID: "s5")
+        _ = store.model(for: try Self.route("s5"), makeBackend: { Self.backend(s5Script) })
+        #expect(store.count == 4)
+        #expect(await wait { !models[1].isRunning })
+        let s2Script = Self.script(Self.opening, sessionID: "s2")
+        #expect(store.model(for: try Self.route("s2"), makeBackend: { Self.backend(s2Script) }) !== models[1])
+        #expect(models[0].isRunning)
+        for model in models { await model.stop() }
+    }
+
+    @Test func wakeAllProbesOpenSessionsOnly() async throws {
+        let store = TerminalSessionStore()
+        let isPing: @Sendable (WireMessage) -> Bool = { $0 == .binary(Data([0x12])) }
+        let openRecorder = SentRecorder()
+        let openScript = Self.script(Self.opening + [.expectClient("probe", isPing), .server(.binary(Data([0x04])))])
+        let open = store.model(for: try Self.route("s1"), makeBackend: { Self.backend(openScript, openRecorder) })
+        let stoppedRecorder = SentRecorder()
+        let stoppedScript = Self.script(Self.opening, sessionID: "s2")
+        let stopped = store.model(for: try Self.route("s2"), makeBackend: { Self.backend(stoppedScript, stoppedRecorder) })
+        await open.run()
+        await stopped.run()
+        #expect(await wait { open.status == .live && stopped.status == .live })
+        await stopped.stop()
+        let dialsBefore = stoppedRecorder.resumes.count
+
+        store.wakeAll(.foreground)
+        #expect(await wait { openRecorder.binaryFrames(startingWith: 0x12).count == 1 })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(stoppedRecorder.messages.isEmpty)
+        #expect(stoppedRecorder.resumes.count == dialsBefore)
+        await open.stop()
+    }
+
     /// Device finding 5: prompt icons rendered as "?" because the live terminal had no glyph fallback. These are the
     /// Powerlevel10k nerdfont-v3 icons before the path (os_icon, dir, vcs, lock) and Starship's defaults.
     @Test(arguments: [
