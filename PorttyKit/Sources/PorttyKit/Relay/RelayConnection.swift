@@ -186,7 +186,8 @@ public actor RelayConnection {
     }
 
     /// Sends `bytes` as input frames, then a ping: the Mac's pong proves it read every frame (DEBT-05). Even a
-    /// one-frame paste is acknowledged. Never resent, whatever the outcome.
+    /// one-frame paste is acknowledged. No pong within `ping + probeGrace` reads as `.mayBeIncomplete`. Never
+    /// resent, whatever the outcome.
     public func paste(_ bytes: Data) async -> PasteOutcome {
         guard state == .open, let socket, !socket.readOnly else { return .notSent }
         guard !bytes.isEmpty else { return .delivered }
@@ -194,7 +195,15 @@ public actor RelayConnection {
         nextPasteID += 1
         let id = nextPasteID
         pasteAcks.awaitAck(pasteID: id, pingIndex: sendPing())
-        return await withCheckedContinuation { pasteWaiters[id] = $0 }
+        // Bounded so a host that never pongs, or a half-open socket, cannot hold later keys behind it (WR-07);
+        // the liveness check still decides about the socket.
+        let timer = Task {
+            do { try await clock.sleep(for: ReconnectPolicy.ping + ReconnectPolicy.probeGrace) } catch { return }
+            pasteWaiters.removeValue(forKey: id)?.resume(returning: .mayBeIncomplete)
+        }
+        let outcome = await withCheckedContinuation { pasteWaiters[id] = $0 }
+        timer.cancel()
+        return outcome
     }
 
     public func wake(_ signal: WakeSignal) {

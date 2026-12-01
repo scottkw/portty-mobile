@@ -609,6 +609,21 @@ struct RelayConnectionTests {
         await h.finish()
     }
 
+    /// WR-07: a host that never answers the paste's ping releases the paste after `ping + probeGrace`.
+    @Test func anUnansweredPasteIsReleasedAsMaybeIncomplete() async {
+        let backend = StubMacBackend([.connecting()])
+        let h = Harness(backend)
+        await h.relay.start()
+        #expect(await until { h.log.states.contains(.open) })
+        let conn = await backend.connection(0)
+        let outcome = Task { await h.relay.paste(Data("ls\n".utf8)) }
+        #expect(await until { conn.sent.count == 2 })
+        await h.clock.advance(by: ReconnectPolicy.ping + ReconnectPolicy.probeGrace)
+        #expect(await outcome.value == .mayBeIncomplete)
+        #expect(await h.relay.send(input: Data("x".utf8)) == true)
+        await h.finish()
+    }
+
     // MARK: Stop and start
 
     @Test func stopClosesTheSocketWithNoRedialAndStartResumes() async {
