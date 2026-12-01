@@ -45,16 +45,18 @@ struct KeyModifierStateTests {
         }
     }
 
-    @Test(arguments: [
-        ([Modifier.shift], Array("\u{1B}[1;2A".utf8)),
-        ([.opt], Array("\u{1B}[1;3A".utf8)),
-        ([.ctrl], Array("\u{1B}[1;5A".utf8)),
-        ([.ctrl, .shift], Array("\u{1B}[1;6A".utf8)),
-    ])
-    func modifiedUpArrow(armed: [Modifier], expected: [UInt8]) {
+    private static let upCases: [([Modifier], String)] = [
+        ([.shift], "\u{1B}[1;2A"),
+        ([.opt], "\u{1B}[1;3A"),
+        ([.ctrl], "\u{1B}[1;5A"),
+        ([.ctrl, .shift], "\u{1B}[1;6A"),
+    ]
+
+    @Test(arguments: upCases)
+    func modifiedUpArrow(armed: [Modifier], expected: String) {
         var s = KeyModifierState()
         for modifier in armed { s.toggle(modifier) }
-        #expect(s.encode(.up) == expected)
+        #expect(s.encode(.up) == Array(expected.utf8))
         #expect(s.armed.isEmpty)
     }
 
@@ -67,19 +69,21 @@ struct KeyModifierStateTests {
         #expect(right.encode(.right) == Array("\u{1B}[1;5C".utf8))
     }
 
-    @Test(arguments: [
-        ("c", [Modifier.ctrl], [UInt8(0x03)]),
+    private static let typedCases: [(String, [Modifier], [UInt8])] = [
+        ("c", [.ctrl], [0x03]),
         ("C", [.ctrl], [0x03]),
         ("[", [.ctrl], [0x1B]),
         (" ", [.ctrl], [0x00]),
         ("@", [.ctrl], [0x00]),
         ("?", [.ctrl], [0x7F]),
-        ("a", [.shift], Array("A".utf8)),
+        ("a", [.shift], [0x41]),
         ("a", [.opt], [0x1B, 0x61]),
-        ("é", [.opt], [0x1B] + Array("é".utf8)),
+        ("é", [.opt], [0x1B, 0xC3, 0xA9]),
         ("c", [.ctrl, .opt], [0x1B, 0x03]),
         ("\n", [.opt], [0x1B, 0x0D]),
-    ])
+    ]
+
+    @Test(arguments: typedCases)
     func typedText(text: String, armed: [Modifier], expected: [UInt8]) {
         var s = KeyModifierState()
         for modifier in armed { s.toggle(modifier) }
