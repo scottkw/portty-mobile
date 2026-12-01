@@ -149,6 +149,44 @@ struct AddMacsTests {
         #expect(second.canSubmit)
     }
 
+    // MARK: Sheet
+
+    @Test func typedValuesSurviveSwitchingBetweenOptions() {
+        let directory = Self.make(Self.accepting)
+        let draft = AddMacsDraft()
+        CredentialFormModel(directory: directory, kind: .oauthClient, replacing: false, draft: draft).draft.clientID = "kFAKECLIENT1234"
+        draft.clientSecret = "tskey-client-FAKE-SECRETVALUE"
+        CredentialFormModel(directory: directory, kind: .apiKey, replacing: false, draft: draft).draft.apiKey = "tskey-api-kFAKEKEYID-FAKEKEYSECRET"
+        draft.macName = "studio"
+        let back = CredentialFormModel(directory: directory, kind: .oauthClient, replacing: false, draft: draft)
+        #expect(back.draft.clientID == "kFAKECLIENT1234")
+        #expect(back.draft.clientSecret == "tskey-client-FAKE-SECRETVALUE")
+        #expect(CredentialFormModel(directory: directory, kind: .apiKey, replacing: false, draft: draft).draft.apiKey
+            == "tskey-api-kFAKEKEYID-FAKEKEYSECRET")
+        #expect(draft.macName == "studio")
+    }
+
+    @Test func typedNameMessagesMatchTheSpec() {
+        #expect(TypedMacForm.message(.empty) == "Enter your Mac's name.")
+        #expect(TypedMacForm.message(.invalid) == "Use the full name, like \(AddMacsSheet.exampleName).")
+        #expect(TypedMacForm.message(.duplicate) == "That Mac is already in your list.")
+    }
+
+    @Test func sheetListsThreeOptionsOrOneConnectedRow() {
+        let none = AddMacsSheet.options(hasCredential: false)
+        #expect(none == [.oauthClient, .apiKey, .typedName])
+        #expect(none.map(\.title) == ["Tailscale OAuth client", "Tailscale API key", "Type a Mac name"])
+        #expect(none.map(\.subtitle) == [
+            "Recommended. Finds your online Macs automatically and doesn't expire.",
+            "Finds your Macs automatically. Expires after at most 90 days.",
+            "Works with no Tailscale key. Use a name like \(AddMacsSheet.exampleName).",
+        ])
+        let connected = AddMacsSheet.options(hasCredential: true)
+        #expect(connected == [.connected, .typedName])
+        #expect(connected.first?.title == "Tailscale connected")
+        #expect(connected.first?.subtitle == "Manage in Settings")
+    }
+
     private func wait(_ timeout: Duration = .seconds(5), until condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while !condition() {
