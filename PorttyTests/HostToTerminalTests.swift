@@ -122,11 +122,8 @@ struct HostToTerminalTests {
         await directory.refresh()
 
         let entry = try #require(directory.entries.first)
-        guard case .answered(let probe) = entry.probe else {
-            Issue.record("the typed Mac did not answer")
-            return
-        }
-        #expect(probe.sessions.map(\.name) == ["build"])
+        #expect(entry.phase == .resolved(.ready))
+        #expect(entry.sessions.map(\.name) == ["build"])
 
         let model = TerminalSessionModel(
             route: SessionRoute(host: entry.host, sessionID: "s1", sessionName: "build"),
@@ -215,20 +212,16 @@ struct HostToTerminalTests {
         let empty = Self.directory(Self.script(sessions: []), recorder: SentRecorder())
         try empty.addTyped("empty.example.invalid")
         await empty.refresh()
-        guard case .answered(let none) = try #require(empty.entries.first).probe else {
-            Issue.record("the empty Mac did not answer")
-            return
-        }
+        let none = try #require(empty.entries.first)
+        #expect(none.phase == .resolved(.nothingShared))
         #expect(none.sessions.isEmpty)
 
         let twins = Self.directory(
             Self.script(sessions: [Self.session("a", "x"), Self.session("b", "x")]), recorder: SentRecorder())
         try twins.addTyped("twins.example.invalid")
         await twins.refresh()
-        guard case .answered(let both) = try #require(twins.entries.first).probe else {
-            Issue.record("the twin Mac did not answer")
-            return
-        }
+        let both = try #require(twins.entries.first)
+        #expect(both.phase == .resolved(.ready))
         #expect(both.sessions.map(\.id) == ["a", "b"])
     }
 
@@ -241,11 +234,8 @@ struct HostToTerminalTests {
         try directory.addTyped(host)
         await directory.refresh()
         let entry = try #require(directory.entries.first)
-        guard case .answered(let probe) = entry.probe else {
-            Issue.record("the Mac did not answer the probe")
-            return
-        }
-        let shared = try #require(probe.sessions.first { $0.name == "portty-mobile-spike" })
+        #expect(entry.phase == .resolved(.ready))
+        let shared = try #require(entry.sessions.first { $0.name == "portty-mobile-spike" })
         let model = TerminalSessionModel(
             route: SessionRoute(host: entry.host, sessionID: shared.id, sessionName: shared.name),
             backend: RecordingBackend(inner: directory.backend(for: entry.host), recorder: recorder)
