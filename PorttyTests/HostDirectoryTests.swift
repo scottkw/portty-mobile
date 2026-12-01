@@ -322,7 +322,9 @@ struct HostDirectoryTests {
         macs["a.example.invalid"] = Self.ready("x")
         let directory = Self.make(macs)
         try directory.addTyped("a.example.invalid")
-        await directory.refresh()
+        // Wait for addTyped's own probe instead of a refresh: an overlapping refresh could return first, and the
+        // still-sleeping addTyped probe would then read the timeout scripted below and apply it (02-14 flake).
+        #expect(await wait { (try? entry(directory, "a.example.invalid").isChecking) == false })
         #expect(try entry(directory, "a.example.invalid").phase == .resolved(.ready))
 
         macs["a.example.invalid"] = .failure(.unreachable(.timeout))
