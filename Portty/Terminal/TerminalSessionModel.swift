@@ -40,6 +40,13 @@ final class TerminalSessionModel: TerminalViewDelegate {
 
     let route: SessionRoute
 
+    var presentation: TerminalPresentation {
+        .make(
+            status: status, hasRendered: hasRendered, isReadOnly: isReadOnly, bannerVisible: bannerVisible,
+            stillTrying: stillTrying, sessionName: route.sessionName, backOnline: backOnline,
+            showsLastScreen: showsLastScreen)
+    }
+
     @ObservationIgnored let terminalView = TerminalView(frame: .zero)
     @ObservationIgnored let container: GridScrollContainer
     @ObservationIgnored var pasteboard = UIPasteboard.general
@@ -127,6 +134,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
             switch state {
             case .connecting:
                 status = .connecting
+                showsLastScreen = false
             case .open:
                 status = .live
                 if bannerWasShown { backOnline = true }
@@ -136,6 +144,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
             case .final(let reason):
                 status = .final(reason)
                 bannerWasShown = false
+                _ = terminalView.resignFirstResponder()
             case .stopped:
                 break
             }
