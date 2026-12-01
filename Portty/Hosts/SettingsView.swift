@@ -101,11 +101,12 @@ struct SettingsView: View {
                 } footer: {
                     Text("Pinch in a session to change this too.")
                 }
-                #if DIAGNOSTICS
                 Section {
+                    #if DIAGNOSTICS
                     NavigationLink("Diagnostics") { DiagnosticsView() }
+                    #endif
+                    NavigationLink("Acknowledgements") { AcknowledgementsView() }
                 }
-                #endif
             }
             .onChange(of: fontSize) { _, size in TerminalFontSize.setDeviceSize(size) }
             .navigationTitle("Settings")
