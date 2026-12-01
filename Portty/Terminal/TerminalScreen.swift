@@ -56,7 +56,8 @@ struct TerminalScreen: View {
         switch model?.status ?? .connecting {
         case .connecting: "Connecting..."
         case .live: "Live"
-        case .closed: "Ended"
+        case .reconnecting: "Reconnecting..."
+        case .final: "Ended"
         }
     }
 

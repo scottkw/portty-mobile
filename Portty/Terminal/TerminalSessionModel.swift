@@ -1,23 +1,38 @@
 import Foundation
 import Observation
+import OSLog
 import PorttyKit
 import SwiftTerm
 import UIKit
 
-/// One live terminal session: mints a capability, opens the stream, feeds SwiftTerm and sends what the user types.
-/// A pure grid follower: the Mac owns the grid and this viewer only ever claims it on an explicit user action.
+/// One terminal session, driven by a RelayConnection: it reconnects and resumes on its own, mints a fresh capability
+/// per connect (inside the relay), feeds SwiftTerm and sends what the user types. A pure grid follower: the Mac owns
+/// the grid and this viewer only claims it on an explicit user action. Nothing about the session is written to disk.
 @MainActor @Observable
 final class TerminalSessionModel: TerminalViewDelegate {
     enum Status: Equatable {
         case connecting
         case live
-        case closed(String)
+        case reconnecting
+        case final(FinalState)
     }
 
     private(set) var status = Status.connecting
+    /// Whether any output was ever shown; the connecting overlay is for a first open only.
+    private(set) var hasRendered = false
     private(set) var hostGrid: GridSize?
-    /// Plan 02-07 supplies the Mac's font and the device setting; plan 02-09 wires them.
-    private(set) var fontSize = FitMaths.defaultFontSize
+    private(set) var isReadOnly = false
+    private(set) var macFont: TerminalFont?
+    private(set) var fontSize: Int
+    private(set) var bannerVisible = false
+    private(set) var stillTrying = false
+    /// True from a reconnect that showed the banner until the screen dismisses the "Back online" confirmation.
+    var backOnline = false
+    /// A short confirmation ("Copied"); the screen clears it after 1.5 s.
+    var toast: String?
+    /// Session ended, and the user chose Show Last Screen.
+    var showsLastScreen = false
+    private(set) var prefersDarkChrome = false
     /// "{n} pt" while pinching, then "{cols} × {rows}" for a second after the claim is sent.
     private(set) var pinchHUD: String?
 
@@ -25,87 +40,154 @@ final class TerminalSessionModel: TerminalViewDelegate {
 
     @ObservationIgnored let terminalView = TerminalView(frame: .zero)
     @ObservationIgnored let container: GridScrollContainer
-    @ObservationIgnored private let backend: any MacBackend
-    @ObservationIgnored private var tracker = ResumeTracker()
-    @ObservationIgnored private var rendered = false
-    @ObservationIgnored private var connection: (any WireConnection)?
-    @ObservationIgnored private let input = AsyncStream<Data>.makeStream()
+    @ObservationIgnored var pasteboard = UIPasteboard.general
+    @ObservationIgnored private let relay: RelayConnection
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var palette = TerminalPalette.light
+    @ObservationIgnored private var bannerWasShown = false
+    @ObservationIgnored private let outbound = AsyncStream<Outbound>.makeStream()
 
-    init(route: SessionRoute, backend: any MacBackend) {
+    private enum Outbound: Sendable {
+        case input(Data)
+        case claim(GridSize)
+    }
+
+    private static let log = Logger(subsystem: "app.portty.mobile", category: "terminal")
+    /// Remote clipboard writes above this are dropped (RESEARCH A10).
+    static let clipboardLimit = 1 << 20
+
+    convenience init(route: SessionRoute, backend: any MacBackend, defaults: UserDefaults = .standard) {
+        self.init(route: route, relay: RelayConnection(backend: backend, sessionID: route.sessionID), defaults: defaults)
+    }
+
+    init(route: SessionRoute, relay: RelayConnection, defaults: UserDefaults = .standard) {
         self.route = route
-        self.backend = backend
+        self.relay = relay
+        self.defaults = defaults
+        fontSize = TerminalFontSize.effectiveSize(macSize: nil, defaults: defaults)
         container = GridScrollContainer(terminalView: terminalView)
         terminalView.terminalDelegate = self
+        terminalView.font = TerminalTheme.font(macFamily: nil, size: fontSize)
+        // Web viewer parity (RESEARCH Pattern 12).
+        terminalView.changeScrollback(10_000)
+        applyAppearance(UITraitCollection.current.userInterfaceStyle)
+        container.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (view: GridScrollContainer, _: UITraitCollection) in
+            self?.applyAppearance(view.traitCollection.userInterfaceStyle)
+        }
         container.onPinchProgress = { [weak self] size in self?.pinchHUD = size.map { "\($0) pt" } }
         container.onPinchEnded = { [weak self] size in self?.pinchEnded(fontSize: size) }
-    }
 
-    func run() async {
-        do {
-            // A fresh capability on every connect. It stays a local: never stored, logged or put in status text.
-            let cap = try await backend.mintSessionCap(sessionID: route.sessionID)
-            let connection = try await backend.openTerminal(sessionID: route.sessionID, cap: cap, resume: nil)
-            self.connection = connection
-            // One sender keeps typed frames in order.
-            let frames = input.stream
-            let sender = Task {
-                for await frame in frames {
-                    do { try await connection.send(.binary(frame)) } catch { return }
+        // Both loops live as long as the model: cancelling a task that iterates an AsyncStream ends the stream, and
+        // the same model is reopened from the session store.
+        let events = relay.events
+        Task { [weak self] in
+            for await event in events { self?.handle(event) }
+        }
+        // One sender keeps typed bytes and claims in order.
+        let items = outbound.stream
+        Task { [relay] in
+            for await item in items {
+                switch item {
+                case .input(let data): _ = await relay.send(input: data)
+                case .claim(let grid): _ = await relay.claim(cols: UInt16(grid.cols), rows: UInt16(grid.rows))
                 }
             }
-            defer { sender.cancel() }
-            for try await event in connection.events { handle(event) }
-            if case .closed = status {} else { status = .closed("Ended") }
-        } catch {
-            status = .closed(Self.describe(error))
         }
     }
 
-    func stop() async {
-        input.continuation.finish()
-        await connection?.close()
+    deinit { outbound.continuation.finish() }
+
+    /// Starts (or restarts) the connection. Returns at once; the relay keeps the session up until `stop()`.
+    func run() async {
+        await relay.start()
     }
 
-    private func handle(_ event: WireEvent) {
+    /// Closes the connection. The view and its content stay, so reopening shows the last screen at once.
+    func stop() async {
+        await relay.stop()
+    }
+
+    func wake(_ signal: WakeSignal) async {
+        await relay.wake(signal)
+    }
+
+    /// Reconnect Session (account mismatch only): a user-driven restart after a final state.
+    func reconnect() {
+        Task { await relay.start() }
+    }
+
+    func handle(_ event: RelayEvent) {
         switch event {
-        case .closed(_, let reason):
-            status = .closed(reason.isEmpty ? "Ended" : String(reason.prefix(40)))
-        case .message(.text):
-            status = .closed("Unexpected message")
-        case .message(.binary(let data)):
-            let frame: ServerFrame
-            do {
-                frame = try ServerFrame.decode(data)
-            } catch {
-                tracker.invalidate()
-                return
-            }
-            let effect = tracker.apply(frame, hasRendered: rendered)
-            if effect == .resetEmulator { terminalView.resetToInitialState() }
-            if effect == .replayComplete { status = .live }
-            switch frame {
-            case .grid(let cols, let rows):
-                // Bounded to 1...1000 per axis by ServerFrame.decode.
-                let grid = GridSize(cols: Int(cols), rows: Int(rows))
-                hostGrid = grid
-                container.applyHostGrid(grid)
-            case .output(let payload):
-                terminalView.feed(byteArray: ArraySlice(payload))
-                rendered = true
-                container.outputDidArrive()
-            case .meta, .title, .pong, .preview, .unknown:
+        case .state(let state):
+            switch state {
+            case .connecting:
+                status = .connecting
+            case .open:
+                status = .live
+                if bannerWasShown { backOnline = true }
+                bannerWasShown = false
+            case .reconnecting:
+                status = .reconnecting
+            case .final(let reason):
+                status = .final(reason)
+                bannerWasShown = false
+            case .stopped:
                 break
             }
+        case .output(let payload):
+            terminalView.feed(byteArray: ArraySlice(payload))
+            hasRendered = true
+            container.outputDidArrive()
+        case .grid(let cols, let rows):
+            // Bounded to 1...1000 per axis by ServerFrame.decode.
+            let grid = GridSize(cols: Int(cols), rows: Int(rows))
+            hostGrid = grid
+            container.applyHostGrid(grid)
+        case .resetEmulator:
+            terminalView.resetToInitialState()
+            // A reset clears colours (RESEARCH Pattern 10).
+            applyPalette()
+        case .sessionInfo(let info):
+            isReadOnly = info.isReadOnly
+            if isReadOnly { _ = terminalView.resignFirstResponder() }
+        case .terminalFont(let font):
+            macFont = font
+            applyFont(TerminalFontSize.effectiveSize(macSize: font?.size, defaults: defaults))
+        case .bannerVisible(let visible):
+            bannerVisible = visible
+            if visible { bannerWasShown = true }
+        case .stillTrying(let shown):
+            stillTrying = shown
+        case .title, .stuck:
+            break
         }
     }
 
-    /// A pinch ended at `fontSize`: commit the font, keep the emulator at the Mac's grid, then claim the grid once with
-    /// the fit for this screen. The new grid is applied only when the Mac echoes it as a grid frame.
-    func pinchEnded(fontSize: Int) {
-        self.fontSize = fontSize
-        terminalView.font = UIFont.monospacedSystemFont(ofSize: CGFloat(fontSize), weight: .regular)
-        // Setting the font re-fits the emulator to the old frame; put it back at the host grid at the new cell size.
+    // MARK: Look
+
+    func applyAppearance(_ style: UIUserInterfaceStyle) {
+        palette = TerminalTheme.palette(for: style)
+        applyPalette()
+    }
+
+    private func applyPalette() {
+        TerminalTheme.apply(palette, to: terminalView)
+        container.backgroundColor = terminalView.nativeBackgroundColor
+        prefersDarkChrome = palette.prefersDarkChrome
+    }
+
+    /// Sets the font and puts the emulator back at the host grid at the new cell size. Never claims.
+    private func applyFont(_ size: Int) {
+        fontSize = size
+        terminalView.font = TerminalTheme.font(macFamily: macFont?.family, size: size)
         if let hostGrid { container.applyHostGrid(hostGrid) }
+    }
+
+    /// A pinch ended at `fontSize`: store it as this device's size, commit the font, keep the emulator at the Mac's
+    /// grid, then claim the grid once with the fit for this screen. The new grid applies when the Mac echoes it.
+    func pinchEnded(fontSize: Int) {
+        TerminalFontSize.setDeviceSize(fontSize, defaults: defaults)
+        applyFont(fontSize)
         let viewport = container.viewportSize
         let fit = FitMaths.fit(viewportWidth: viewport.width, viewportHeight: viewport.height, cell: container.cellSize)
         guard claim(fit) else {
@@ -120,40 +202,55 @@ final class TerminalSessionModel: TerminalViewDelegate {
         }
     }
 
-    /// The only place a resize frame is sent. Returns whether it was sent (only while live).
+    /// The only place a resize is requested. Returns whether it was queued (only while live).
     @discardableResult
     func claim(_ grid: GridSize) -> Bool {
         guard status == .live else { return false }
-        input.continuation.yield(ClientFrame.claimResize(cols: UInt16(grid.cols), rows: UInt16(grid.rows)))
+        outbound.continuation.yield(.claim(grid))
         return true
     }
 
-    /// Short and URL-free: a Mac's error text may carry the address, which carries a capability.
-    private static func describe(_ error: any Error) -> String {
-        switch error as? MacBackendError {
-        case .notShared?: "Not shared"
-        case .otherAccount?: "Different account"
-        case .handshakeRefused?, .unreachable?: "Can't reach"
-        default: "Connection failed"
-        }
+    /// Terminal output may open only web and mail links (T-02-29).
+    static func allowsOpening(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return ["https", "http", "mailto"].contains(scheme)
     }
 
     // MARK: TerminalViewDelegate
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        guard !isReadOnly else { return }
         container.resumeAutoFollow()
-        for frame in ClientFrame.input(Data(data)) { input.continuation.yield(frame) }
+        outbound.continuation.yield(.input(Data(data)))
     }
+
+    /// SwiftTerm calls this only for a user's tap on a link.
+    func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
+        guard let url = URL(string: request.link), Self.allowsOpening(url) else {
+            let scheme = URL(string: request.link)?.scheme.map { String($0.prefix(16)) } ?? "none"
+            Self.log.info("ignored a terminal link with scheme \(scheme, privacy: .public)")
+            return
+        }
+        UIApplication.shared.open(url)
+    }
+
+    /// OSC 52 write: allowed for parity with the Mac's clipboard plugin, made visible by the toast (T-02-31).
+    func clipboardCopy(source: TerminalView, content: Data) {
+        guard content.count <= Self.clipboardLimit, let text = String(data: content, encoding: .utf8) else { return }
+        pasteboard.string = text
+        toast = "Copied"
+    }
+
+    /// The Mac can never read the phone's pasteboard (T-02-28).
+    func clipboardRead(source: TerminalView) -> Data? { nil }
 
     /// Sends nothing: this viewer follows the host grid and never reports its own size.
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
     func setTerminalTitle(source: TerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func scrolled(source: TerminalView, position: Double) {}
-    func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {}
+    /// Bell banners are QUICK-04 (Phase 4).
     func bell(source: TerminalView) {}
-    func clipboardCopy(source: TerminalView, content: Data) {}
-    func clipboardRead(source: TerminalView) -> Data? { nil }
     func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 }

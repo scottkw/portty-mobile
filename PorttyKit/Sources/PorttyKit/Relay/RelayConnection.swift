@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 public enum RelayState: Sendable, Equatable {
     case connecting
@@ -113,6 +114,7 @@ public actor RelayConnection {
     private var pasteWaiters: [Int: CheckedContinuation<PasteOutcome, Never>] = [:]
 
     private static let epoch = ContinuousClock.now
+    private static let log = Logger(subsystem: "app.portty.mobile", category: "relay")
 
     public init(
         backend: any MacBackend,
@@ -247,7 +249,14 @@ public actor RelayConnection {
             let info = try await backend.sessionInfo(sessionID: sessionID, cap: cap)
             emit(.sessionInfo(info))
             if !fontLoaded {
-                let font = try await backend.pluginConfig(cap: cap)
+                // The font is cosmetic: a failure uses the default and never blocks or ends the session.
+                let font: TerminalFont?
+                do {
+                    font = try await backend.pluginConfig(cap: cap)
+                } catch {
+                    Self.log.error("plugin config failed; using the default terminal font")
+                    font = nil
+                }
                 fontLoaded = true
                 emit(.terminalFont(font))
             }
