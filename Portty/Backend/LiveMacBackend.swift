@@ -17,6 +17,10 @@ struct LiveMacBackend: MacBackend {
     /// One frame is far below this; a hostile Mac cannot make the client buffer more (T-01-16).
     private static let maximumMessageSize = 1 << 20
     private static let handshakeTimeout: Duration = .seconds(15)
+    /// An asleep Mac must show its state within about 5 s, not hold the host list for the session's 15 s (the Mac's own client probes with 5 s).
+    private static let probeTimeout: TimeInterval = 5
+    /// Real Mac replies are a few KB; a hostile Mac cannot make the client decode more (T-02-04).
+    private static let maximumBodySize = 1 << 20
 
     let host: MacHost
     let transport: WebSocketTransport
@@ -41,16 +45,30 @@ struct LiveMacBackend: MacBackend {
 
     func probe() async throws -> MacProbe {
         Self.log.info("probe \(host.fqdn, privacy: .private)")
-        let reply = try await fetch(URLRequest(url: host.httpsURL(path: "/api/sessions/meta")))
+        let reply = try await fetch(probeRequest())
         return try MacProbe.decode(status: reply.status, headers: reply.headers, body: reply.body)
     }
 
-    func mintSessionCap(sessionID: String) async throws -> Capability {
-        // URLComponents would double-encode a percent escape, so only characters that need none are allowed.
-        // A Mac's session ids are hex; anything else is a hostile or broken reply (trust boundary).
-        guard !sessionID.isEmpty, sessionID.utf8.allSatisfy(Self.isUnreservedPathByte) else {
-            throw MacBackendError.malformedResponse("session id has unexpected characters")
+    private func probeRequest() -> URLRequest {
+        var request = URLRequest(url: host.httpsURL(path: "/api/sessions/meta"))
+        request.timeoutInterval = Self.probeTimeout
+        return request
+    }
+
+    #if DIAGNOSTICS
+    /// The same 5-second probe, returning the HTTP status or the raw failure shape (plan 02-06 records device shapes with it).
+    func probeShape() async -> (status: Int?, shape: NetworkErrorShape?) {
+        do {
+            let (_, response) = try await session.data(for: probeRequest())
+            return ((response as? HTTPURLResponse)?.statusCode, nil)
+        } catch {
+            return (nil, Self.shape(of: error))
         }
+    }
+    #endif
+
+    func mintSessionCap(sessionID: String) async throws -> Capability {
+        try Self.requireSessionID(sessionID)
         return try await mint(path: "/api/peer/sessions/\(sessionID)/cap", context: .sessionCap)
     }
 
@@ -58,10 +76,21 @@ struct LiveMacBackend: MacBackend {
         try await mint(path: "/api/peer/desktop/cap", context: .desktopCap)
     }
 
+    func sessionInfo(sessionID: String, cap: Capability) async throws -> SessionInfo {
+        try Self.requireSessionID(sessionID)
+        let url = host.httpsURL(path: "/api/sessions/\(sessionID)/info", query: [URLQueryItem(name: "cap", value: cap.token)])
+        let reply = try await fetch(URLRequest(url: url))
+        return try SessionInfo.decode(status: reply.status, headers: reply.headers, body: reply.body)
+    }
+
+    func pluginConfig(cap: Capability) async throws -> TerminalFont? {
+        let url = host.httpsURL(path: "/api/plugin-config", query: [URLQueryItem(name: "cap", value: cap.token)])
+        let reply = try await fetch(URLRequest(url: url))
+        return try TerminalFont.decodePluginConfig(status: reply.status, headers: reply.headers, body: reply.body)
+    }
+
     func openTerminal(sessionID: String, cap: Capability, resume: UInt64?) async throws -> any WireConnection {
-        guard !sessionID.isEmpty, sessionID.utf8.allSatisfy(Self.isUnreservedPathByte) else {
-            throw MacBackendError.malformedResponse("session id has unexpected characters")
-        }
+        try Self.requireSessionID(sessionID)
         var query = [URLQueryItem(name: "cap", value: cap.token)]
         if let resume { query.append(URLQueryItem(name: "resume", value: String(resume))) }
         query.append(URLQueryItem(name: "client", value: "portty-ios"))
@@ -86,10 +115,14 @@ struct LiveMacBackend: MacBackend {
         do {
             (data, response) = try await session.data(for: request)
         } catch let error as URLError {
-            throw MacBackendError.unreachable(Self.codeName(error.code))
+            throw MacBackendError.unreachable(UnreachableKind.classify(Self.shape(of: error)))
         }
         guard let http = response as? HTTPURLResponse else {
             throw MacBackendError.malformedResponse("not an HTTP response")
+        }
+        // shortcut: the body is already buffered by URLSession.data, so this bounds decoding, not download; stream with bytes(for:) if memory pressure shows up.
+        guard data.count <= Self.maximumBodySize else {
+            throw MacBackendError.malformedResponse("response too large")
         }
         var headers: [String: String] = [:]
         for case let (name as String, value as String) in http.allHeaderFields {
@@ -124,24 +157,26 @@ struct LiveMacBackend: MacBackend {
         }
     }
 
+    /// URLComponents would double-encode a percent escape, so only characters that need none are allowed.
+    /// A Mac's session ids are hex; anything else is a hostile or broken reply (trust boundary).
+    private static func requireSessionID(_ sessionID: String) throws {
+        guard !sessionID.isEmpty, sessionID.utf8.allSatisfy(isUnreservedPathByte) else {
+            throw MacBackendError.malformedResponse("session id has unexpected characters")
+        }
+    }
+
+    /// The URL error code plus the CFStream domain and code, which tell a refused port from a TLS failure.
+    static func shape(of error: Error) -> NetworkErrorShape {
+        let nsError = error as NSError
+        return NetworkErrorShape(
+            urlErrorCode: nsError.code,
+            streamErrorDomain: nsError.userInfo["_kCFStreamErrorDomainKey"] as? Int,
+            streamErrorCode: nsError.userInfo["_kCFStreamErrorCodeKey"] as? Int)
+    }
+
     private static func isUnreservedPathByte(_ byte: UInt8) -> Bool {
         (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
             || byte == 0x2D || byte == 0x2E || byte == 0x5F || byte == 0x7E
-    }
-
-    fileprivate static func codeName(_ code: URLError.Code) -> String {
-        switch code {
-        case .timedOut: "timedOut"
-        case .cannotConnectToHost: "cannotConnectToHost"
-        case .cannotFindHost: "cannotFindHost"
-        case .secureConnectionFailed: "secureConnectionFailed"
-        case .notConnectedToInternet: "notConnectedToInternet"
-        case .networkConnectionLost: "networkConnectionLost"
-        case .dnsLookupFailed: "dnsLookupFailed"
-        case .cancelled: "cancelled"
-        case .badServerResponse: "badServerResponse"
-        default: "code\(code.rawValue)"
-        }
     }
 }
 
@@ -196,7 +231,7 @@ private final class URLSessionWire: NSObject, WireConnection, URLSessionWebSocke
 
         let watchdog = Task { [weak self] in
             do { try await Task.sleep(for: timeout) } catch { return }
-            self?.resolveOpen(.failure(MacBackendError.unreachable("handshakeTimeout")))
+            self?.resolveOpen(.failure(MacBackendError.unreachable(.timeout)))
             self?.task?.cancel()
         }
         defer { watchdog.cancel() }
@@ -274,8 +309,11 @@ private final class URLSessionWire: NSObject, WireConnection, URLSessionWebSocke
     }
 
     private static func mapped(_ error: Error) -> Error {
-        if let urlError = error as? URLError { return MacBackendError.unreachable(LiveMacBackend.codeName(urlError.code)) }
-        return MacBackendError.unreachable("\(type(of: error))")
+        if error is CancellationError { return MacBackendError.unreachable(.cancelled) }
+        if let urlError = error as? URLError {
+            return MacBackendError.unreachable(UnreachableKind.classify(LiveMacBackend.shape(of: urlError)))
+        }
+        return MacBackendError.unreachable(.other(0))
     }
 
     // MARK: URLSessionWebSocketDelegate
@@ -312,15 +350,15 @@ private final class URLSessionWire: NSObject, WireConnection, URLSessionWebSocke
         }
         if let urlError = error as? URLError {
             if urlError.code == .badServerResponse { return MacBackendError.handshakeRefused(status: nil, porttyMarker: false) }
-            return MacBackendError.unreachable(LiveMacBackend.codeName(urlError.code))
+            return MacBackendError.unreachable(UnreachableKind.classify(LiveMacBackend.shape(of: urlError)))
         }
-        return MacBackendError.unreachable("noResponse")
+        return MacBackendError.unreachable(.other(0))
     }
 
     // MARK: WireConnection
 
     func send(_ message: WireMessage) async throws {
-        guard let task else { throw MacBackendError.unreachable("notOpen") }
+        guard let task else { throw MacBackendError.unreachable(.connectionLost) }
         do {
             switch message {
             case .binary(let data): try await task.send(.data(data))
@@ -373,7 +411,7 @@ private final class NetworkWire: WireConnection, @unchecked Sendable {
         let wire = NetworkWire(url: url, origin: origin, maximumMessageSize: maximumMessageSize)
         let watchdog = Task { [weak wire] in
             do { try await Task.sleep(for: timeout) } catch { return }
-            wire?.resolveOpen(.failure(MacBackendError.unreachable("handshakeTimeout")))
+            wire?.resolveOpen(.failure(MacBackendError.unreachable(.timeout)))
             wire?.connection.cancel()
         }
         defer { watchdog.cancel() }
@@ -416,9 +454,9 @@ private final class NetworkWire: WireConnection, @unchecked Sendable {
         case .ready:
             resolveOpen(.success(()))
         case .failed(let error):
-            fail(MacBackendError.unreachable("nw-\(Self.name(error))"))
+            fail(MacBackendError.unreachable(Self.kind(error)))
         case .cancelled:
-            resolveOpen(.failure(MacBackendError.unreachable("cancelled")))
+            resolveOpen(.failure(MacBackendError.unreachable(.cancelled)))
             end(closed: state.withLock { $0.closedByUs } ? (1000, "") : nil)
         default:
             break
@@ -445,12 +483,17 @@ private final class NetworkWire: WireConnection, @unchecked Sendable {
         continuation.finish()
     }
 
-    private static func name(_ error: NWError) -> String {
+    private static func kind(_ error: NWError) -> UnreachableKind {
         switch error {
-        case .posix(let code): "posix\(code.rawValue)"
-        case .dns(let code): "dns\(code)"
-        case .tls(let status): "tls\(status)"
-        default: "other"
+        case .posix(let code):
+            switch code {
+            case .ECONNREFUSED: .refused
+            case .ETIMEDOUT: .timeout
+            default: .other(-1)
+            }
+        case .dns: .dns
+        case .tls: .tls
+        default: .other(-1)
         }
     }
 
@@ -458,7 +501,7 @@ private final class NetworkWire: WireConnection, @unchecked Sendable {
         connection.receiveMessage { [weak self] data, context, isComplete, error in
             guard let self else { return }
             if let error {
-                self.fail(MacBackendError.unreachable("nw-\(Self.name(error))"))
+                self.fail(MacBackendError.unreachable(Self.kind(error)))
                 return
             }
             let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
@@ -506,7 +549,7 @@ private final class NetworkWire: WireConnection, @unchecked Sendable {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
             connection.send(content: payload, contentContext: context, isComplete: true, completion: .contentProcessed { error in
                 if let error {
-                    done.resume(throwing: MacBackendError.unreachable("nw-\(Self.name(error))"))
+                    done.resume(throwing: MacBackendError.unreachable(Self.kind(error)))
                 } else {
                     done.resume()
                 }
