@@ -1,0 +1,114 @@
+[
+  {
+    "device": "iphone",
+    "scenario": "nothingShared",
+    "status": 200,
+    "shape": null,
+    "tailscaleInterfaceUp": true,
+    "expectedState": "nothingShared"
+  },
+  {
+    "device": "iphone",
+    "scenario": "notPorttyDevice",
+    "status": null,
+    "shape": {
+      "streamErrorCode": 8,
+      "streamErrorDomain": 12,
+      "urlErrorCode": -1003
+    },
+    "tailscaleInterfaceUp": true,
+    "expectedState": "unreachable"
+  },
+  {
+    "device": "iphone",
+    "scenario": "offlineDevice",
+    "status": null,
+    "shape": {
+      "streamErrorCode": -2102,
+      "streamErrorDomain": 4,
+      "urlErrorCode": -1001
+    },
+    "tailscaleInterfaceUp": true,
+    "expectedState": "unreachable"
+  },
+  {
+    "device": "iphone",
+    "scenario": "unknownName",
+    "status": null,
+    "shape": {
+      "streamErrorCode": 8,
+      "streamErrorDomain": 12,
+      "urlErrorCode": -1003
+    },
+    "tailscaleInterfaceUp": true,
+    "expectedState": "unreachable"
+  },
+  {
+    "device": "iphone",
+    "scenario": "tailscaleOff",
+    "status": null,
+    "shape": {
+      "streamErrorCode": 8,
+      "streamErrorDomain": 12,
+      "urlErrorCode": -1003
+    },
+    "tailscaleInterfaceUp": true,
+    "expectedState": "tailscaleOff"
+  },
+  {
+    "device": "ipad",
+    "scenario": "nothingShared",
+    "status": 200,
+    "shape": null,
+    "tailscaleInterfaceUp": true,
+    "expectedState": "nothingShared"
+  },
+  {
+    "device": "ipad",
+    "scenario": "notPorttyDevice",
+    "status": null,
+    "shape": {
+      "streamErrorCode": 8,
+      "streamErrorDomain": 12,
+      "urlErrorCode": -1003
+    },
+    "tailscaleInterfaceUp": true,
+    "expectedState": "unreachable"
+  },
+  {
+    "device": "ipad",
+    "scenario": "offlineDevice",
+    "status": null,
+    "shape": {
+      "streamErrorCode": -2102,
+      "streamErrorDomain": 4,
+      "urlErrorCode": -1001
+    },
+    "tailscaleInterfaceUp": true,
+    "expectedState": "unreachable"
+  },
+  {
+    "device": "ipad",
+    "scenario": "unknownName",
+    "status": null,
+    "shape": {
+      "streamErrorCode": 8,
+      "streamErrorDomain": 12,
+      "urlErrorCode": -1003
+    },
+    "tailscaleInterfaceUp": true,
+    "expectedState": "unreachable"
+  },
+  {
+    "device": "ipad",
+    "scenario": "tailscaleOff",
+    "status": null,
+    "shape": {
+      "streamErrorCode": 8,
+      "streamErrorDomain": 12,
+      "urlErrorCode": -1003
+    },
+    "tailscaleInterfaceUp": false,
+    "expectedState": "tailscaleOff"
+  }
+]

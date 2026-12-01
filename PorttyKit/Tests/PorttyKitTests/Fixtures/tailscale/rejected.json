@@ -1,0 +1,33 @@
+{
+  "measured": "2026-12-01",
+  "source": "scripts/tailscale-spike.sh check-rejected, after the spike API key was revoked and the spike OAuth client deleted",
+  "calls": [
+    {
+      "name": "oauth-token",
+      "request": "POST /api/v2/oauth/token",
+      "credential": "deletedOAuthClient",
+      "httpStatus": 401,
+      "errorKeys": [
+        "message"
+      ],
+      "message": "API token invalid"
+    },
+    {
+      "name": "devices-oauth",
+      "request": "GET /api/v2/tailnet/-/devices",
+      "credential": "oauthAccessToken",
+      "httpStatus": null,
+      "skipped": "no token: the token call was rejected"
+    },
+    {
+      "name": "devices-apikey",
+      "request": "GET /api/v2/tailnet/-/devices",
+      "credential": "revokedAPIKey",
+      "httpStatus": 401,
+      "errorKeys": [
+        "message"
+      ],
+      "message": "API token invalid"
+    }
+  ]
+}
