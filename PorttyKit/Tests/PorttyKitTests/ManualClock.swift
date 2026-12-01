@@ -74,6 +74,8 @@ struct ManualClock: Clock {
     /// Moves time forward one sleeper deadline at a time, letting the woken code run (and park again) between
     /// steps, so a 1 s ticker sees every tick.
     func advance(by duration: Duration) async {
+        // Let a sleeper that is about to park register first, or its deadline would count from the new time.
+        await settle()
         let target = uptime() + duration
         while true {
             let due = core.storage.withLock { storage -> [Sleeper] in
@@ -91,6 +93,7 @@ struct ManualClock: Clock {
 
     /// Moves time forward at once, as a device sleep would: no tick sees the instants in between.
     func jump(by duration: Duration) async {
+        await settle()
         let due = core.storage.withLock { storage -> [Sleeper] in
             storage.now += duration
             return takeDue(&storage)
@@ -102,7 +105,7 @@ struct ManualClock: Clock {
     /// Lets tasks woken by the last step run. Real time is used once so cross-actor hops complete.
     func settle() async {
         for _ in 0..<20 { await Task.yield() }
-        try? await ContinuousClock().sleep(for: .milliseconds(1))
+        try? await ContinuousClock().sleep(for: .milliseconds(3))
     }
 
     private func takeDue(_ storage: inout Storage) -> [Sleeper] {
