@@ -21,8 +21,9 @@ public enum UnreachableKind: Sendable, Equatable, Hashable {
     case refused, timeout, dns, tls, offline, connectionLost, cancelled
     case other(Int)
 
-    /// Shapes are loopback measurements on macOS 27.2 (02-RESEARCH Pattern 3). Plan 02-08 adds the shapes
-    /// measured on the iPhone and iPad.
+    /// Shapes are loopback measurements on macOS 27.2 (02-RESEARCH Pattern 3). The shapes measured on the iPhone
+    /// and iPad (DNS -1003 / stream 12:8, timeout -1001 / stream 4:-2102) already fit this table; they are pinned as
+    /// test vectors in UnreachableKindTests.deviceShapesMapToExpectedStates.
     public static func classify(_ shape: NetworkErrorShape) -> UnreachableKind {
         let domain = shape.streamErrorDomain
         let code = shape.streamErrorCode
