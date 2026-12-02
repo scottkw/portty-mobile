@@ -1,0 +1,142 @@
+/**
+ * Bridge contract v1 between the bundled viewer page and the native app. Every message is a JSON string.
+ *
+ * Page to native, window.webkit.messageHandlers.portty.postMessage(string), which returns native's reply:
+ *   {v:1,t:"ready"}  {v:1,t:"signal.open",n}  {v:1,t:"signal.send",n,frame}  {v:1,t:"signal.close",n,code}
+ *   {v:1,t:"check"} (reply: a CheckVerdict)  {v:1,t:"beforeRedial"} (reply: "go" or "stop")
+ *   {v:1,t:"event",e,d}: status {s}, picture {on}, probe {secure,rtc,h264,frames} (only after init with debug)
+ * Native to page, window.porttyBridge.receive(json):
+ *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}
+ *
+ * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
+ * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;
+ * signal messages for any other generation are dropped.
+ */
+import type { CheckVerdict, ClientStatus, SignalTransport } from '../upstream/desktopClient'
+
+export interface Probe {
+  secure: boolean
+  rtc: boolean
+  h264: boolean
+  frames: number
+}
+
+export type PageMessage =
+  | { t: 'ready' }
+  | { t: 'signal.open'; n: number }
+  | { t: 'signal.send'; n: number; frame: string }
+  | { t: 'signal.close'; n: number; code: number }
+  | { t: 'check' }
+  | { t: 'beforeRedial' }
+  | { t: 'event'; e: 'status'; d: { s: ClientStatus['kind'] } }
+  | { t: 'event'; e: 'picture'; d: { on: boolean } }
+  | { t: 'event'; e: 'probe'; d: Probe }
+
+/** Sends one message to native and resolves with native's reply. */
+export type Post = (m: PageMessage) => Promise<unknown>
+
+declare global {
+  interface Window {
+    webkit?: { messageHandlers: { portty: { postMessage(message: string): Promise<unknown> } } }
+    porttyBridge?: { receive(json: string): void }
+  }
+}
+
+export function nativePost(win: Window): Post {
+  return (m) => {
+    const handler = win.webkit?.messageHandlers.portty
+    if (!handler) return Promise.reject(new Error('no native bridge'))
+    return handler.postMessage(JSON.stringify({ v: 1, ...m }))
+  }
+}
+
+interface SignalHandlers {
+  opened(): void
+  frame(text: string): void
+  close(code: number): void
+}
+
+export interface Inbox {
+  /** Makes `n` the current generation; signal messages for any other n are dropped from now on. */
+  attach(n: number, h: SignalHandlers): void
+  /** Native's entry point (window.porttyBridge.receive). Malformed messages are dropped. */
+  receive(json: string): void
+  onInit(cb: (debug: boolean) => void): void
+}
+
+export function createInbox(): Inbox {
+  let current = 0
+  let handlers: SignalHandlers | null = null
+  let init: (debug: boolean) => void = () => {}
+  return {
+    attach(n, h) {
+      current = n
+      handlers = h
+    },
+    receive(json) {
+      let m: Record<string, unknown>
+      try {
+        m = JSON.parse(json)
+      } catch {
+        return
+      }
+      if (typeof m !== 'object' || m === null || m.v !== 1) return
+      if (m.t === 'cmd' && m.c === 'init') return init(m.debug === true)
+      if (m.t !== 'signal' || m.n !== current || !handlers) return
+      if (m.k === 'opened') handlers.opened()
+      else if (m.k === 'frame' && typeof m.text === 'string') handlers.frame(m.text)
+      else if (m.k === 'close' && Number.isInteger(m.code)) handlers.close(m.code as number)
+    },
+    onInit(cb) {
+      init = cb
+    },
+  }
+}
+
+/** The upstream SignalTransport over the native bridge, for generation n. */
+export function bridgeTransport(post: Post, n: number, inbox: Inbox): SignalTransport {
+  let onOpen = () => {}
+  let onMessage = (_: unknown) => {}
+  let onClose = (_: number) => {}
+  // Native may not answer (no reply handler yet): a lost post must not become an unhandled rejection.
+  const fire = (m: PageMessage) => void post(m).catch(() => {})
+  inbox.attach(n, {
+    opened: () => onOpen(),
+    frame: (text) => {
+      let msg: unknown
+      try {
+        msg = JSON.parse(text)
+      } catch {
+        return // protocol v1 is JSON text frames only (as webSocketTransport): drop
+      }
+      onMessage(msg)
+    },
+    close: (code) => onClose(code),
+  })
+  fire({ t: 'signal.open', n })
+  return {
+    send: (msg) => fire({ t: 'signal.send', n, frame: JSON.stringify(msg) }),
+    close: (code) => fire({ t: 'signal.close', n, code: code ?? 1000 }),
+    onOpen: (cb) => {
+      onOpen = cb
+    },
+    onMessage: (cb) => {
+      onMessage = cb
+    },
+    onClose: (cb) => {
+      onClose = cb
+    },
+  }
+}
+
+const VERDICTS: ReadonlySet<string> = new Set<CheckVerdict>(['ok', 'token', 'off', 'other_account', 'retry'])
+
+/** Native answers the check from the last refused open; anything else is a retry. */
+export async function askCheck(post: Post): Promise<CheckVerdict> {
+  const r = await post({ t: 'check' })
+  return typeof r === 'string' && VERDICTS.has(r) ? (r as CheckVerdict) : 'retry'
+}
+
+export async function askBeforeRedial(post: Post): Promise<void | 'stop'> {
+  return (await post({ t: 'beforeRedial' })) === 'stop' ? 'stop' : undefined
+}

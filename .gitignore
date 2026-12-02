@@ -8,3 +8,5 @@ PorttyKit/.build/
 PorttyKit/.swiftpm/
 .swiftpm/
 .claude/worktrees/
+# Desktop viewer build tools (pnpm); its build output goes to DesktopViewer/build/, covered by build/ above.
+DesktopViewer/node_modules/
