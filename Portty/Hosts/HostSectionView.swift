@@ -127,14 +127,18 @@ struct HostSectionView: View {
     }
 
     private func header(_ row: HostRowContent) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        // UI-SPEC: accessibility sizes reflow to a vertical stack; side by side the status word broke mid-word.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return layout {
             Text(entry.host.displayName)
                 .font(.headline)
                 .foregroundStyle(.primary)
                 .lineLimit(nameLines)
                 .truncationMode(.middle)
                 .accessibilityLabel(entry.id)
-            Spacer()
+            if !stacked { Spacer() }
             Label {
                 Text(row.statusLabel).foregroundStyle(.secondary)
             } icon: {
