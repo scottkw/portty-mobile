@@ -199,10 +199,14 @@ final class HostDirectory {
         isLoadingFirstList = entries.isEmpty
         defer { isLoadingFirstList = false }
         do {
-            merge(TailscaleDeviceList.macCandidates(try await directory.devices()).hosts)
+            let hosts = TailscaleDeviceList.macCandidates(try await directory.devices()).hosts
+            // Removed or replaced while the list loaded: this list belongs to the old credential (WR-05).
+            guard tailscale?.credential == stored.credential else { return }
+            merge(hosts)
             credentialRejected = false
             refreshFailed = false
         } catch TailscaleDirectoryError.credentialRejected {
+            guard tailscale?.credential == stored.credential else { return }
             credentialRejected = true
         } catch {
             guard !Task.isCancelled else { return }

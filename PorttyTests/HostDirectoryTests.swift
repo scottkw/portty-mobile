@@ -394,6 +394,19 @@ struct HostDirectoryTests {
         #expect(directory.credentialBanner == nil)
     }
 
+    /// WR-05: removing the credential while a refresh is loading the device list must not bring its Macs back.
+    @Test func removingTheCredentialDuringARefreshKeepsTailscaleMacsGone() async throws {
+        let store = InMemoryCredentialStore()
+        try store.save(StoredCredential(credential: Self.oauth, expiresAt: nil, expirySource: nil))
+        let tailscale = FakeTailscale(.success([Self.device("studio.example.invalid")]), delay: .milliseconds(300))
+        let directory = Self.make(FakeMacs(), store: store, tailscale: tailscale)
+        let refresh = Task { await directory.refresh() }
+        try await Task.sleep(for: .milliseconds(50))
+        try directory.removeCredential()
+        await refresh.value
+        #expect(!directory.entries.contains { $0.source == .tailscale })
+    }
+
     @Test func aCancelledConnectSavesNothing() async throws {
         let store = InMemoryCredentialStore()
         let previous = StoredCredential(credential: Self.oauth, expiresAt: nil, expirySource: nil)
