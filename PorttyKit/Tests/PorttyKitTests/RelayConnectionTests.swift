@@ -289,15 +289,38 @@ struct RelayConnectionTests {
         await h.finish()
     }
 
-    @Test func aRefusedRedialMeansSharingWasTurnedOff() async {
+    /// CR-01: two refused redials in a row mean the Mac stopped its share server; the first one only retries.
+    @Test func twoRefusedRedialsInARowMeanSharingWasTurnedOff() async {
         let backend = StubMacBackend([
-            .connecting(closeCode: 1012, closeReason: ""), .failing(.unreachable(.refused)),
+            .connecting(closeCode: 1012, closeReason: ""), .failing(.unreachable(.refused)), .failing(.unreachable(.refused)),
         ])
         let h = Harness(backend)
         await h.relay.start()
         #expect(await until { h.log.states.contains(.reconnecting(attempt: 0)) })
         await h.clock.advance(by: .seconds(1))
+        #expect(await until { await backend.mintCount == 2 })
+        #expect(await until { h.log.states.last == .reconnecting(attempt: 1) })
+        await h.clock.advance(by: .seconds(2))
         #expect(await until { h.log.states.last == .final(.shareStopped) })
+        #expect(await backend.mintCount == 3)
+        await h.finish()
+    }
+
+    /// CR-01: a refused redial (for example a TLS close, -1200/-9816) followed by a working one reconnects.
+    @Test func oneRefusedRedialThenAWorkingOneReconnects() async {
+        let tlsClose = UnreachableKind.classify(NetworkErrorShape(urlErrorCode: -1200, streamErrorDomain: 3, streamErrorCode: -9816))
+        let backend = StubMacBackend([
+            .connecting(closeCode: 1012, closeReason: ""), .failing(.unreachable(tlsClose)), .connecting(),
+        ])
+        let h = Harness(backend)
+        await h.relay.start()
+        #expect(await until { h.log.states.contains(.reconnecting(attempt: 0)) })
+        await h.clock.advance(by: .seconds(1))
+        #expect(await until { await backend.mintCount == 2 })
+        #expect(await until { h.log.states.last == .reconnecting(attempt: 1) })
+        await h.clock.advance(by: .seconds(2))
+        #expect(await until { h.log.states.last == .open })
+        #expect(!h.log.states.contains(.final(.shareStopped)))
         await h.finish()
     }
 

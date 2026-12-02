@@ -103,6 +103,8 @@ public actor RelayConnection {
     private var lastWakeAt: Duration?
     private var lastTickAt = Duration.zero
     private var connectTimeouts = 0
+    /// Refused dials in a row; a single one retries (CR-01).
+    private var refusedDials = 0
     private var stuck = false
     private var bannerTask: Task<Void, Never>?
     private var bannerShown = false
@@ -155,6 +157,7 @@ public actor RelayConnection {
         attempt = 0
         resetAttemptOnRedial = false
         connectTimeouts = 0
+        refusedDials = 0
         stuck = false
         supervisor = Task { await supervise() }
     }
@@ -292,8 +295,18 @@ public actor RelayConnection {
                 sessionID: sessionID, cap: cap, resume: tracker.isValid ? tracker.offset : nil
             )
         } catch {
-            return stopping ? .stopped : end(of: ReconnectPolicy.connectFailure(error))
+            if stopping { return .stopped }
+            // One refused dial can be a stale keep-alive or a TLS close mid-redial (-1200/-9816 is unmeasured
+            // against a Mac): only two in a row read as Sharing was turned off (CR-01).
+            if case MacBackendError.unreachable(.refused) = error {
+                refusedDials += 1
+                if refusedDials < 2 { return .retry }
+            } else {
+                refusedDials = 0
+            }
+            return end(of: ReconnectPolicy.connectFailure(error))
         }
+        refusedDials = 0
         if stopping {
             await wire.close()
             return .stopped
