@@ -55,8 +55,12 @@ struct HostListView: View {
                 ForEach(directory.entries) { entry in
                     HostSectionView(entry: entry, directory: directory)
                 }
+                // Below a banner the empty state is a row: as an overlay it drew over the banner and took its taps.
+                if hasNotice {
+                    Section { emptyOrLoading }.listRowBackground(Color.clear)
+                }
             }
-            .overlay { emptyOrLoading }
+            .overlay { if !hasNotice { emptyOrLoading } }
             .navigationTitle("Macs")
             .refreshable { await directory.refresh() }
             .task {
@@ -107,6 +111,10 @@ struct HostListView: View {
                 }
             }
         }
+    }
+
+    private var hasNotice: Bool {
+        (directory.credentialBanner != nil && directory.credential != nil) || directory.refreshFailed
     }
 
     @ViewBuilder
