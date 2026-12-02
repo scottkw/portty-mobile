@@ -800,25 +800,16 @@ final class DeviceChecklistUITests: XCTestCase {
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         // Start on the first section (below the large title), drag well past the refresh threshold, hold, lift.
+        // A press-and-drag, not a synthesized event record: on the iPad 27.2 Simulator the record drew the spinner
+        // but never ran the refresh action (finding F4; the app logged no refresh for any such pull).
         let f = list.frame
         let from = CGPoint(x: f.midX, y: app.navigationBars["Macs"].frame.maxY + 60)
         let to = CGPoint(x: f.midX, y: min(f.maxY - 40, from.y + 450))
-        let orientation = UIInterfaceOrientation(rawValue: XCUIDevice.shared.orientation.rawValue) ?? .portrait
-        let record = XCSynthesizedEventRecord(name: "pull to refresh", interfaceOrientation: orientation)
-        let path = XCPointerEventPath(forTouchAt: from, offset: 0)
-        path.move(to: CGPoint(x: from.x, y: (from.y + to.y) / 2), atOffset: 0.4)
-        path.move(to: to, atOffset: 0.8)
-        path.move(to: to, atOffset: 1.8)
-        path.liftUp(atOffset: 1.9)
-        record.add(path)
-        nonisolated(unsafe) let pull = record
-        let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async { try? pull.synthesize(); done.signal() }
-        if let shotName {
-            usleep(1_300_000)
-            shot(shotName)
-        }
-        _ = done.wait(timeout: .now() + 10)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: from.x, dy: from.y))
+        let end = origin.withOffset(CGVector(dx: to.x, dy: to.y))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
+        if let shotName { shot(shotName) }
         sleep(1)
     }
 
