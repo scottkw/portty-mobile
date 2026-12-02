@@ -111,6 +111,28 @@ struct RelayConnectionTests {
         await h.finish()
     }
 
+    /// F5: the Mac moves the grid to a connection's last claimed size whenever that connection types (INPT-06).
+    /// After someone else takes the grid, the relay reports that grid back so later keys leave it alone. A socket
+    /// that never claimed reports nothing.
+    @Test func afterAClaimAGridTakenElsewhereIsReportedBackSoTypingKeepsIt() async {
+        let backend = StubMacBackend([.connecting()])
+        let h = Harness(backend)
+        await h.relay.start()
+        #expect(await until { h.log.states.contains(.open) })
+        let conn = await backend.connection(0)
+        conn.push(Frames.grid(220, 50))
+        #expect(await until { h.log.wire.contains(.grid(cols: 220, rows: 50)) })
+        await h.clock.settle()
+        #expect(conn.sent.isEmpty)
+        #expect(await h.relay.claim(cols: 83, rows: 38) == true)
+        conn.push(Frames.grid(83, 38))
+        conn.push(Frames.grid(220, 50))
+        #expect(await until { conn.sent.count == 2 })
+        await h.clock.settle()
+        #expect(conn.sent == [ClientFrame.claimResize(cols: 83, rows: 38), ClientFrame.reportResize(cols: 220, rows: 50)])
+        await h.finish()
+    }
+
     @Test func aReadOnlySessionSendsNothingAndRefusesPaste() async {
         var attempt = StubAttempt.connecting()
         attempt.info = .success(SessionInfo(id: "s1", name: "w", status: "running", hostname: "m", perms: "read"))

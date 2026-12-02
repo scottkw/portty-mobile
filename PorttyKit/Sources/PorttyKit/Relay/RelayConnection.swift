@@ -47,7 +47,8 @@ public enum RelayEvent: Sendable, Equatable {
 ///
 /// Each connect mints a fresh capability as a local of `runAttempt`; none is stored, so none outlives its connect
 /// (CONN-04). Input and claims are dropped, never queued, unless the session is open and writable (T-05-14).
-/// The session is a pure follower: the only resize it can send is a user's claim.
+/// The session is a pure follower: the only resize that can move the grid is a user's claim. After a claim, a host
+/// grid taken by someone else is echoed back as a plain report, so this socket's keystrokes never take it back (F5).
 public actor RelayConnection {
     public nonisolated let events: AsyncStream<RelayEvent>
 
@@ -79,6 +80,9 @@ public actor RelayConnection {
         var openedAt: Duration?
         var lastFrameAt: Duration
         var probeSentAt: Duration?
+        /// The size this socket last claimed or reported; nil until its first claim. The Mac stores it per
+        /// connection and moves the grid to it on the next keystroke (INPT-06 typing claim, hub.go NoteTyping).
+        var sizeOnMac: GridSize?
     }
 
     // Lifetime
@@ -183,6 +187,7 @@ public actor RelayConnection {
     public func claim(cols: UInt16, rows: UInt16) -> Bool {
         guard state == .open, let socket, !socket.readOnly else { return false }
         socket.outbound.yield(ClientFrame.claimResize(cols: cols, rows: rows))
+        self.socket?.sizeOnMac = GridSize(cols: Int(cols), rows: Int(rows))
         return true
     }
 
@@ -405,6 +410,7 @@ public actor RelayConnection {
             rendered = true
         case .grid(let cols, let rows):
             emit(.grid(cols: cols, rows: rows))
+            followHostGrid(cols: cols, rows: rows)
         case .title(let text):
             emit(.title(text))
         case .pong:
@@ -413,6 +419,15 @@ public actor RelayConnection {
         case .meta, .preview, .unknown:
             break
         }
+    }
+
+    /// Once this socket has claimed, the Mac applies its stored size whenever the user types. Report the host grid
+    /// back (a report never moves a known grid) so typing after someone else's claim leaves that grid alone (F5).
+    private func followHostGrid(cols: UInt16, rows: UInt16) {
+        let grid = GridSize(cols: Int(cols), rows: Int(rows))
+        guard let current = socket, let size = current.sizeOnMac, size != grid else { return }
+        current.outbound.yield(ClientFrame.reportResize(cols: cols, rows: rows))
+        socket?.sizeOnMac = grid
     }
 
     // MARK: Timers
