@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// One step of a scripted conversation. `server` and `close` play without waiting; `expectClient`
 /// suspends the script until the app sends a message and fails the stream when the predicate says no.
@@ -23,6 +24,8 @@ public struct MacScript: Sendable {
     /// Answers to `sessionInfo`; an id without an entry gets a writable default built from the probe session.
     public var sessionInfo: [String: SessionInfo]
     public var terminalFont: TerminalFont?
+    /// Thrown by `openDesktopSignal`, one per call in order, before the capability check; then opens play normally.
+    public var desktopOpenFailures: [MacBackendError]
 
     public init(
         probe: MacProbe,
@@ -32,7 +35,8 @@ public struct MacScript: Sendable {
         terminal: [ScriptStep],
         desktop: [ScriptStep],
         sessionInfo: [String: SessionInfo] = [:],
-        terminalFont: TerminalFont? = nil
+        terminalFont: TerminalFont? = nil,
+        desktopOpenFailures: [MacBackendError] = []
     ) {
         self.probe = probe
         self.probeDelay = probeDelay
@@ -42,6 +46,7 @@ public struct MacScript: Sendable {
         self.desktop = desktop
         self.sessionInfo = sessionInfo
         self.terminalFont = terminalFont
+        self.desktopOpenFailures = desktopOpenFailures
     }
 
     private static func json(_ prefix: UInt8, _ body: String) -> WireMessage {
@@ -87,6 +92,10 @@ private let isClientHello: @Sendable (WireMessage) -> Bool = { message in
 
 public struct ScriptedMacBackend: MacBackend {
     private let script: MacScript
+    private let desktopOpens = Counter()
+
+    /// How many times `openDesktopSignal` was called, failures included.
+    public var desktopOpenCount: Int { desktopOpens.value }
 
     public init(script: MacScript) {
         self.script = script
@@ -129,10 +138,25 @@ public struct ScriptedMacBackend: MacBackend {
     }
 
     public func openDesktopSignal(cap: Capability) async throws -> any WireConnection {
+        let index = desktopOpens.next()
+        if index < script.desktopOpenFailures.count { throw script.desktopOpenFailures[index] }
         guard script.desktopCap == cap.token else {
             throw MacBackendError.handshakeRefused(status: 403, porttyMarker: true)
         }
         return await ScriptedConnection(steps: script.desktop).started()
+    }
+}
+
+private final class Counter: Sendable {
+    private let count = Mutex(0)
+    var value: Int { count.withLock { $0 } }
+
+    /// Returns the count before this call.
+    func next() -> Int {
+        count.withLock { value in
+            defer { value += 1 }
+            return value
+        }
     }
 }
 

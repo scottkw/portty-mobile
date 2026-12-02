@@ -21,13 +21,14 @@ private func macFrames() throws -> [String] {
     }
 }
 
-private func script(desktop: [ScriptStep]) -> MacScript {
+private func script(desktop: [ScriptStep], failures: [MacBackendError] = []) -> MacScript {
     MacScript(
         probe: MacProbe(sessions: [], desktopAlways: true),
         sessionCaps: [:],
         desktopCap: cap,
         terminal: [],
-        desktop: desktop
+        desktop: desktop,
+        desktopOpenFailures: failures
     )
 }
 
@@ -192,9 +193,9 @@ struct ViewerBridgeTests {
         await ok.relay.open(n: 1)
         #expect(await ok.waitFor(4))
 
-        var off = script(desktop: [])
-        off.desktopCap = nil
-        let refused = RelayHarness(ScriptedMacBackend(script: off))
+        let refused = RelayHarness(ScriptedMacBackend(script: script(desktop: [], failures: [
+            .handshakeRefused(status: 401, porttyMarker: true), .handshakeRefused(status: 401, porttyMarker: true),
+        ])))
         defer { refused.cancel() }
         await refused.relay.open(n: 1)
         #expect(await refused.waitFor(1))
@@ -204,5 +205,48 @@ struct ViewerBridgeTests {
             + [String(describing: failure), String(reflecting: failure)]
         #expect(!texts.isEmpty)
         for text in texts { #expect(!text.contains(cap)) }
+    }
+
+    // MARK: Re-mint once (CONTEXT D-06, T-03-43)
+
+    private static let refused401 = MacBackendError.handshakeRefused(status: 401, porttyMarker: true)
+
+    @Test func remintsOnceOn401() async {
+        let backend = ScriptedMacBackend(script: script(desktop: [], failures: [Self.refused401]))
+        let h = RelayHarness(backend)
+        defer { h.cancel() }
+        await h.relay.open(n: 1)
+        #expect(await h.waitFor(1))
+        #expect(h.log.all == [.signalOpened(n: 1)])
+        #expect(backend.desktopOpenCount == 2)
+        #expect(await h.relay.lastOpenFailure == nil)
+    }
+
+    @Test func stopsAfterSecond401() async {
+        let backend = ScriptedMacBackend(script: script(desktop: [], failures: [Self.refused401, Self.refused401]))
+        let h = RelayHarness(backend)
+        defer { h.cancel() }
+        await h.relay.open(n: 1)
+        #expect(await h.waitFor(1))
+        #expect(h.log.all == [.signalClosed(n: 1, code: 1006)])
+        #expect(backend.desktopOpenCount == 2)
+        #expect(await h.relay.lastOpenFailure == Self.refused401)
+    }
+
+    @Test(arguments: [
+        MacBackendError.handshakeRefused(status: 403, porttyMarker: true),
+        .handshakeRefused(status: 410, porttyMarker: false),
+        .handshakeRefused(status: nil, porttyMarker: false),
+        .unreachable(.timeout),
+    ])
+    func noRetryOtherRefusals(failure: MacBackendError) async {
+        let backend = ScriptedMacBackend(script: script(desktop: [], failures: [failure]))
+        let h = RelayHarness(backend)
+        defer { h.cancel() }
+        await h.relay.open(n: 1)
+        #expect(await h.waitFor(1))
+        #expect(h.log.all == [.signalClosed(n: 1, code: 1006)])
+        #expect(backend.desktopOpenCount == 1)
+        #expect(await h.relay.lastOpenFailure == failure)
     }
 }
