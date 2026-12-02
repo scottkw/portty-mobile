@@ -94,6 +94,7 @@ struct FindBar: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
+                    .accessibilityIdentifier("find.count")
             }
             barButton("chevron.up", "Previous Match", action: find.previous).disabled(!find.canStep)
             barButton("chevron.down", "Next Match", action: find.next).disabled(!find.canStep)

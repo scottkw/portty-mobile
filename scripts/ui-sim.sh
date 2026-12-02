@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Plan 02-13 device checklist in the Simulator: runs PorttyUITests on an iPhone 17 and an iPad and answers the tests'
+# Mac-side requests (grid, claim, share, unshare, file checks) while they run.
+#
+# Usage: scripts/ui-sim.sh [iphone|ipad|both] [-only-testing:PorttyUITests/DeviceChecklistUITests/testNN_...]
+# Env:   UI_BG_SECS (default 120), UI_LOCK_SECS (default 600), UI_KILL=1 to run row 28 (kills and recreates
+#        portty-mobile-spike as each device's last step).
+#
+# Names: the Mac, peer and offline-device names come from `tailscale status --json` at runtime and reach the tests
+# only as environment variables. Every log line passes through redact() before it is written; the result bundle
+# lives in a temp folder that is deleted on exit. Results: build/ui/results.txt, screenshots: build/ui/shots/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+WHICH=${1:-both}
+shift || true
+SESSION=portty-mobile-spike
+OUT=$PWD/build/ui
+RPC=$OUT/rpc
+SHOTS=$OUT/shots
+# Result bundles hold typed names, so they live under build/ (gitignored) and are deleted after each device run.
+BUNDLES=$OUT/bundles
+trap 'rm -rf "$BUNDLES"' EXIT
+mkdir -p "$OUT" "$SHOTS"
+rm -rf "$RPC" && mkdir -p "$RPC"
+
+STATUS=$(tailscale status --json)
+MAC=$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$STATUS")
+# An online untagged Linux peer on this account (runs no Portty), and any offline peer.
+PEER=$(jq -r '[.Peer[] | select(.Online and .OS == "linux" and (.Tags // [] | length) == 0)][0].DNSName // "" | rtrimstr(".")' <<<"$STATUS")
+OFFLINE=$(jq -r '[.Peer[] | select(.Online | not)][0].DNSName // "" | rtrimstr(".")' <<<"$STATUS")
+[ -n "$MAC" ] && [ -n "$PEER" ] && [ -n "$OFFLINE" ] || { echo "need this Mac, an online Linux peer and an offline peer on the tailnet" >&2; exit 1; }
+
+redact() {
+  sed -l -E -e "s/$MAC/<this-mac>/g" -e "s/$PEER/<peer>/g" -e "s/$OFFLINE/<offline>/g" \
+    -e 's/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.ts\.net/<magicdns>/g' -e 's/100\.[0-9]+\.[0-9]+\.[0-9]+/<tailnet-ip>/g'
+}
+
+# The grid helper as plans 02-06 and 02-13 run it. Not compiled: a new unsigned binary gets no answer from the Mac
+# (status 0, likely macOS Local Network privacy), while the interpreter run works.
+capfix() { swift scripts/capture-fixtures.swift "$@"; }
+
+udid_for() { # highest iOS runtime holding a device with this exact name
+  xcrun simctl list devices available |
+    awk -v name="$1" '/^-- iOS /{v=$3; next} /^-- /{v=""; next} v != "" && index($0, "    " name " (") == 1 {print v, $0}' |
+    sort -V | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'
+}
+
+# One Mac-side request. Only these commands exist; kill only when UI_KILL=1.
+answer() {
+  local udid=$1
+  shift
+  case "$1 ${2:-} ${3:-}" in
+    "grid  ") capfix grid "$MAC" "$SESSION" 2>&1 ;;
+    claim\ *)
+      [[ ${2:-} =~ ^[0-9]{1,4}$ && ${3:-} =~ ^[0-9]{1,4}$ ]] || { echo "bad claim"; return; }
+      capfix claim "$MAC" "$SESSION" "$2" "$3" 2>&1 ;;
+    "share  " | "unshare  ") portty "$1" "$SESSION" > /dev/null 2>&1 && echo ok || echo "failed" ;;
+    "kill  ")
+      if [ "${UI_KILL:-0}" = 1 ]; then portty kill "$SESSION" > /dev/null 2>&1 && echo ok || echo failed; else echo "kill not allowed"; fi ;;
+    "wc  ") wc -c < /tmp/p.txt 2>/dev/null | tr -d ' ' || echo -1 ;;
+    "keys  ") xxd -p /tmp/pmkeys.bin 2>/dev/null | tr -d '\n' ;;
+    "vim  ") cat /tmp/pmvim.txt 2>/dev/null ;;
+    "ctr  ") cat /tmp/pmctr 2>/dev/null ;;
+    "appearance light " | "appearance dark ") xcrun simctl ui "$udid" appearance "$2" && echo ok ;;
+    "pbcopy  ") # about 100 KB of 78-byte lines (a canonical tty caps a line at 1024 bytes); prints the byte count
+      local i text=$OUT/paste.txt x
+      x=$(printf 'x%.0s' $(seq 1 66))
+      for ((i = 1; i <= 1300; i++)); do printf 'line %05d %s\n' "$i" "$x"; done > "$text"
+      xcrun simctl pbcopy "$udid" < "$text" && wc -c < "$text" | tr -d ' ' ;;
+    "pbpaste  ") xcrun simctl pbpaste "$udid" | wc -c | tr -d ' ' ;;
+    "src  ") # the same ~100 KB text as a file the session can cat
+      local i x
+      x=$(printf 'x%.0s' $(seq 1 66))
+      for ((i = 1; i <= 1300; i++)); do printf 'line %05d %s\n' "$i" "$x"; done > /tmp/pmsrc.txt
+      wc -c < /tmp/pmsrc.txt | tr -d ' ' ;;
+    *) echo "unknown request" ;;
+  esac
+}
+
+serve() { # answer requests until the test process ($1) exits
+  local pid=$1 udid=$2 req id cmd
+  while kill -0 "$pid" 2>/dev/null; do
+    for req in "$RPC"/req.*; do
+      [ -e "$req" ] || continue
+      id=${req##*/req.}
+      cmd=$(cat "$req")
+      rm -f "$req"
+      answer "$udid" $cmd 2>&1 | redact > "$RPC/tmp-res.$id" || true  # a failed check is an answer, not a crash
+      mv "$RPC/tmp-res.$id" "$RPC/res.$id"
+      echo "MAC-REQUEST ${cmd%% *} -> $(head -c 120 "$RPC/res.$id")" | redact >> "$OUT/rpc.log"
+    done
+    sleep 0.3
+  done
+}
+
+recreate_spike() { # same mechanism as plan 02-03: new in /tmp, rename, share; then the checklist grid
+  local id
+  id=$(portty new /tmp | tail -1 | tr -d '[:space:]')
+  [ -n "$id" ] || { echo "RECREATE FAILED: portty new returned no id" >&2; return 1; }
+  portty rename "$id" "$SESSION" > /dev/null
+  portty share "$SESSION" > /dev/null
+  portty list --local --json | grep -q "\"name\": *\"$SESSION\"" || { echo "RECREATE FAILED: $SESSION not listed" >&2; return 1; }
+  echo "recreated and shared $SESSION"
+  sleep 2
+  capfix claim "$MAC" "$SESSION" 220 50 | redact
+}
+
+xcodebuild build-for-testing -project Portty.xcodeproj -scheme PorttyUITests \
+  -destination "platform=iOS Simulator,id=$(udid_for "iPhone 17")" -derivedDataPath build/dd \
+  -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO 2>&1 | redact > "$OUT/build.log" ||
+  { echo "build failed, see build/ui/build.log" >&2; exit 1; }
+
+run_device() {
+  local label=$1 name=$2 udid log
+  shift 2
+  udid=$(udid_for "$name")
+  [ -n "$udid" ] || { echo "no $name simulator" >&2; return 1; }
+  log=$OUT/$label.log
+  echo "== $label: $name"
+  xcrun simctl boot "$udid" 2>/dev/null || true
+  xcrun simctl bootstatus "$udid" -b > /dev/null
+  xcrun simctl ui "$udid" appearance light
+  # Test-runner environment: xcodebuild strips the TEST_RUNNER_ prefix.
+  TEST_RUNNER_PORTTY_UI_MAC=$MAC TEST_RUNNER_PORTTY_UI_PEER=$PEER TEST_RUNNER_PORTTY_UI_OFFLINE=$OFFLINE \
+  TEST_RUNNER_PORTTY_UI_RPC=$RPC TEST_RUNNER_PORTTY_UI_SHOTS=$SHOTS TEST_RUNNER_PORTTY_UI_KILL=${UI_KILL:-0} \
+  TEST_RUNNER_PORTTY_UI_BG_SECS=${UI_BG_SECS:-120} TEST_RUNNER_PORTTY_UI_LOCK_SECS=${UI_LOCK_SECS:-600} \
+    caffeinate -i xcodebuild test-without-building -project Portty.xcodeproj -scheme PorttyUITests \
+      -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/dd \
+      -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+      -maximum-test-execution-time-allowance 1200 \
+      -resultBundlePath "$BUNDLES/$label.xcresult" "$@" 2>&1 | redact > "$log" &
+  local pid=$!
+  # Watchdog: a run that outlives UI_RUN_LIMIT (default 75 min) is stopped, so a wedged Simulator or a sleeping
+  # laptop cannot block the next device. caffeinate -i only stops idle sleep; a closed lid still sleeps.
+  ( sleep "${UI_RUN_LIMIT:-4500}"; pkill -f "xcodebuild test-without-building.*id=$udid" && echo "WATCHDOG: stopped the $label run" >&2 ) &
+  local watchdog=$!
+  serve "$pid" "$udid"
+  wait "$pid" || true
+  kill "$watchdog" 2>/dev/null || true
+  rm -rf "$BUNDLES"
+  grep -a '^PORTTY-UI|' "$log" | tee -a "$OUT/results.txt" || true
+  grep -aE "error: |Test Case .*(passed|failed)|\\*\\* TEST" "$log" | sed -E 's/^.*(Test Case|error:)/\1/' | tail -40
+  xcrun simctl ui "$udid" appearance light
+  if [ "${UI_KILL:-0}" = 1 ]; then
+    if ! portty list --local --json | grep -q "\"name\": *\"$SESSION\""; then
+      recreate_spike
+    fi
+  fi
+}
+
+: > "$OUT/results.txt"
+: > "$OUT/rpc.log"
+case "$WHICH" in
+  iphone) run_device iphone "iPhone 17" "$@" ;;
+  ipad) run_device ipad "iPad Pro 11-inch (M5)" "$@" ;;
+  both) run_device iphone "iPhone 17" "$@"; run_device ipad "iPad Pro 11-inch (M5)" "$@" ;;
+  *) echo "usage: $0 [iphone|ipad|both] [xcodebuild args]" >&2; exit 1 ;;
+esac
+
+# The checklist grid at the end, whatever happened above.
+capfix claim "$MAC" "$SESSION" 220 50 | redact
+rm -f /tmp/p.txt /tmp/pmkeys.bin /tmp/pmvim.txt /tmp/pmctr /tmp/pmsrc.txt

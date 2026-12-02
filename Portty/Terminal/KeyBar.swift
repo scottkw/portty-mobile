@@ -31,11 +31,15 @@ final class KeyBar: UIInputView {
 
         for key in KeyBarKey.allCases {
             let button = KeyButton(key: key)
+            // The iPad keyboard has its own Tab and arrow keys with the same labels; UI tests use these.
+            button.accessibilityIdentifier = "keybar.\(key)"
             button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
             stack.addArrangedSubview(button)
             keyButtons.append(button)
         }
         hideButton.addTarget(self, action: #selector(hideKeyboard), for: .touchUpInside)
+        // The toolbar's keyboard toggle has the same label; UI tests tell them apart by this.
+        hideButton.accessibilityIdentifier = "keybar.hide"
         hideButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hideButton)
 
