@@ -332,7 +332,9 @@ final class TerminalSessionModel: TerminalViewDelegate {
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     /// Position 0 also means "no scrollback" (and the alternate screen), so it counts only when there is some.
     func scrolled(source: TerminalView, position: Double) {
-        showsJumpToBottom = position < 1 && source.canScroll
+        let shows = position < 1 && source.canScroll
+        // Called on every frame of a drag: write only on a change so the screen does not re-render each frame.
+        if shows != showsJumpToBottom { showsJumpToBottom = shows }
     }
     /// Bell banners are QUICK-04 (Phase 4).
     func bell(source: TerminalView) {}

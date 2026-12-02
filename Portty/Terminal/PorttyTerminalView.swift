@@ -115,6 +115,14 @@ final class PorttyTerminalView: TerminalView {
         super.send(source: source, data: data)
     }
 
+    /// SwiftTerm reports `scrolled` for its own scroll calls but not for a finger drag of this scroll view, so Jump
+    /// to Bottom never appeared after a one-finger scroll back (F2). Only user scrolling reports, not layout.
+    override var contentOffset: CGPoint {
+        didSet {
+            if isTracking || isDecelerating { terminalDelegate?.scrolled(source: self, position: scrollPosition) }
+        }
+    }
+
     @discardableResult
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
