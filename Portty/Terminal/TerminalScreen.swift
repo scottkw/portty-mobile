@@ -45,7 +45,7 @@ struct TerminalScreen: View {
                     HStack(spacing: 4) {
                         StatusDot(role: presentation?.dotRole ?? .neutral)
                         Text("\(route.macName) · \(presentation?.statusWord ?? "Connecting...")")
-                            .font(.caption)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }

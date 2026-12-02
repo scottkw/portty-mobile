@@ -146,9 +146,9 @@ struct SettingsView: View {
                         } icon: {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(role.color)
                         }
-                        .font(.subheadline)
+                        .font(.footnote)
                     } else {
-                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                        Text(detail).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             }
