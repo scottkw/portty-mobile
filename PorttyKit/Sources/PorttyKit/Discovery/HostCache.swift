@@ -33,6 +33,18 @@ public struct HostRecord: Sendable, Equatable, Codable {
         self.sessions = sessions
     }
 
+    /// An unknown `lastState` (a case from a newer build) reads as nil rather than failing the whole cache, which
+    /// holds the only copy of the typed Macs (WR-04).
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fqdn = try c.decode(String.self, forKey: .fqdn)
+        source = try c.decode(HostSource.self, forKey: .source)
+        lastState = try? c.decodeIfPresent(HostState.self, forKey: .lastState)
+        seenPortty = try c.decode(Bool.self, forKey: .seenPortty)
+        desktopAlways = try c.decode(Bool.self, forKey: .desktopAlways)
+        sessions = try c.decode([CachedSession].self, forKey: .sessions)
+    }
+
     /// The first DNS label.
     public var displayName: String {
         String(fqdn.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")

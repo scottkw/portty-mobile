@@ -28,12 +28,15 @@ struct HostCacheFileTests {
         #expect(file.load() == Self.cache)
     }
 
-    @Test func corruptFileLoadsNilAndIsDeleted() throws {
+    /// WR-04: typed Macs live only in this file, so a file that does not decode is kept as hosts.json.corrupt.
+    @Test func corruptFileLoadsNilAndIsMovedAsideNotDeleted() throws {
         defer { cleanUp() }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("not json".utf8).write(to: url)
         #expect(HostCacheFile(url: url).load() == nil)
         #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+        let aside = url.appendingPathExtension("corrupt")
+        #expect(try Data(contentsOf: aside) == Data("not json".utf8))
     }
 
     @Test func savedFileIsExcludedFromBackup() throws {

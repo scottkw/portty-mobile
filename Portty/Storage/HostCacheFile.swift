@@ -15,7 +15,8 @@ struct HostCacheFile: Sendable {
 
     static var defaultURL: URL { URL.applicationSupportDirectory.appending(path: "hosts.json") }
 
-    /// No file gives nil. A file that does not decode is deleted so the next save rebuilds it.
+    /// No file gives nil. A file that does not decode is moved aside to hosts.json.corrupt, never deleted: typed
+    /// Macs live only here (WR-04). The next save starts a fresh hosts.json.
     func load() -> HostCache? {
         let data: Data
         do {
@@ -30,8 +31,10 @@ struct HostCacheFile: Sendable {
         do {
             return try HostCache.decode(data)
         } catch {
-            Self.log.error("host cache discarded: \(String(describing: error), privacy: .public)")
-            try? FileManager.default.removeItem(at: url)
+            Self.log.error("host cache set aside: \(String(describing: error), privacy: .public)")
+            let aside = url.appendingPathExtension("corrupt")
+            try? FileManager.default.removeItem(at: aside)
+            try? FileManager.default.moveItem(at: url, to: aside)
             return nil
         }
     }

@@ -26,6 +26,13 @@ struct HostCacheTests {
         #expect(try HostCache.decode(HostCache(refreshedAt: nil, hosts: []).encoded()).hosts.isEmpty)
     }
 
+    /// WR-04: a state written by a newer build must not throw away the cache and its typed Macs.
+    @Test func anUnknownLastStateDecodesAsNilAndKeepsTheTypedMac() throws {
+        let json = #"{"version":1,"hosts":[{"fqdn":"typed.tailnet.invalid","source":"typed","lastState":"desktopBusy","seenPortty":true,"desktopAlways":false,"sessions":[]}]}"#
+        let cache = try HostCache.decode(Data(json.utf8))
+        #expect(cache.hosts == [HostRecord(fqdn: "typed.tailnet.invalid", source: .typed, lastState: nil, seenPortty: true, desktopAlways: false, sessions: [])])
+    }
+
     /// The cache may hold names, source, state flags and session id and name. A new key (a capability, token or
     /// secret) must fail this test.
     @Test func encodedKeySetIsExactlyTheDecidedContents() throws {
