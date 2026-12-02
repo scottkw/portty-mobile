@@ -1,0 +1,208 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import PorttyKit
+
+// Bridge contract v1 (DesktopViewer/src/bridge/bridge.ts) and the native signalling relay. The relay never parses
+// frames, so it uses the vendored mac-v2.0.1 fixtures only; the mac-v2.0.0 signal fixtures stay covered by
+// SignalFixtureTests (CONTEXT D-26 reconciliation).
+
+private let cap = "SCRIPTED-DESKTOP-CAP-91c2"
+
+/// The server-direction lines of mac-v2.0.1/signal-v1.jsonl, as wire text.
+private func macFrames() throws -> [String] {
+    let text = String(decoding: try Fixtures.data("mac-v2.0.1", "signal-v1.jsonl"), as: UTF8.self)
+    return try text.split(separator: "\n").compactMap { raw in
+        let line = try #require(try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+        guard line["dir"] as? String == "server", line["valid"] as? Bool == true,
+              let wire = line["wire"] as? [String: Any], wire["close"] == nil
+        else { return nil }
+        return String(decoding: try JSONSerialization.data(withJSONObject: wire), as: UTF8.self)
+    }
+}
+
+private func script(desktop: [ScriptStep]) -> MacScript {
+    MacScript(
+        probe: MacProbe(sessions: [], desktopAlways: true),
+        sessionCaps: [:],
+        desktopCap: cap,
+        terminal: [],
+        desktop: desktop
+    )
+}
+
+final class OutboundLog: Sendable {
+    private let store = Mutex<[ViewerOutbound]>([])
+    func append(_ event: ViewerOutbound) { store.withLock { $0.append(event) } }
+    var all: [ViewerOutbound] { store.withLock { $0 } }
+}
+
+private struct RelayHarness {
+    let relay: DesktopSignalRelay
+    let log = OutboundLog()
+    private let collector: Task<Void, Never>
+
+    init(_ backend: any MacBackend) {
+        let relay = DesktopSignalRelay(backend: backend)
+        let log = log
+        self.relay = relay
+        collector = Task { for await event in relay.events { log.append(event) } }
+    }
+
+    func waitFor(_ count: Int) async -> Bool { await until { log.all.count >= count } }
+    func cancel() { collector.cancel() }
+}
+
+@Suite("ViewerBridgeTests")
+struct ViewerBridgeTests {
+    // MARK: Codec
+
+    @Test(arguments: [
+        (#"{"v":1,"t":"ready"}"#, ViewerInbound.ready),
+        (#"{"v":1,"t":"signal.open","n":3}"#, .signalOpen(n: 3)),
+        (#"{"v":1,"t":"signal.send","n":3,"frame":"{\"type\":\"hello\",\"v\":1}"}"#, .signalSend(n: 3, frame: #"{"type":"hello","v":1}"#)),
+        (#"{"v":1,"t":"signal.close","n":3,"code":1000}"#, .signalClose(n: 3, code: 1000)),
+        (#"{"v":1,"t":"check"}"#, .check),
+        (#"{"v":1,"t":"beforeRedial"}"#, .beforeRedial),
+        (#"{"v":1,"t":"event","e":"picture","d":{"on":true}}"#, .event(name: "picture", json: #"{"on":true}"#)),
+    ])
+    func inboundDecodes(text: String, expected: ViewerInbound) throws {
+        #expect(try ViewerInbound.decode(text) == expected)
+    }
+
+    @Test(arguments: [
+        (#"{"v":2,"t":"ready","secret":"PAYLOAD-MARK"}"#, ViewerBridgeError.version),
+        (#"{"v":true,"t":"ready","secret":"PAYLOAD-MARK"}"#, .version),
+        (#"{"v":1,"t":"teleport","secret":"PAYLOAD-MARK"}"#, .unknownType),
+        (#"{"v":1,"t":"signal.open","n":1.5,"secret":"PAYLOAD-MARK"}"#, .malformed),
+        (#"{"v":1,"t":"signal.send","n":1,"secret":"PAYLOAD-MARK"}"#, .malformed),
+        ("PAYLOAD-MARK not json", .malformed),
+    ])
+    func inboundRejectsWithoutEchoingInput(text: String, expected: ViewerBridgeError) {
+        do {
+            _ = try ViewerInbound.decode(text)
+            Issue.record("decoded \(expected) case")
+        } catch {
+            #expect(error == expected)
+            #expect(!String(describing: error).contains("PAYLOAD-MARK"))
+            #expect(!String(reflecting: error).contains("PAYLOAD-MARK"))
+        }
+    }
+
+    /// Kept out of the parameterized test so the 1 MiB argument is not printed in the test name.
+    @Test func inboundOverOneMiBIsTooLarge() {
+        let text = #"{"v":1,"t":"signal.send","n":1,"frame":""# + String(repeating: "PAYLOAD-MARK", count: 90_000) + #""}"#
+        #expect(throws: ViewerBridgeError.tooLarge) { try ViewerInbound.decode(text) }
+    }
+
+    /// The page's createInbox reads v, t, k, n, text and code; the page's init handler reads c and debug.
+    @Test func outboundEncodesThePageContract() throws {
+        func object(_ message: ViewerOutbound) throws -> NSDictionary {
+            try #require(try JSONSerialization.jsonObject(with: Data(message.encode().utf8)) as? NSDictionary)
+        }
+        #expect(try object(.signalOpened(n: 2)) == ["v": 1, "t": "signal", "k": "opened", "n": 2])
+        let frame = #"{"type":"hello","v":1,"x":"a/b \"q\""}"#
+        #expect(try object(.signalFrame(n: 2, text: frame)) == ["v": 1, "t": "signal", "k": "frame", "n": 2, "text": frame])
+        #expect(try object(.signalClosed(n: 2, code: 4401)) == ["v": 1, "t": "signal", "k": "close", "n": 2, "code": 4401])
+        #expect(try object(.command(name: "init", json: #"{"debug":true,"t":"ignored"}"#)) == ["v": 1, "t": "cmd", "c": "init", "debug": true])
+    }
+
+    // MARK: Relay
+
+    @Test func openRelaysTheMacsFramesUntouched() async throws {
+        let frames = try macFrames()
+        #expect(frames.count >= 3)
+        let h = RelayHarness(ScriptedMacBackend(script: script(desktop: frames.prefix(3).map { .server(.text($0)) })))
+        defer { h.cancel() }
+        await h.relay.open(n: 1)
+        #expect(await h.waitFor(4))
+        #expect(h.log.all == [.signalOpened(n: 1)] + frames.prefix(3).map { .signalFrame(n: 1, text: $0) })
+        #expect(await h.relay.lastOpenFailure == nil)
+    }
+
+    @Test func pageFrameReachesTheMacByteIdentical() async throws {
+        let sent = #"{"type":"hello","v":1,"caps":{"video":1,"input":1},"future":{"k":[1,2.50]}}"#
+        let reply = try #require(try macFrames().first)
+        let h = RelayHarness(ScriptedMacBackend(script: script(desktop: [
+            .expectClient("hello verbatim", { $0 == .text(sent) }),
+            .server(.text(reply)),
+        ])))
+        defer { h.cancel() }
+        await h.relay.open(n: 1)
+        await h.relay.send(n: 1, frame: sent)
+        #expect(await h.waitFor(2))
+        #expect(h.log.all == [.signalOpened(n: 1), .signalFrame(n: 1, text: reply)])
+    }
+
+    @Test func staleGenerationIsIgnored() async throws {
+        let reply = try #require(try macFrames().first)
+        // A stale send would fail the script (unscripted client message) and close the stream.
+        let h = RelayHarness(ScriptedMacBackend(script: script(desktop: [
+            .expectClient("current generation", { $0 == .text("fresh") }),
+            .server(.text(reply)),
+        ])))
+        defer { h.cancel() }
+        await h.relay.open(n: 2)
+        await h.relay.send(n: 1, frame: "stale")
+        await h.relay.close(n: 1, code: 1000)
+        await h.relay.send(n: 2, frame: "fresh")
+        #expect(await h.waitFor(2))
+        #expect(h.log.all == [.signalOpened(n: 2), .signalFrame(n: 2, text: reply)])
+    }
+
+    @Test func binaryIsDroppedAndMacCloseIsReported() async throws {
+        let reply = try #require(try macFrames().first)
+        let h = RelayHarness(ScriptedMacBackend(script: script(desktop: [
+            .server(.binary(Data([0x01, 0x02]))),
+            .server(.text(reply)),
+            .close(code: 4433, reason: "share ended"),
+        ])))
+        defer { h.cancel() }
+        await h.relay.open(n: 5)
+        #expect(await h.waitFor(3))
+        #expect(h.log.all == [.signalOpened(n: 5), .signalFrame(n: 5, text: reply), .signalClosed(n: 5, code: 4433)])
+    }
+
+    @Test func pageCloseEndsTheGenerationQuietly() async throws {
+        let h = RelayHarness(ScriptedMacBackend(script: script(desktop: [])))
+        defer { h.cancel() }
+        await h.relay.open(n: 1)
+        await h.relay.close(n: 1, code: 1000)
+        await h.relay.send(n: 1, frame: "after close")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(h.log.all == [.signalOpened(n: 1)])
+    }
+
+    @Test func desktopOffFailsTheOpen() async {
+        var off = script(desktop: [])
+        off.desktopCap = nil
+        let h = RelayHarness(ScriptedMacBackend(script: off))
+        defer { h.cancel() }
+        await h.relay.open(n: 1)
+        #expect(await h.waitFor(1))
+        #expect(h.log.all == [.signalClosed(n: 1, code: 1006)])
+        #expect(await h.relay.lastOpenFailure == .desktopOff)
+    }
+
+    /// T-03-01: the capability never reaches an event, a failure description or an encoded page message.
+    @Test func capNeverLeaves() async throws {
+        let frames = try macFrames()
+        let ok = RelayHarness(ScriptedMacBackend(script: script(desktop: frames.prefix(2).map { .server(.text($0)) } + [.close(code: 4401, reason: "token")])))
+        defer { ok.cancel() }
+        await ok.relay.open(n: 1)
+        #expect(await ok.waitFor(4))
+
+        var off = script(desktop: [])
+        off.desktopCap = nil
+        let refused = RelayHarness(ScriptedMacBackend(script: off))
+        defer { refused.cancel() }
+        await refused.relay.open(n: 1)
+        #expect(await refused.waitFor(1))
+        let failure = try #require(await refused.relay.lastOpenFailure)
+
+        let texts = (ok.log.all + refused.log.all).flatMap { [String(describing: $0), String(reflecting: $0), $0.encode()] }
+            + [String(describing: failure), String(reflecting: failure)]
+        #expect(!texts.isEmpty)
+        for text in texts { #expect(!text.contains(cap)) }
+    }
+}
