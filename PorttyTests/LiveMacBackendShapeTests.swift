@@ -30,4 +30,17 @@ struct LiveMacBackendShapeTests {
     func cgnatRange(address: UInt32, expected: Bool) {
         #expect(TailscaleInterface.isCGNAT(address) == expected)
     }
+
+    /// WR-03: a carrier-grade NAT address on cellular is not Tailscale; only an up, running utun counts.
+    @Test(arguments: [
+        ("utun4", UInt32(IFF_UP | IFF_RUNNING), true),
+        ("pdp_ip0", UInt32(IFF_UP | IFF_RUNNING), false),
+        ("en0", UInt32(IFF_UP | IFF_RUNNING), false),
+        ("utun4", UInt32(IFF_UP), false),
+        ("utun4", UInt32(0), false),
+    ] as [(String, UInt32, Bool)])
+    func onlyAnUpTunnelCountsAsTailscale(name: String, flags: UInt32, expected: Bool) {
+        #expect(TailscaleInterface.isTailnet(name: name, flags: flags, address: 0x6464_6464) == expected)
+        #expect(!TailscaleInterface.isTailnet(name: name, flags: flags, address: 0xC0A8_010A))
+    }
 }
