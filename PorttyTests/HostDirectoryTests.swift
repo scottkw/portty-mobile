@@ -559,12 +559,19 @@ struct HostDirectoryTests {
     }
 
     @Test func bannerCopyPluralises() {
-        #expect(CredentialBanner.expiring(0).title == "Tailscale key expires today")
-        #expect(CredentialBanner.expiring(1).title == "Tailscale key expires in 1 day")
-        #expect(CredentialBanner.expiring(5).title == "Tailscale key expires in 5 days")
-        #expect(CredentialBanner.expiring(5).body == "Replace it to keep finding new Macs.")
-        #expect(CredentialBanner.expired.title == "Tailscale key expired")
-        #expect(CredentialBanner.expired.body == "Your cached and typed Macs still work. Replace the key to find new Macs.")
+        #expect(CredentialBanner.expiring(0).title(for: .apiKey) == "Tailscale key expires today")
+        #expect(CredentialBanner.expiring(1).title(for: .apiKey) == "Tailscale key expires in 1 day")
+        #expect(CredentialBanner.expiring(5).title(for: .apiKey) == "Tailscale key expires in 5 days")
+        #expect(CredentialBanner.expiring(5).body(for: .apiKey) == "Replace it to keep finding new Macs.")
+        #expect(CredentialBanner.expired.title(for: .apiKey) == "Tailscale key expired")
+        #expect(CredentialBanner.expired.body(for: .apiKey) == "Your cached and typed Macs still work. Replace the key to find new Macs.")
+    }
+
+    @Test func rejectedOAuthClientBannerSaysClientNotKey() {
+        #expect(CredentialBanner.expired.title(for: .oauthClient) == "Tailscale client stopped working")
+        #expect(CredentialBanner.expired.body(for: .oauthClient) ==
+            "Your cached and typed Macs still work. Replace the client to find new Macs.")
+        #expect(SettingsCredentialRow.Action.replace(.oauthClient).title == "Replace Client")
     }
 
     @Test func storeKnowsReadOnlyOnlyForSessionsItHolds() async throws {

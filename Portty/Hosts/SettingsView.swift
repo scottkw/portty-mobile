@@ -58,7 +58,8 @@ struct SettingsCredentialRow: Equatable {
             return SettingsCredentialRow(title: title, detail: "Expired", role: .attention, actions: actions)
         case _ where banner == .expired:
             // Tailscale refused a credential that hasn't reached its own date (revoked).
-            return SettingsCredentialRow(title: title, detail: "Key expired", role: .attention, actions: actions)
+            let detail = summary.kind == .apiKey ? "Key expired" : "Client stopped working"
+            return SettingsCredentialRow(title: title, detail: detail, role: .attention, actions: actions)
         case nil:
             return SettingsCredentialRow(title: title, detail: summary.clientIDSuffix.map { "Client ID ending \($0)" },
                                          role: nil, actions: actions)

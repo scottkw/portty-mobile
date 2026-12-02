@@ -46,7 +46,7 @@ struct SettingsTests {
         #expect(row.actions == [.replace(.apiKey), .remove(.apiKey)])
     }
 
-    @Test func revokedCredentialShowsKeyExpiredWithTheStoredKindsReplace() {
+    @Test func revokedCredentialShowsCopyForItsKindWithTheStoredKindsReplace() {
         let key = SettingsCredentialRow.make(summary: Self.apiKey(.ok(40)), banner: .expired)
         #expect(key.detail == "Key expired")
         #expect(key.role == .attention)
@@ -54,7 +54,7 @@ struct SettingsTests {
 
         let client = SettingsCredentialRow.make(summary: Self.oauth, banner: .expired)
         #expect(client.title == "OAuth client")
-        #expect(client.detail == "Key expired")
+        #expect(client.detail == "Client stopped working")
         #expect(client.role == .attention)
         #expect(client.actions.first == .replace(.oauthClient))
     }

@@ -25,20 +25,20 @@ struct HostListView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let banner = directory.credentialBanner {
+                if let banner = directory.credentialBanner, let kind = directory.credential?.kind {
                     Section {
                         VStack(alignment: .leading, spacing: 12) {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(banner.title).font(.headline)
-                                    Text(banner.body).foregroundStyle(.secondary)
+                                    Text(banner.title(for: kind)).font(.headline)
+                                    Text(banner.body(for: kind)).foregroundStyle(.secondary)
                                 }
                             } icon: {
                                 Image(systemName: "exclamationmark.triangle.fill")
                                     .foregroundStyle(TerminalPresentation.StatusRole.attention.color)
                             }
                             .accessibilityElement(children: .combine)
-                            Button("Replace Key") { replacingKind = directory.credential?.kind }
+                            Button(SettingsCredentialRow.Action.replace(kind).title) { replacingKind = kind }
                                 .buttonStyle(.borderedProminent)
                         }
                     }
@@ -140,19 +140,22 @@ struct HostListView: View {
 }
 
 extension CredentialBanner {
-    var title: String {
-        switch self {
-        case .expiring(0): "Tailscale key expires today"
-        case .expiring(1): "Tailscale key expires in 1 day"
-        case .expiring(let days): "Tailscale key expires in \(days) days"
-        case .expired: "Tailscale key expired"
+    /// Only an API key has a date, so `.expiring` is key copy; `.expired` on an OAuth client means Tailscale refused it.
+    func title(for kind: TailscaleCredential.Kind) -> String {
+        switch (self, kind) {
+        case (.expiring(0), _): "Tailscale key expires today"
+        case (.expiring(1), _): "Tailscale key expires in 1 day"
+        case (.expiring(let days), _): "Tailscale key expires in \(days) days"
+        case (.expired, .apiKey): "Tailscale key expired"
+        case (.expired, .oauthClient): "Tailscale client stopped working"
         }
     }
 
-    var body: String {
-        switch self {
-        case .expiring: "Replace it to keep finding new Macs."
-        case .expired: "Your cached and typed Macs still work. Replace the key to find new Macs."
+    func body(for kind: TailscaleCredential.Kind) -> String {
+        switch (self, kind) {
+        case (.expiring, _): "Replace it to keep finding new Macs."
+        case (.expired, .apiKey): "Your cached and typed Macs still work. Replace the key to find new Macs."
+        case (.expired, .oauthClient): "Your cached and typed Macs still work. Replace the client to find new Macs."
         }
     }
 }
