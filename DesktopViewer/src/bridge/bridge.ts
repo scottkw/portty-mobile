@@ -4,9 +4,10 @@
  * Page to native, window.webkit.messageHandlers.portty.postMessage(string), which returns native's reply:
  *   {v:1,t:"ready"}  {v:1,t:"signal.open",n}  {v:1,t:"signal.send",n,frame}  {v:1,t:"signal.close",n,code}
  *   {v:1,t:"check"} (reply: a CheckVerdict)  {v:1,t:"beforeRedial"} (reply: "go" or "stop")
- *   {v:1,t:"event",e,d}: status {s}, picture {on}, probe {secure,rtc,h264,frames} (only after init with debug)
+ *   {v:1,t:"event",e,d}: status {s}, picture {on}, needsPlay {} (play() was refused), probe {secure,rtc,h264,frames}
+ *   (only after init with debug)
  * Native to page, window.porttyBridge.receive(json):
- *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}
+ *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}  {v:1,t:"cmd",c:"play"}
  *
  * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
  * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;
@@ -30,6 +31,7 @@ export type PageMessage =
   | { t: 'beforeRedial' }
   | { t: 'event'; e: 'status'; d: { s: ClientStatus['kind'] } }
   | { t: 'event'; e: 'picture'; d: { on: boolean } }
+  | { t: 'event'; e: 'needsPlay'; d: Record<string, never> }
   | { t: 'event'; e: 'probe'; d: Probe }
 
 /** Sends one message to native and resolves with native's reply. */
@@ -62,12 +64,14 @@ export interface Inbox {
   /** Native's entry point (window.porttyBridge.receive). Malformed messages are dropped. */
   receive(json: string): void
   onInit(cb: (debug: boolean) => void): void
+  onPlay(cb: () => void): void
 }
 
 export function createInbox(): Inbox {
   let current = 0
   let handlers: SignalHandlers | null = null
   let init: (debug: boolean) => void = () => {}
+  let play = () => {}
   return {
     attach(n, h) {
       current = n
@@ -82,6 +86,8 @@ export function createInbox(): Inbox {
       }
       if (typeof m !== 'object' || m === null || m.v !== 1) return
       if (m.t === 'cmd' && m.c === 'init') return init(m.debug === true)
+      // Synchronous inside receive: native's call is the user gesture iOS wants before it starts video.
+      if (m.t === 'cmd' && m.c === 'play') return play()
       if (m.t !== 'signal' || m.n !== current || !handlers) return
       if (m.k === 'opened') handlers.opened()
       else if (m.k === 'frame' && typeof m.text === 'string') handlers.frame(m.text)
@@ -89,6 +95,9 @@ export function createInbox(): Inbox {
     },
     onInit(cb) {
       init = cb
+    },
+    onPlay(cb) {
+      play = cb
     },
   }
 }

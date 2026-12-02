@@ -128,6 +128,16 @@ struct DesktopSliceTests {
         await model.stop()
     }
 
+    /// iOS can refuse the page's play() (Low Power Mode), which leaves the stage on Connecting while frames decode.
+    /// Native answers with the play command: its call into the page is the user gesture WebKit wants.
+    @Test func refusedPlayGetsPlayCommand() async throws {
+        let model = try Self.scriptedModel(macReceived: Texts())
+        let posted = Texts()
+        model.post = { posted.append($0) }
+        _ = await model.handle(#"{"v":1,"t":"event","e":"needsPlay","d":{}}"#)
+        #expect(posted.all == [#"{"c":"play","t":"cmd","v":1}"#])
+    }
+
     /// A cached desktop-on Mac that now refuses the connection maps to Nothing shared, so its flag must not survive.
     @Test func desktopRowRefusalHidesCachedDesktop() async throws {
         let cache = HostDirectoryTests.tempCache()

@@ -35,14 +35,20 @@ const setPicture = (on: boolean) => {
 }
 // loadeddata: the first frame of this stream is decoded.
 video.addEventListener('loadeddata', () => setPicture(true))
+// iOS may refuse to start even muted video without a user gesture (Low Power Mode does): the element then stays empty,
+// with no loadeddata, while frames decode. Native answers needsPlay with a play command, which WebKit runs as a gesture.
+const play = (refused: () => void) => {
+  try {
+    void Promise.resolve(video.play()).catch(refused)
+  } catch {
+    refused()
+  }
+}
 client.on('track', (stream) => {
   if (video.srcObject !== stream) video.srcObject = stream
-  try {
-    void Promise.resolve(video.play()).catch(() => {})
-  } catch {
-    // muted inline video may autoplay; a refusal leaves the attribute-driven autoplay to start it
-  }
+  play(() => fire({ t: 'event', e: 'needsPlay', d: {} }))
 })
+inbox.onPlay(() => play(() => {}))
 client.on('status', (s) => {
   if (s.kind !== 'streaming') setPicture(false)
   fire({ t: 'event', e: 'status', d: { s: s.kind } })

@@ -118,6 +118,9 @@ final class DesktopSessionModel {
         case "picture":
             let fields = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
             hasPicture = fields?["on"] as? Bool == true
+        case "needsPlay":
+            // The page's play() was refused; WebKit runs native's call into the page as a user gesture, so play now starts.
+            post(ViewerOutbound.command(name: "play", json: "{}").encode())
         case "probe":
             probe = try? JSONDecoder().decode(Probe.self, from: Data(json.utf8))
         default:

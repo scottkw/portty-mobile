@@ -128,4 +128,43 @@ describe('page (main.ts) with a fake native', () => {
       expect(s).not.toMatch(/[a-z]+:\/\//i)
     }
   })
+
+  // iOS (Low Power Mode) refuses play() without a user gesture: the video then never gets loadeddata, so no picture.
+  it('asks native once when play() is refused, and plays inside the native play command', async () => {
+    vi.resetModules()
+    const raw: string[] = []
+    const made: FakePC[] = []
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      class extends FakePC {
+        constructor() {
+          super()
+          made.push(this)
+        }
+      },
+    )
+    const refused = () => Promise.reject(new DOMException('refused', 'NotAllowedError'))
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(refused)
+    window.webkit = { messageHandlers: { portty: { postMessage: async (s: string) => void raw.push(s) } } }
+    await import('../../main')
+    const msgs = () => raw.map((s) => JSON.parse(s) as Record<string, unknown>)
+    const asks = () => msgs().filter((m) => m.t === 'event' && m.e === 'needsPlay')
+
+    const receive = window.porttyBridge!.receive
+    receive(signal('opened', 1))
+    receive(signal('frame', 1, { text: JSON.stringify(fixtures['hello-server'].wire) }))
+    await vi.waitFor(() => expect(msgs().filter((m) => m.t === 'signal.send').length).toBe(2))
+    const ontrack = made[0].ontrack as (e: unknown) => void
+    ontrack({ track: { kind: 'video' }, streams: [{}] })
+    await vi.waitFor(() => expect(asks()).toEqual([{ v: 1, t: 'event', e: 'needsPlay', d: {} }]))
+    expect(play).toHaveBeenCalledTimes(1)
+
+    receive(JSON.stringify({ v: 1, t: 'cmd', c: 'play' }))
+    // Synchronously inside native's call: that call is the gesture.
+    expect(play).toHaveBeenCalledTimes(2)
+    // A refused retry does not ask again (no ping-pong with native).
+    await new Promise((r) => setTimeout(r, 0))
+    expect(asks().length).toBe(1)
+    play.mockRestore()
+  })
 })
