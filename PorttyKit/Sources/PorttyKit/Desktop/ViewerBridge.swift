@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 
 // Bridge contract v1 with the bundled viewer page (DesktopViewer/src/bridge/bridge.ts). Every message is a JSON
-// string. Signalling frames are relayed as untouched text: never decoded through SignalMessage, which drops keys it
+// string. Signalling frames are relayed as untouched text: never decoded through the typed signal codec, which drops keys it
 // does not know (03-RESEARCH Anti-Patterns). No message carries a capability or a Mac URL (CONTEXT D-06).
 
 public enum ViewerBridgeError: Error, Equatable {
@@ -167,7 +167,17 @@ public actor DesktopSignalRelay {
         await end()
     }
 
+    /// A 401 refusal re-mints and reopens exactly once (CONTEXT D-06, T-03-43); a second one, or any other
+    /// failure, is final until the page opens again.
     private func connect() async throws -> any WireConnection {
+        do {
+            return try await mintAndOpen()
+        } catch MacBackendError.handshakeRefused(status: 401?, _) {
+            return try await mintAndOpen()
+        }
+    }
+
+    private func mintAndOpen() async throws -> any WireConnection {
         let cap = try await backend.mintDesktopCap()
         // LiveMacBackend sets the byte-exact Origin (CONTEXT D-05).
         return try await backend.openDesktopSignal(cap: cap)
