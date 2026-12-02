@@ -8,7 +8,7 @@ import UIKit
 /// SwiftTerm keeps one-finger vertical drags for scrollback and program scroll), except in a mouse-reporting program,
 /// where one finger belongs to the program (A7, device spike). Two fingers always pan both axes: the only sideways pan
 /// in those programs and the only way to reach the top rows of a grid taller than the screen. A pinch scales the view
-/// live once it reaches another whole point and reports the final font size once, when it ends.
+/// live once the spread clearly changes and reports the final font size once, when it ends.
 final class GridScrollContainer: UIScrollView {
     let terminalView: TerminalView
     private(set) var hostGrid: GridSize?
@@ -33,8 +33,10 @@ final class GridScrollContainer: UIScrollView {
 
     private let arbiter = GestureArbiter()
     private var pinchStartSize = FitMaths.defaultFontSize
-    /// The pinch reached another whole point at least once; until then it is a two-finger pan, not a zoom.
+    /// The pinch passed the dead band at least once; until then it is a two-finger pan, not a zoom.
     private var pinchEngaged = false
+    /// The finger spread must change this much (or the font two whole points) before a pinch counts as a zoom.
+    static let pinchDeadBand = 0.1
     private var lastBoundsSize = CGSize.zero
 
     init(terminalView: TerminalView) {
@@ -210,14 +212,18 @@ final class GridScrollContainer: UIScrollView {
             pinchEngaged = false
         case .changed:
             let size = FitMaths.pinchFontSize(start: pinchStartSize, scale: scale)
-            // A two-finger pan also moves the fingers apart a little; that is not a zoom (device finding 1).
-            pinchEngaged = pinchEngaged || size != pinchStartSize
+            // A two-finger pan also moves the fingers apart a little; that is not a zoom (device finding 1, WR-02).
+            pinchEngaged = pinchEngaged || abs(scale - 1) >= Self.pinchDeadBand || abs(size - pinchStartSize) >= 2
             guard pinchEngaged else { return }
             // Live feedback by transform only: no font change, no reflow until the pinch ends.
             terminalView.transform = CGAffineTransform(scaleX: scale, y: scale)
             onPinchProgress?(size)
         case .ended:
             terminalView.transform = .identity
+            guard pinchEngaged else {
+                onPinchProgress?(nil)
+                return
+            }
             // The model claims only when this differs from the size in use.
             onPinchEnded?(FitMaths.pinchFontSize(start: pinchStartSize, scale: scale))
         case .cancelled, .failed:

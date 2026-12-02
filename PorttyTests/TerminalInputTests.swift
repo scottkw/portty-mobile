@@ -371,6 +371,16 @@ struct TerminalInputTests {
         #expect(model.fontSize == FitMaths.defaultFontSize)
         #expect(model.pinchHUD == nil)
 
+        // WR-02: a 4 % spread at 14 pt rounds to 15 pt but is still a pan, not a zoom.
+        container.handlePinch(.began, scale: 1)
+        container.handlePinch(.changed, scale: 1.04)
+        #expect(model.terminalView.transform == .identity)
+        #expect(model.pinchHUD == nil)
+        container.handlePinch(.ended, scale: 1.04)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(recorder.binaryFrames(startingWith: 0x11).isEmpty)
+        #expect(TerminalFontSize.deviceSize(defaults: defaults) == nil)
+
         container.handlePinch(.began, scale: 1)
         container.handlePinch(.changed, scale: 1.5)
         #expect(model.pinchHUD == "21 pt")
