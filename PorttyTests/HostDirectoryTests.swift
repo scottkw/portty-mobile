@@ -8,6 +8,7 @@ import Testing
 final class FakeMacs: Sendable {
     private let answers = Mutex<[String: Result<MacProbe, MacBackendError>]>([:])
     private let gauge = Mutex<(now: Int, peak: Int)>((0, 0))
+    private let held = Mutex(false)
     let delay: Duration
 
     init(delay: Duration = .zero) {
@@ -20,6 +21,10 @@ final class FakeMacs: Sendable {
     }
 
     var peakInFlight: Int { gauge.withLock { $0.peak } }
+    var inFlight: Int { gauge.withLock { $0.now } }
+
+    /// While held, probes wait (until cancelled) instead of answering, so a test can act while one is in flight.
+    func hold(_ on: Bool) { held.withLock { $0 = on } }
 
     func backend(_ host: MacHost) -> any MacBackend { FakeMacBackend(macs: self, fqdn: host.fqdn) }
 
@@ -27,6 +32,7 @@ final class FakeMacs: Sendable {
         gauge.withLock { $0.now += 1; $0.peak = max($0.peak, $0.now) }
         defer { gauge.withLock { $0.now -= 1 } }
         try await Task.sleep(for: delay)
+        while held.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
         // An unscripted Mac never answers.
         return try (self[fqdn] ?? .failure(.unreachable(.timeout))).get()
     }
@@ -48,6 +54,7 @@ private struct FakeMacBackend: MacBackend {
 /// A Tailscale directory whose answers can change between calls (the host directory keeps one per credential).
 final class FakeTailscale: TailscaleDirectory {
     private let state: Mutex<(devices: Result<[TailscaleDevice], TailscaleDirectoryError>, expiry: Date?)>
+    private let gate = Mutex((held: false, inFlight: 0))
     let delay: Duration
 
     init(_ devices: Result<[TailscaleDevice], TailscaleDirectoryError>, expiry: Date? = nil, delay: Duration = .zero) {
@@ -57,8 +64,16 @@ final class FakeTailscale: TailscaleDirectory {
 
     func set(_ devices: Result<[TailscaleDevice], TailscaleDirectoryError>) { state.withLock { $0.devices = devices } }
 
+    var inFlight: Int { gate.withLock { $0.inFlight } }
+
+    /// While held, device lists wait (until cancelled) instead of answering, so a test can act while one is loading.
+    func hold(_ on: Bool) { gate.withLock { $0.held = on } }
+
     func devices() async throws -> [TailscaleDevice] {
+        gate.withLock { $0.inFlight += 1 }
+        defer { gate.withLock { $0.inFlight -= 1 } }
         try await Task.sleep(for: delay)
+        while gate.withLock({ $0.held }) { try await Task.sleep(for: .milliseconds(5)) }
         return try state.withLock { $0.devices }.get()
     }
 
@@ -130,7 +145,9 @@ struct HostDirectoryTests {
         try #require(directory.entries.first { $0.id == fqdn })
     }
 
-    private func wait(_ timeout: Duration = .seconds(5), until condition: () -> Bool) async -> Bool {
+    /// Polls until `condition` holds. The deadline only bounds a failure: the full parallel run shares one main actor,
+    /// so a state change can take several seconds to land (5 s timed out there).
+    private func wait(_ timeout: Duration = .seconds(60), until condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while !condition() {
             if ContinuousClock.now > deadline { return false }
@@ -318,7 +335,7 @@ struct HostDirectoryTests {
     }
 
     @Test func aCancelledRefreshLeavesEveryEntryAsItWas() async throws {
-        let macs = FakeMacs(delay: .milliseconds(300))
+        let macs = FakeMacs()
         macs["a.example.invalid"] = Self.ready("x")
         let directory = Self.make(macs)
         try directory.addTyped("a.example.invalid")
@@ -327,9 +344,11 @@ struct HostDirectoryTests {
         #expect(await wait { (try? entry(directory, "a.example.invalid").isChecking) == false })
         #expect(try entry(directory, "a.example.invalid").phase == .resolved(.ready))
 
+        // The refresh's probe is held until the cancel, so it is cancelled in flight whatever the machine's load.
         macs["a.example.invalid"] = .failure(.unreachable(.timeout))
+        macs.hold(true)
         let refresh = Task { await directory.refresh() }
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await wait { macs.inFlight == 1 })
         refresh.cancel()
         await refresh.value
         #expect(try entry(directory, "a.example.invalid").phase == .resolved(.ready))
@@ -398,11 +417,13 @@ struct HostDirectoryTests {
     @Test func removingTheCredentialDuringARefreshKeepsTailscaleMacsGone() async throws {
         let store = InMemoryCredentialStore()
         try store.save(StoredCredential(credential: Self.oauth, expiresAt: nil, expirySource: nil))
-        let tailscale = FakeTailscale(.success([Self.device("studio.example.invalid")]), delay: .milliseconds(300))
+        let tailscale = FakeTailscale(.success([Self.device("studio.example.invalid")]))
+        tailscale.hold(true)
         let directory = Self.make(FakeMacs(), store: store, tailscale: tailscale)
         let refresh = Task { await directory.refresh() }
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await wait { tailscale.inFlight == 1 })
         try directory.removeCredential()
+        tailscale.hold(false)
         await refresh.value
         #expect(!directory.entries.contains { $0.source == .tailscale })
     }
@@ -411,10 +432,11 @@ struct HostDirectoryTests {
         let store = InMemoryCredentialStore()
         let previous = StoredCredential(credential: Self.oauth, expiresAt: nil, expirySource: nil)
         try store.save(previous)
-        let tailscale = FakeTailscale(.success([Self.device("studio.example.invalid")]), delay: .milliseconds(300))
+        let tailscale = FakeTailscale(.success([Self.device("studio.example.invalid")]))
+        tailscale.hold(true)
         let directory = Self.make(FakeMacs(), store: store, tailscale: tailscale)
         let connect = Task { try await directory.connect(Self.apiKey, manualExpiryDays: 30) }
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await wait { tailscale.inFlight == 1 })
         connect.cancel()
         await #expect(throws: HostDirectory.ConnectError.cancelled) { try await connect.value }
         #expect(try store.load() == previous)

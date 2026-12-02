@@ -187,7 +187,9 @@ struct AddMacsTests {
         #expect(connected.first?.subtitle == "Manage in Settings")
     }
 
-    private func wait(_ timeout: Duration = .seconds(5), until condition: () -> Bool) async -> Bool {
+    /// Polls until `condition` holds. The deadline only bounds a failure: the full parallel run shares one main actor,
+    /// so a state change can take several seconds to land (5 s timed out there).
+    private func wait(_ timeout: Duration = .seconds(60), until condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while !condition() {
             if ContinuousClock.now > deadline { return false }

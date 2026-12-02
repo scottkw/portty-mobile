@@ -41,7 +41,9 @@ struct TerminalInputTests {
         return TerminalSessionModel(route: route, backend: backend, defaults: defaults)
     }
 
-    private func wait(_ timeout: Duration = .seconds(5), until condition: () -> Bool) async -> Bool {
+    /// Polls until `condition` holds. The deadline only bounds a failure: the full parallel run shares one main actor,
+    /// so a state change can take several seconds to land (5 s timed out there).
+    private func wait(_ timeout: Duration = .seconds(60), until condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while !condition() {
             if ContinuousClock.now > deadline { return false }
@@ -145,7 +147,7 @@ struct TerminalInputTests {
         esc.isHighlighted = true
         esc.isHighlighted = false
         #expect(esc.showsPressed)
-        #expect(await wait(.seconds(5)) { !esc.showsPressed })
+        #expect(await wait { !esc.showsPressed })
         #expect(CACurrentMediaTime() - pressed >= KeyButton.minimumPressedDuration)
     }
 
@@ -445,7 +447,7 @@ struct TerminalInputTests {
         // Held at least 150 ms; the upper bound is loose because parallel hosted tests share the main actor.
         try await Task.sleep(for: .milliseconds(100))
         #expect(highlight.superview === container)
-        #expect(await wait(.seconds(5)) { highlight.superview == nil })
+        #expect(await wait { highlight.superview == nil })
     }
 
     /// F3, with scrollback as in a live session: the view shows the lowest rows that hold the cursor and column 0

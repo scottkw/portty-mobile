@@ -27,11 +27,10 @@ struct DiagnosticsModelTests {
     }
 
     @Test func cancellingARunInterruptsTheRunningRow() async {
-        let model = DiagnosticsModel.scripted(probeDelay: .seconds(5))
+        let model = DiagnosticsModel.scripted(probeDelay: .seconds(60))
         let run = Task { await model.runAll() }
-        try? await Task.sleep(for: .milliseconds(50))
+        #expect(await wait { model.rows[0].status == .running })
         #expect(model.isRunning)
-        #expect(model.rows[0].status == .running)
         run.cancel()
         await run.value
         #expect(model.rows[0].status == .interrupted)
@@ -39,16 +38,25 @@ struct DiagnosticsModelTests {
     }
 
     @Test func secondRunWhileRunningIsIgnored() async {
-        let model = DiagnosticsModel.scripted(probeDelay: .seconds(5))
+        let model = DiagnosticsModel.scripted(probeDelay: .seconds(60))
         let first = Task { await model.runAll() }
-        try? await Task.sleep(for: .milliseconds(50))
-        let start = ContinuousClock.now
+        #expect(await wait { model.rows[0].status == .running })
+        // Ignored: it returns while the first run's 60 s probe is still running (no wall-clock bound, IN-02).
         await model.runAll()
-        #expect(start.duration(to: .now) < .seconds(1))
         #expect(model.isRunning)
+        #expect(model.rows[0].status == .running)
         first.cancel()
         await first.value
         #expect(!model.isRunning)
+    }
+
+    private func wait(_ timeout: Duration = .seconds(60), until condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            if ContinuousClock.now > deadline { return false }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return true
     }
 
     // MARK: Terminal rows (S2, S3, S3b, S3c, S4)

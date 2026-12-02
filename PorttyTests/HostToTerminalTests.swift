@@ -102,7 +102,9 @@ struct HostToTerminalTests {
     }
 
     /// Polls on the main actor until `condition` holds or `timeout` passes.
-    private func wait(_ timeout: Duration = .seconds(5), until condition: () -> Bool) async -> Bool {
+    /// Polls until `condition` holds. The deadline only bounds a failure: the full parallel run shares one main actor,
+    /// so a state change can take several seconds to land (5 s timed out there).
+    private func wait(_ timeout: Duration = .seconds(60), until condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while !condition() {
             if ContinuousClock.now > deadline { return false }
@@ -242,7 +244,7 @@ struct HostToTerminalTests {
         )
         let run = Task { await model.run() }
         defer { run.cancel() }
-        #expect(await wait(.seconds(20)) { model.status == .live })
+        #expect(await wait { model.status == .live })
         #expect(model.hostGrid != nil)
         #expect(recorder.binaryFrames(startingWith: 0x11).isEmpty)
         await model.stop()
