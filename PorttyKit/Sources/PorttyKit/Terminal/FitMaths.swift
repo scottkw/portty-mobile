@@ -44,31 +44,20 @@ public enum FitMaths {
         clamp(Int((Double(start) * scale).rounded()), to: fontSizeRange)
     }
 
-    /// Where the terminal's top edge sits in the viewport, in `viewportHeight - gridHeight ... 0`. Starts from
-    /// `current` (pass the bottom-anchored value first) and moves only as far as needed to show `cursorRow`.
-    public static func verticalOffset(
-        gridHeight: Double, viewportHeight: Double, cursorRow: Int, cellHeight: Double, current: Double
-    ) -> Double {
+    /// Where the terminal's top edge sits in the viewport, in `viewportHeight - gridHeight ... 0`: the lowest rows
+    /// that still hold `cursorRow`, so the cursor row sits at the bottom edge, or the grid's top when it fits there
+    /// (after a clear). A function of the cursor alone, so the view moves back when the cursor does (F3).
+    public static func verticalOffset(gridHeight: Double, viewportHeight: Double, cursorRow: Int, cellHeight: Double) -> Double {
         guard gridHeight > viewportHeight else { return 0 }
-        let top = Double(cursorRow) * cellHeight
-        let bottom = top + cellHeight
-        var offset = current
-        if top < -offset { offset = -top }
-        if bottom > -offset + viewportHeight { offset = viewportHeight - bottom }
-        return min(0, max(viewportHeight - gridHeight, offset))
+        let bottom = Double(cursorRow + 1) * cellHeight
+        return min(0, max(viewportHeight - gridHeight, viewportHeight - bottom))
     }
 
-    /// The content offset of a sideways pan, in `0 ... gridWidth - viewportWidth`, moved only as far as needed to
-    /// show `cursorCol`.
-    public static func horizontalOffset(
-        gridWidth: Double, viewportWidth: Double, cursorCol: Int, cellWidth: Double, current: Double
-    ) -> Double {
-        let left = Double(cursorCol) * cellWidth
-        let right = left + cellWidth
-        var offset = current
-        if left < offset { offset = left }
-        if right > offset + viewportWidth { offset = right - viewportWidth }
-        return min(max(0, gridWidth - viewportWidth), max(0, offset))
+    /// The content offset of a sideways pan, in `0 ... gridWidth - viewportWidth`: column 0 while `cursorCol` fits
+    /// in the visible width, else just far enough to show it at the right edge (F3).
+    public static func horizontalOffset(gridWidth: Double, viewportWidth: Double, cursorCol: Int, cellWidth: Double) -> Double {
+        let right = Double(cursorCol + 1) * cellWidth
+        return min(max(0, gridWidth - viewportWidth), max(0, right - viewportWidth))
     }
 
     private static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {

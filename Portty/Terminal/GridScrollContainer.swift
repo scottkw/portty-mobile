@@ -18,8 +18,8 @@ final class GridScrollContainer: UIScrollView {
     /// The committed font size, once per pinch.
     var onPinchEnded: ((Int) -> Void)?
 
-    /// While true, output and layout passes keep the bottom rows and the cursor in view. A pan pauses it; the next
-    /// user input, keyboard show and rotation resume it.
+    /// While true, output and layout passes keep the cursor in view: the lowest rows that hold it and column 0 when it
+    /// fits (F3). A pan pauses it; the next user input, Jump to Bottom, keyboard show and rotation resume it.
     private(set) var autoFollow = true
 
     /// The program asked for mouse reports: one-finger drags go to it, so the one-finger sideways pan is off and taps
@@ -120,7 +120,7 @@ final class GridScrollContainer: UIScrollView {
             height: Double(grid.rows) * cell.height + 1
         )
         terminalView.layoutIfNeeded()
-        // Start bottom anchored; the cursor pass below only moves it as far as the cursor needs.
+        // Start bottom anchored, where a holding view stays; a following one goes where the cursor puts it below.
         place(originY: min(0, viewportSize.height - terminalView.bounds.height))
         layoutTerminal()
     }
@@ -143,20 +143,42 @@ final class GridScrollContainer: UIScrollView {
 
         var originY = min(0, max(viewport.height - size.height, terminalOriginY))
         if size.height <= viewport.height { originY = 0 }
-        guard autoFollow, hostGrid != nil else {
+        guard hostGrid != nil else {
             place(originY: originY)
             return
         }
-        let cursor = terminalView.terminalStateSnapshot().cursor
+        let snapshot = terminalView.terminalStateSnapshot()
+        resyncTerminalScroll(yDisp: snapshot.viewportRow)
+        // Scrolled back in SwiftTerm's scrollback, the rows on display are history, not the live screen the cursor
+        // row counts in, so the view holds like after a pan (F3). Typing and Jump to Bottom bring SwiftTerm back.
+        let scrolledBack = terminalView.canScroll && terminalView.scrollPosition < 1
+        guard autoFollow, !scrolledBack else {
+            place(originY: originY)
+            return
+        }
+        // F3: where the view sits depends on the cursor alone (FitMaths), never on where it was, so it comes back
+        // to the grid's top after a clear and to column 0 after a long line.
+        let cursor = snapshot.cursor
         let cell = cellSize
-        originY = FitMaths.verticalOffset(
-            gridHeight: size.height, viewportHeight: viewport.height, cursorRow: cursor.row,
-            cellHeight: cell.height, current: originY)
-        place(originY: originY)
+        place(originY: FitMaths.verticalOffset(
+            gridHeight: size.height, viewportHeight: viewport.height, cursorRow: cursor.row, cellHeight: cell.height))
         let x = FitMaths.horizontalOffset(
-            gridWidth: size.width, viewportWidth: viewport.width, cursorCol: cursor.col,
-            cellWidth: cell.width, current: contentOffset.x)
+            gridWidth: size.width, viewportWidth: viewport.width, cursorCol: cursor.col, cellWidth: cell.width)
         if x != contentOffset.x { contentOffset.x = x }
+    }
+
+    /// SwiftTerm paints the rows from its own scroll offset down and moves that offset to `yDisp` only after a line
+    /// scrolls or the buffer switches. `clear` trims the scrollback (ED3) without either, so when its bytes land in a
+    /// later frame than the last scroll the offset stays thousands of rows past the screen and the shell view is
+    /// blank until output scrolls (F3; vim switches buffers, so it drew). shortcut: works around SwiftTerm 1.99.4;
+    /// drop it once SwiftTerm resyncs after ED3 and RIS.
+    private func resyncTerminalScroll(yDisp: Int) {
+        let cell = cellSize.height
+        let target = min(Double(yDisp) * cell, max(0, terminalView.contentSize.height - terminalView.bounds.height))
+        // Within a row is SwiftTerm's own lag or a finger's partial row; a drag owns the offset.
+        guard abs(terminalView.contentOffset.y - target) >= cell, !terminalView.isTracking, !terminalView.isDecelerating
+        else { return }
+        terminalView.contentOffset.y = target
     }
 
     // MARK: Following
@@ -166,8 +188,8 @@ final class GridScrollContainer: UIScrollView {
         setNeedsLayout()
     }
 
+    /// Always lays out again: after a scroll back autoFollow is still on, and Jump to Bottom must move the view now.
     func resumeAutoFollow() {
-        guard !autoFollow else { return }
         autoFollow = true
         setNeedsLayout()
     }

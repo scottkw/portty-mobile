@@ -26,35 +26,37 @@ struct FitMathsTests {
         #expect(FitMaths.pinchFontSize(start: 14, scale: scale) == expected)
     }
 
-    @Test func verticalOffsetAnchorsTheBottomRowsAndFollowsTheCursor() {
-        func offset(cursorRow: Int, current: Double) -> Double {
-            FitMaths.verticalOffset(gridHeight: 3400, viewportHeight: 600, cursorRow: cursorRow, cellHeight: 17, current: current)
+    /// F3: the lowest rows that hold the cursor row: its bottom edge, or the grid's top after a clear.
+    @Test func verticalOffsetShowsTheLowestRowsThatHoldTheCursor() {
+        func offset(_ cursorRow: Int) -> Double {
+            FitMaths.verticalOffset(gridHeight: 3400, viewportHeight: 600, cursorRow: cursorRow, cellHeight: 17)
         }
-        #expect(offset(cursorRow: 199, current: -2800) == -2800)
-        #expect(offset(cursorRow: 0, current: -2800) == 0)
-        // A cursor already in view leaves the offset alone.
-        #expect(offset(cursorRow: 160, current: -2600) == -2600)
-        // A cursor below the view moves it only as far as needed.
-        #expect(offset(cursorRow: 100, current: 0) == 600 - 101 * 17)
+        #expect(offset(199) == -2800)
+        #expect(offset(100) == 600 - 101 * 17)
+        // Rows 0...34 fit in 600 pt (35 x 17 = 595): the grid's top, whatever the view showed before.
+        #expect(offset(0) == 0)
+        #expect(offset(34) == 0)
+        #expect(offset(35) == 600 - 36 * 17)
     }
 
     @Test func verticalOffsetIsZeroWhenTheGridFits() {
-        #expect(FitMaths.verticalOffset(gridHeight: 400, viewportHeight: 600, cursorRow: 20, cellHeight: 17, current: -50) == 0)
+        #expect(FitMaths.verticalOffset(gridHeight: 400, viewportHeight: 600, cursorRow: 20, cellHeight: 17) == 0)
     }
 
-    @Test func horizontalOffsetKeepsTheCursorColumnInView() {
-        func offset(cursorCol: Int, current: Double) -> Double {
-            FitMaths.horizontalOffset(gridWidth: 4000, viewportWidth: 400, cursorCol: cursorCol, cellWidth: 8, current: current)
+    /// F3: column 0 while the cursor column fits, else the cursor at the right edge.
+    @Test func horizontalOffsetPrefersColumnZero() {
+        func offset(_ cursorCol: Int) -> Double {
+            FitMaths.horizontalOffset(gridWidth: 4000, viewportWidth: 400, cursorCol: cursorCol, cellWidth: 8)
         }
-        #expect(offset(cursorCol: 10, current: 0) == 0)
-        #expect(offset(cursorCol: 100, current: 0) == 101 * 8 - 400)
-        #expect(offset(cursorCol: 2, current: 1000) == 16)
-        #expect(offset(cursorCol: 499, current: 0) == 3600)
+        #expect(offset(0) == 0)
+        #expect(offset(49) == 0)
+        #expect(offset(50) == 51 * 8 - 400)
+        #expect(offset(100) == 101 * 8 - 400)
+        #expect(offset(499) == 3600)
     }
 
     @Test func horizontalOffsetNeverGoesOutOfRange() {
-        #expect(FitMaths.horizontalOffset(gridWidth: 300, viewportWidth: 400, cursorCol: 5, cellWidth: 8, current: 90) == 0)
-        #expect(FitMaths.horizontalOffset(gridWidth: 4000, viewportWidth: 400, cursorCol: 0, cellWidth: 8, current: -50) == 0)
-        #expect(FitMaths.horizontalOffset(gridWidth: 4000, viewportWidth: 400, cursorCol: 499, cellWidth: 8, current: 9999) == 3600)
+        #expect(FitMaths.horizontalOffset(gridWidth: 300, viewportWidth: 400, cursorCol: 5, cellWidth: 8) == 0)
+        #expect(FitMaths.horizontalOffset(gridWidth: 4000, viewportWidth: 400, cursorCol: 700, cellWidth: 8) == 3600)
     }
 }

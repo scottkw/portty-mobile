@@ -448,6 +448,91 @@ struct TerminalInputTests {
         #expect(await wait(.seconds(5)) { highlight.superview == nil })
     }
 
+    /// F3, with scrollback as in a live session: the view shows the lowest rows that hold the cursor and column 0
+    /// when the cursor fits; a scroll back or a two-finger pan holds it until Jump to Bottom or typing.
+    @Test func theViewFollowsTheCursorDownAndLeftWithScrollback() async throws {
+        let model = try Self.model(recorder: SentRecorder())
+        await model.run()
+        #expect(await wait { model.status == .live && model.hostGrid != nil })
+        // From here on nothing awaits, so the scripted relay (which never answers pings) cannot reset the emulator
+        // in the middle; output goes through the model's own path and one layout pass, as on the device.
+        let container = model.container
+        let terminal = model.terminalView
+        container.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        container.layoutIfNeeded()
+        let cell = container.cellSize
+        // The 80 x 24 grid is wider and taller than the view; `bottom` puts its last row at the view's bottom edge.
+        let bottom = 200 - 24 * cell.height
+        #expect(bottom < 0 && terminal.bounds.width > 300)
+        func output(_ text: String) {
+            model.handle(.output(Data(text.utf8)))
+            container.layoutIfNeeded()
+        }
+        func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.5 }
+        func cursor() -> Position { terminal.terminalStateSnapshot().cursor }
+
+        // 200 lines of scrollback, then a long line on the last row: the view is at the bottom and scrolled right.
+        output((1...200).map { "line \($0)" }.joined(separator: "\r\n") + "\r\n" + String(repeating: "x", count: 70))
+        #expect(terminal.canScroll && cursor().col == 70)
+        #expect(container.contentOffset.x > 0 && near(terminal.frame.minY, bottom))
+        // A short prompt after it: back to column 0 (the iPad half of F3).
+        output("\r\n$ ")
+        #expect(cursor().col == 2 && container.contentOffset.x == 0 && near(terminal.frame.minY, bottom))
+        // A clear that keeps the scrollback (no ED3) and five lines: the grid's top (the iPhone half of F3), with the
+        // live screen on display.
+        output("\u{1B}[H\u{1B}[2J" + (1...5).map { "out \($0)" }.joined(separator: "\r\n") + "\r\n$ ")
+        #expect(cursor().row == 5 && 6 * cell.height < 200)
+        #expect(near(terminal.frame.minY, 0))
+        #expect(terminal.canScroll && terminal.scrollPosition == 1)
+        #expect(terminal.visibleRowsText(0..<1).first?.hasPrefix("out 1") == true)
+        // Output down to row 15: that row at the view's bottom edge.
+        output(String(repeating: "\r\nmore", count: 10))
+        #expect(cursor().row == 15 && near(terminal.frame.minY, 200 - 16 * cell.height))
+
+        // Scrolled back into the scrollback: output does not move the view; Jump to Bottom follows again.
+        terminal.scroll(toPosition: 0)
+        let held = terminal.frame.minY
+        output(String(repeating: "\r\nmore", count: 20))
+        #expect(cursor().row == 23 && terminal.scrollPosition == 0)
+        #expect(terminal.frame.minY == held)
+        model.jumpToBottom()
+        container.layoutIfNeeded()
+        #expect(terminal.scrollPosition == 1 && near(terminal.frame.minY, bottom))
+
+        // A two-finger pan holds through output too, until typing.
+        container.panByTwoFingers(CGPoint(x: -50, y: 60))
+        let panned = (y: terminal.frame.minY, x: container.contentOffset.x)
+        #expect(panned.x == 50 && near(panned.y, bottom + 60))
+        output("\r\nmore")
+        #expect(cursor().col == 4 && terminal.frame.minY == panned.y && container.contentOffset.x == panned.x)
+        model.send(source: terminal, data: [0x61])
+        container.layoutIfNeeded()
+        #expect(near(terminal.frame.minY, bottom) && container.contentOffset.x == 0)
+        await model.stop()
+    }
+
+    /// F3: after `clear` trimmed the scrollback (ED3), SwiftTerm kept its scroll offset rows past the screen, so the
+    /// shell view drew blank (reproduced in the Simulator with seq, a pause, then ED2 and ED3 alone). The next layout
+    /// pass puts the offset back on the screen's rows. Outside a window SwiftTerm never moves the offset itself, so
+    /// the test sets the stale offset it left behind.
+    @Test func aStaleTerminalScrollOffsetAfterClearIsPutBack() async throws {
+        let model = try Self.model(recorder: SentRecorder())
+        await model.run()
+        #expect(await wait { model.status == .live && model.hostGrid != nil })
+        let container = model.container
+        let terminal = model.terminalView
+        container.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        container.layoutIfNeeded()
+        let cell = container.cellSize.height
+        terminal.contentSize.height = 101 * cell
+        terminal.contentOffset.y = 51 * cell - 1
+        model.handle(.output(Data("\u{1B}[H\u{1B}[2J\u{1B}[3Jafter-ed3\r\n$ ".utf8)))
+        container.layoutIfNeeded()
+        #expect(terminal.terminalStateSnapshot().viewportRow == 0)
+        #expect(terminal.contentOffset.y == 0)
+        await model.stop()
+    }
+
     @Test func jumpToBottomShowsWhenScrolledBackAndReturnsToLiveOutput() async throws {
         let model = try Self.model(recorder: SentRecorder())
         await model.run()
