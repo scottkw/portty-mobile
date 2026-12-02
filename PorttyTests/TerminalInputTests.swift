@@ -446,6 +446,33 @@ struct TerminalInputTests {
         #expect(await wait(.seconds(5)) { highlight.superview == nil })
     }
 
+    /// F3: in a shell, after a clear and a few lines the view shows those lines with the cursor at its bottom edge,
+    /// and a cursor back at column 1 brings the view back to the left edge.
+    @Test func aShellViewComesBackToFreshOutputAndTheLeftEdge() async throws {
+        let model = try Self.model(recorder: SentRecorder())
+        await model.run()
+        #expect(await wait { model.status == .live })
+        let container = model.container
+        container.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        container.layoutIfNeeded()
+        let cell = container.cellSize
+        // 80 x 24 grid, taller and wider than the view. Cursor to the last row, then clear and print 5 lines.
+        func relaidOut(_ condition: () -> Bool) async -> Bool {
+            await wait {
+                container.setNeedsLayout()
+                container.layoutIfNeeded()
+                return condition()
+            }
+        }
+        model.terminalView.feed(text: "\u{1B}[24;1H" + String(repeating: "x", count: 70))
+        #expect(await relaidOut { container.contentOffset.x > 0 })
+        model.terminalView.feed(text: "\u{1B}[H\u{1B}[2J" + (1...5).map { "line \($0)" }.joined(separator: "\r\n") + "\r\n")
+        // Rows 0...5 (five lines and the cursor row) fit in 200 pt, so the view is at the grid's top and left edge.
+        #expect(6 * cell.height < 200)
+        #expect(await relaidOut { container.contentOffset.x == 0 && model.terminalView.frame.minY == 0 })
+        await model.stop()
+    }
+
     @Test func jumpToBottomShowsWhenScrolledBackAndReturnsToLiveOutput() async throws {
         let model = try Self.model(recorder: SentRecorder())
         await model.run()

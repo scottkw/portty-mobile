@@ -147,15 +147,26 @@ final class GridScrollContainer: UIScrollView {
             place(originY: originY)
             return
         }
-        let cursor = terminalView.terminalStateSnapshot().cursor
+        let snapshot = terminalView.terminalStateSnapshot()
+        let cursor = snapshot.cursor
         let cell = cellSize
+        // F3: on the normal screen (a shell) each pass starts from "last text row at or below the cursor at the
+        // bottom edge" and from column 0, so the view comes back to fresh output and to the left edge after a clear
+        // or a long line. A full-screen program (alternate screen) keeps the smallest move from where the view is.
+        let shell = terminalView.terminalInputStateSnapshot()?.isAlternateBuffer == false
+        if shell {
+            let lastText = snapshot.visibleRows.last { row in
+                row.row >= cursor.row && row.text.contains { !$0.isWhitespace && $0 != "\0" }
+            }?.row ?? cursor.row
+            originY = viewport.height - Double(max(cursor.row, lastText) + 1) * cell.height
+        }
         originY = FitMaths.verticalOffset(
             gridHeight: size.height, viewportHeight: viewport.height, cursorRow: cursor.row,
             cellHeight: cell.height, current: originY)
         place(originY: originY)
         let x = FitMaths.horizontalOffset(
             gridWidth: size.width, viewportWidth: viewport.width, cursorCol: cursor.col,
-            cellWidth: cell.width, current: contentOffset.x)
+            cellWidth: cell.width, current: shell ? 0 : contentOffset.x)
         if x != contentOffset.x { contentOffset.x = x }
     }
 
