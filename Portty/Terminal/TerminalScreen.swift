@@ -97,11 +97,13 @@ struct TerminalScreen: View {
                 Button("Smaller") { model.adjustFontSize(-1) }
                 Button("Reset") { model.resetFontSize() }
             }
-            Button {
-                model.fitToScreen()
-            } label: {
-                Text("Fit to Screen")
-                Text("Resizes the terminal on the Mac")
+            if !model.isReadOnly {
+                Button {
+                    model.fitToScreen()
+                } label: {
+                    Text("Fit to Screen")
+                    Text("Resizes the terminal on the Mac")
+                }
             }
         } label: {
             Image(systemName: "ellipsis.circle")

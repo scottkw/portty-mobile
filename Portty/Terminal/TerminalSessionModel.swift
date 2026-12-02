@@ -283,10 +283,11 @@ final class TerminalSessionModel: TerminalViewDelegate {
         showsJumpToBottom = false
     }
 
-    /// The only place a resize is requested. Returns whether it was queued (only while live).
+    /// The only place a resize is requested. Returns whether it was queued (only while live and writable: the Mac
+    /// ignores a read-only viewer's resize, IN-01).
     @discardableResult
     func claim(_ grid: GridSize) -> Bool {
-        guard status == .live else { return false }
+        guard status == .live, !isReadOnly else { return false }
         outbound.continuation.yield(.claim(grid))
         return true
     }

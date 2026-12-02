@@ -101,6 +101,10 @@ struct TerminalSessionModelTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(recorder.binaryFrames(startingWith: 0x10).isEmpty)
         #expect(model.status == .live)
+        // IN-01: a read-only viewer never claims, from a pinch or Fit to Screen.
+        #expect(!model.claim(GridSize(cols: 80, rows: 24)))
+        model.pinchEnded(fontSize: 20)
+        #expect(model.pinchHUD == nil)
         await model.stop()
     }
 
