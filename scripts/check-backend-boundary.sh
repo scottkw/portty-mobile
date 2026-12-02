@@ -2,7 +2,7 @@
 # Backend boundary gate. Exits 1 and lists file:line for each violation, prints "BOUNDARY OK" otherwise.
 #   - URLSession / Network framework types only in Portty/Backend/LiveMacBackend.swift (the Macs) and
 #     Portty/Backend/LiveTailscaleDirectory.swift (api.tailscale.com)
-#   - WKWebView only in Portty/Diagnostics/DesktopWebView.swift
+#   - WKWebView only in Portty/Diagnostics/DesktopWebView.swift and Portty/Desktop/ViewerWebView.swift (bundled viewer)
 #   - PorttyKit/Sources imports no UIKit, SwiftUI, WebKit or Network
 #   - no MagicDNS name in any .swift under Portty/ or PorttyKit/Sources/ (the host is a runtime setting).
 #     One exemption: my-mac.tailnet.ts.net, the non-routable example name in the approved UI-SPEC copy.
@@ -20,6 +20,7 @@ fi
 LIVE="Portty/Backend/LiveMacBackend.swift"
 TAILSCALE="Portty/Backend/LiveTailscaleDirectory.swift"
 DESKTOP_WEB="Portty/Diagnostics/DesktopWebView.swift"
+VIEWER_WEB="Portty/Desktop/ViewerWebView.swift"
 
 # Directories that do not exist under --root are skipped.
 DIRS=()
@@ -44,7 +45,7 @@ scan() {
 }
 
 scan "networking outside $LIVE and $TAILSCALE" '\b(URLSession|NWConnection|NWProtocolWebSocket|NWParameters)\b' "$LIVE|$TAILSCALE" "${DIRS[@]}"
-[ -d "$ROOT/Portty" ] && scan "WKWebView outside $DESKTOP_WEB" '\bWKWebView\b' "$DESKTOP_WEB" Portty
+[ -d "$ROOT/Portty" ] && scan "WKWebView outside $DESKTOP_WEB and $VIEWER_WEB" '\bWKWebView\b' "$DESKTOP_WEB|$VIEWER_WEB" Portty
 [ -d "$ROOT/PorttyKit/Sources" ] && scan "UI, WebKit or Network import in PorttyKit/Sources" '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+(UIKit|SwiftUI|WebKit|Network)\b' "" PorttyKit/Sources
 # [.] instead of \. so awk -v doesn't rewrite the escapes.
 IGNORE='(^|[^A-Za-z0-9.-])my-mac[.]tailnet[.]ts[.]net' scan "MagicDNS name in source" '[A-Za-z0-9-][.]ts[.]net' "" "${DIRS[@]}"
