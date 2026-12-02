@@ -9,6 +9,10 @@ struct SessionRoute: Hashable {
     var macName: String { host.displayName }
 }
 
+struct DesktopRoute: Hashable {
+    let host: MacHost
+}
+
 extension MacHost {
     /// First DNS label, for example `studio`.
     var displayName: String { fqdn.split(separator: ".").first.map(String.init) ?? fqdn }
@@ -82,6 +86,9 @@ struct HostListView: View {
             }
             .navigationDestination(for: SessionRoute.self) { route in
                 TerminalScreen(route: route, directory: directory)
+            }
+            .navigationDestination(for: DesktopRoute.self) { route in
+                DesktopScreen(host: route.host, directory: directory)
             }
             // One sheet at a time: "Manage in Settings" opens Settings once the Add Macs sheet has gone.
             .sheet(isPresented: $showingAdd, onDismiss: {

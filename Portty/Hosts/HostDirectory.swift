@@ -310,6 +310,9 @@ final class HostDirectory {
         if let probe = result.probe {
             entry.sessions = probe.sessions.map { CachedSession(id: $0.id, name: $0.name) }
             entry.desktopAlways = probe.desktopAlways
+        } else {
+            // A refusal maps to Nothing shared too; without a 200 the desktop flag is unknown (RESEARCH Pitfall 6).
+            entry.desktopAlways = false
         }
         entries[index] = entry
     }

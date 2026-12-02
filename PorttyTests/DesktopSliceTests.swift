@@ -128,6 +128,50 @@ struct DesktopSliceTests {
         await model.stop()
     }
 
+    /// A cached desktop-on Mac that now refuses the connection maps to Nothing shared, so its flag must not survive.
+    @Test func desktopRowRefusalHidesCachedDesktop() async throws {
+        let cache = HostDirectoryTests.tempCache()
+        try cache.save(HostCache(refreshedAt: nil, hosts: [HostDirectoryTests.record("mac.example.invalid", .typed, .ready)]))
+        let macs = FakeMacs()
+        macs["mac.example.invalid"] = .failure(.unreachable(.refused))
+        let directory = HostDirectoryTests.make(macs, cache: cache)
+        let cached = try #require(directory.entries.first)
+        #expect(cached.desktopAlways)
+        // While checking, the cached state never shows the row.
+        #expect(!DesktopRowRule.isVisible(resolvedState: cached.isChecking ? nil : cached.state, desktopAlways: cached.desktopAlways))
+
+        await directory.refresh()
+        let entry = try #require(directory.entries.first)
+        #expect(entry.phase == .resolved(.nothingShared))
+        #expect(!entry.desktopAlways)
+        #expect(!DesktopRowRule.isVisible(resolvedState: entry.state, desktopAlways: entry.desktopAlways))
+    }
+
+    /// The Desktop row's whole path against a real Mac: a fresh probe shows the row, then the screen's model and web
+    /// host get the live picture. Views only: the page sends its hello and offer, never input.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["PORTTY_TEST_HOST"] != nil))
+    func liveDesktopRowOpensLiveScreen() async throws {
+        let name = try #require(ProcessInfo.processInfo.environment["PORTTY_TEST_HOST"])
+        // Typed-only directory with live backends: no Keychain read and no write to the app's host cache.
+        let directory = HostDirectory(makeBackend: { LiveMacBackend(host: $0) })
+        try directory.addTyped(name)
+        await directory.refresh()
+        let entry = try #require(directory.entries.first)
+        #expect(!entry.isChecking)
+        #expect(DesktopRowRule.isVisible(resolvedState: entry.state, desktopAlways: entry.desktopAlways))
+
+        let model = DesktopScreen.makeModel(host: entry.host, directory: directory)
+        let host = ViewerWebHost(model: model)
+        let window = try Self.show(host)
+        let started = ContinuousClock.now
+        _ = await wait(.seconds(30)) { model.hasPicture }
+        print("ROW picture=\(model.hasPicture) after=\(ContinuousClock.now - started) frames=\(model.probe?.frames ?? 0)")
+        await model.stop()
+        host.tearDown()
+        window.isHidden = true
+        #expect(model.hasPicture)
+    }
+
     /// Runs only against a real Mac with the desktop available: set PORTTY_TEST_HOST to its MagicDNS name.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["PORTTY_TEST_HOST"] != nil))
     func liveBundledViewerShowsPicture() async throws {

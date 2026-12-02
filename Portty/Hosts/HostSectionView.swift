@@ -77,6 +77,18 @@ struct HostSectionView: View {
     var body: some View {
         let row = HostRowContent.make(entry: entry)
         Section {
+            // Only a fresh probe counts: while checking, the cached state must not offer the desktop (CONTEXT D-10).
+            if DesktopRowRule.isVisible(resolvedState: entry.isChecking ? nil : entry.state, desktopAlways: entry.desktopAlways) {
+                NavigationLink(value: DesktopRoute(host: entry.host)) {
+                    Label {
+                        Text("Desktop")
+                    } icon: {
+                        Image(systemName: "display").foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 44)
+                }
+                .removable(entry, from: directory)
+            }
             if entry.state == .ready {
                 ForEach(entry.sessions, id: \.id) { session in
                     sessionRow(session)
