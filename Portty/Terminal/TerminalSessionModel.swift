@@ -151,7 +151,8 @@ final class TerminalSessionModel: TerminalViewDelegate {
         switch event {
         case .state(let state):
             switch state {
-            case .connecting:
+            case .connecting, .stopped:
+                // A stopped relay must never sit under "Live" (WR-01): typing would go nowhere.
                 status = .connecting
                 showsLastScreen = false
             case .open:
@@ -164,8 +165,6 @@ final class TerminalSessionModel: TerminalViewDelegate {
                 status = .final(reason)
                 bannerWasShown = false
                 _ = terminalView.resignFirstResponder()
-            case .stopped:
-                break
             }
         case .output(let payload):
             terminalView.feed(byteArray: ArraySlice(payload))

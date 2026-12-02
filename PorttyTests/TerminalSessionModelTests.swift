@@ -365,6 +365,15 @@ struct TerminalSessionModelTests {
         #expect(model.presentation.banner?.title == "Back online")
     }
 
+    /// WR-01: a relay that stopped under a visible screen must not leave it saying "Live".
+    @Test func aStoppedRelayNeverShowsLive() throws {
+        let model = try Self.model(Self.script(Self.opening))
+        model.handle(.state(.open))
+        model.handle(.state(.stopped))
+        #expect(model.status == .connecting)
+        #expect(model.presentation.statusWord != "Live")
+    }
+
     @Test func sessionEndedCloseGivesTheSessionEndedPresentation() async throws {
         let model = try Self.model(Self.script(Self.opening + [.close(code: 1000, reason: "session ended")]))
         await model.run()
