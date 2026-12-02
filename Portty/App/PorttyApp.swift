@@ -13,7 +13,12 @@ struct PorttyApp: App {
         // it never adds a credential, a Mac or a setting.
         if ProcessInfo.processInfo.arguments.contains("-uitest-reset") { Self.resetLocalState() }
         #endif
+        #if DEBUG
+        let scripted = ProcessInfo.processInfo.arguments.contains("-uitest-scripted")
+        _directory = State(initialValue: scripted ? UITestMacs.directory() : HostDirectory.live())
+        #else
         _directory = State(initialValue: HostDirectory.live())
+        #endif
         TerminalTheme.registerBundledFonts()
         #if DIAGNOSTICS
         let arguments = ProcessInfo.processInfo.arguments

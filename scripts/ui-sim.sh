@@ -2,8 +2,9 @@
 # Plan 02-13 device checklist in the Simulator: runs PorttyUITests on an iPhone 17 and an iPad and answers the tests'
 # Mac-side requests (grid, claim, share, unshare, file checks) while they run.
 #
-# Usage: scripts/ui-sim.sh [iphone|ipad|both] [-only-testing:PorttyUITests/DeviceChecklistUITests/testNN_...]
-# Env:   UI_BG_SECS (default 120), UI_LOCK_SECS (default 600), UI_KILL=1 to run row 28 (kills and recreates
+# Usage: scripts/ui-sim.sh [iphone|ipad|se|both] [-only-testing:PorttyUITests/DeviceChecklistUITests/testNN_...]
+# Env:   UI_NO_MAC=1 for the fake-Mac layout tests (-only-testing:PorttyUITests/AccessibilityLayoutUITests),
+#        UI_BG_SECS (default 120), UI_LOCK_SECS (default 600), UI_KILL=1 to run row 28 (kills and recreates
 #        portty-mobile-spike as each device's last step).
 #
 # Names: the Mac, peer and offline-device names come from `tailscale status --json` at runtime and reach the tests
@@ -24,12 +25,17 @@ trap 'rm -rf "$BUNDLES"' EXIT
 mkdir -p "$OUT" "$SHOTS"
 rm -rf "$RPC" && mkdir -p "$RPC"
 
-STATUS=$(tailscale status --json)
-MAC=$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$STATUS")
-# An online untagged Linux peer on this account (runs no Portty), and any offline peer.
-PEER=$(jq -r '[.Peer[] | select(.Online and .OS == "linux" and (.Tags // [] | length) == 0)][0].DNSName // "" | rtrimstr(".")' <<<"$STATUS")
-OFFLINE=$(jq -r '[.Peer[] | select(.Online | not)][0].DNSName // "" | rtrimstr(".")' <<<"$STATUS")
-[ -n "$MAC" ] && [ -n "$PEER" ] && [ -n "$OFFLINE" ] || { echo "need this Mac, an online Linux peer and an offline peer on the tailnet" >&2; exit 1; }
+if [ "${UI_NO_MAC:-0}" = 1 ]; then
+  # Fake-Mac tests only (AccessibilityLayoutUITests, -uitest-scripted): no tailnet lookup, no Mac request.
+  MAC=mac.invalid PEER=peer.invalid OFFLINE=offline.invalid
+else
+  STATUS=$(tailscale status --json)
+  MAC=$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$STATUS")
+  # An online untagged Linux peer on this account (runs no Portty), and any offline peer.
+  PEER=$(jq -r '[.Peer[] | select(.Online and .OS == "linux" and (.Tags // [] | length) == 0)][0].DNSName // "" | rtrimstr(".")' <<<"$STATUS")
+  OFFLINE=$(jq -r '[.Peer[] | select(.Online | not)][0].DNSName // "" | rtrimstr(".")' <<<"$STATUS")
+  [ -n "$MAC" ] && [ -n "$PEER" ] && [ -n "$OFFLINE" ] || { echo "need this Mac, an online Linux peer and an offline peer on the tailnet" >&2; exit 1; }
+fi
 
 redact() {
   sed -l -E -e "s/$MAC/<this-mac>/g" -e "s/$PEER/<peer>/g" -e "s/$OFFLINE/<offline>/g" \
@@ -154,10 +160,11 @@ run_device() {
 case "$WHICH" in
   iphone) run_device iphone "iPhone 17" "$@" ;;
   ipad) run_device ipad "iPad Pro 11-inch (M5)" "$@" ;;
+  se) run_device se "iPhone SE (3rd generation)" "$@" ;;  # 320 pt wide; create it with xcrun simctl create
   both) run_device iphone "iPhone 17" "$@"; run_device ipad "iPad Pro 11-inch (M5)" "$@" ;;
-  *) echo "usage: $0 [iphone|ipad|both] [xcodebuild args]" >&2; exit 1 ;;
+  *) echo "usage: $0 [iphone|ipad|se|both] [xcodebuild args]" >&2; exit 1 ;;
 esac
 
 # The checklist grid at the end, whatever happened above.
-capfix claim "$MAC" "$SESSION" 220 50 | redact
+[ "${UI_NO_MAC:-0}" = 1 ] || capfix claim "$MAC" "$SESSION" 220 50 | redact
 rm -f /tmp/p.txt /tmp/pmkeys.bin /tmp/pmvim.txt /tmp/pmctr /tmp/pmsrc.txt

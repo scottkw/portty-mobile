@@ -1,0 +1,56 @@
+#if DEBUG
+import Foundation
+import PorttyKit
+
+/// Fake Macs for the layout UI tests (`-uitest-scripted`, Debug builds only; AccessibilityLayoutUITests via
+/// scripts/ui-sim.sh). Names are under the reserved .example domain, so no real host reaches a screenshot. The
+/// credential lives in memory and Tailscale "accepts" anything; there is no cache file and no Keychain write.
+@MainActor
+enum UITestMacs {
+    static func directory() -> HostDirectory {
+        HostDirectory(
+            makeBackend: backend(for:),
+            credentialStore: InMemoryCredentialStore(),
+            cacheFile: nil,
+            makeDirectory: { credential in
+                // An API key 5 days from expiry, so the host list shows the key banner with Replace Key.
+                let expiry: Date? = if case .apiKey = credential { Date().addingTimeInterval(5 * 86_400 + 3_600) } else { nil }
+                return ScriptedTailscaleDirectory(devicesResult: .success([]), expiry: expiry)
+            },
+            tailscaleInterfaceUp: { true },
+            now: Date.init,
+            calendar: .current
+        )
+    }
+
+    static func backend(for host: MacHost) -> any MacBackend {
+        switch host.displayName {
+        case "studio": ScriptedMacBackend(script: ready)
+        case "mini": ScriptedMacBackend(script: MacScript(probe: MacProbe(sessions: [], desktopAlways: false),
+                                                          sessionCaps: [:], desktopCap: nil, terminal: [], desktop: []))
+        default: LiveMacBackend(host: host)  // a .example name never resolves: Can't reach
+        }
+    }
+
+    static let longSession = "claude-code-refactoring-the-relay-reconnect-state-machine"
+
+    private static let ready = MacScript(
+        probe: MacProbe(sessions: [
+            SessionMeta(id: "long", name: longSession, status: "running", url: "https://studio.example:7444/sessions/long"),
+            SessionMeta(id: "shell", name: "shell", status: "running", url: "https://studio.example:7444/sessions/shell"),
+        ], desktopAlways: true),
+        sessionCaps: ["long": "UITEST-CAP-LONG", "shell": "UITEST-CAP-SHELL"],
+        desktopCap: nil,
+        terminal: [
+            .server(.binary(Data([0x02, 0x00, 0x50, 0x00, 0x18]))),  // host grid 80 x 24
+            .server(.binary(Data([0x20]) + Data(#"{"replay":"full"}"#.utf8))),
+            .server(.binary(Data([0x01]) + Data("studio$ ".utf8))),
+            .server(.binary(Data([0x20]) + Data(#"{"offset":8}"#.utf8))),  // replay complete: the session goes Live
+        ] + (0..<5_000).flatMap { _ in
+            // Any key, ping or resize frame gets a pong, so the session stays Live while the test types.
+            [ScriptStep.expectClient("any", { _ in true }), .server(.binary(Data([0x04])))]
+        },
+        desktop: []
+    )
+}
+#endif
