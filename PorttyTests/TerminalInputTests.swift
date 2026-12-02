@@ -139,12 +139,14 @@ struct TerminalInputTests {
     @Test func aQuickTapShowsThePressedFillForAtLeast100ms() async throws {
         let model = try Self.model(recorder: SentRecorder())
         let esc = try #require(try keyBar(model).button(for: .escape))
+        // IN-02: measure how long the fill stayed rather than sampling after a fixed sleep, which a loaded Simulator
+        // overshoots past 100 ms.
+        let pressed = CACurrentMediaTime()
         esc.isHighlighted = true
         esc.isHighlighted = false
         #expect(esc.showsPressed)
-        try await Task.sleep(for: .milliseconds(60))
-        #expect(esc.showsPressed)
-        #expect(await wait(.seconds(1)) { !esc.showsPressed })
+        #expect(await wait(.seconds(5)) { !esc.showsPressed })
+        #expect(CACurrentMediaTime() - pressed >= KeyButton.minimumPressedDuration)
     }
 
     // MARK: Plan 02-14 Task 1: paste, copy, find, Fit, font size, keyboard toggle
