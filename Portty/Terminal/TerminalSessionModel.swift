@@ -263,9 +263,14 @@ final class TerminalSessionModel: TerminalViewDelegate {
 
     var canPaste: Bool { !isReadOnly && pasteboard.hasStrings }
 
-    /// Overflow-menu Paste: the clipboard text through SwiftTerm's paste encoding, then relay.paste.
+    /// The clipboard text through SwiftTerm's paste encoding, then relay.paste.
     func paste() {
-        terminalView.paste(text: pasteboard.string ?? "")
+        paste(text: pasteboard.string ?? "")
+    }
+
+    /// Overflow-menu Paste: `text` comes from the system paste control.
+    func paste(text: String) {
+        terminalView.paste(text: text)
     }
 
     func dismissPasteWarning() {

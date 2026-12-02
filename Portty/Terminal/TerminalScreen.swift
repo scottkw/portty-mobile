@@ -90,8 +90,12 @@ struct TerminalScreen: View {
             .help(label)
         }
         Menu {
-            Button("Paste", systemImage: "doc.on.clipboard") { model.paste() }
-                .disabled(!model.canPaste)
+            // The system paste control: iOS hands it the clipboard with no Allow Paste prompt, where a programmatic
+            // read of another app's text came back empty (F1).
+            PasteButton(payloadType: String.self) { strings in
+                Task { @MainActor in model.paste(text: strings.joined()) }
+            }
+            .disabled(!model.canPaste)
             Menu("Font Size", systemImage: "textformat.size") {
                 Button("Larger") { model.adjustFontSize(1) }
                 Button("Smaller") { model.adjustFontSize(-1) }
