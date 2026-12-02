@@ -27,9 +27,9 @@ struct HostListView: View {
             List {
                 if let banner = directory.credentialBanner, let kind = directory.credential?.kind {
                     Section {
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Label {
-                                VStack(alignment: .leading, spacing: 2) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(banner.title(for: kind)).font(.headline)
                                     Text(banner.body(for: kind)).foregroundStyle(.secondary)
                                 }
@@ -45,7 +45,7 @@ struct HostListView: View {
                 }
                 if directory.refreshFailed {
                     Section {
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("Couldn't reach Tailscale to refresh. Showing your last list.")
                             Button("Refresh Macs") { Task { await directory.refresh() } }
                                 .buttonStyle(.borderedProminent)

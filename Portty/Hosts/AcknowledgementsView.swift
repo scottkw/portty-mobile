@@ -39,7 +39,7 @@ struct AcknowledgementsView: View {
                 .navigationTitle(entry.name)
                 .navigationBarTitleDisplayMode(.inline)
             } label: {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(entry.name)
                     Text(entry.subtitle).font(.footnote).foregroundStyle(.secondary)
                 }

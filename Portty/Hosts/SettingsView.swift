@@ -137,7 +137,7 @@ struct SettingsView: View {
         let row = SettingsCredentialRow.make(summary: directory.credential, banner: directory.credentialBanner)
         let prompt = removing.map(SettingsCredentialRow.RemovalPrompt.init(kind:))
         return Section("Tailscale") {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(row.title).font(.headline)
                 if let detail = row.detail {
                     if let role = row.role {

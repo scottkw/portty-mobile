@@ -82,7 +82,7 @@ struct HostSectionView: View {
                     sessionRow(session)
                 }
             } else if let explanation = row.explanation {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(explanation)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -108,7 +108,7 @@ struct HostSectionView: View {
     private func sessionRow(_ session: CachedSession) -> some View {
         let readOnly = store.isKnownReadOnly(fqdn: entry.id, sessionID: session.id)
         return NavigationLink(value: SessionRoute(host: entry.host, sessionID: session.id, sessionName: session.name)) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(session.name)
                     .lineLimit(nameLines)
                     .truncationMode(.tail)

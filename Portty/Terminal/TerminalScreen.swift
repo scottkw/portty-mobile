@@ -170,7 +170,7 @@ struct TerminalScreen: View {
         }
         .overlay {
             if presentation.showsConnectingOverlay {
-                VStack(spacing: 12) {
+                VStack(spacing: 8) {
                     ProgressView()
                     Text(presentation.connectingText).foregroundStyle(.secondary)
                 }
@@ -245,7 +245,7 @@ private struct PasteWarningBanner: View {
                 .foregroundStyle(TerminalPresentation.StatusRole.attention.color)
                 .padding(.top, 2)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Paste may be incomplete").font(.headline)
                 Text("The connection closed while pasting. The Mac may have received only part of the text.")
                     .font(.body)

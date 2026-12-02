@@ -109,7 +109,7 @@ struct ReconnectBanner: View {
     let banner: TerminalPresentation.Banner
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 4) {
             Text(banner.title).font(.headline)
             if let body = banner.body { Text(body).font(.body).foregroundStyle(.secondary) }
         }
@@ -142,7 +142,7 @@ struct TerminalToast: View {
     var body: some View {
         Text(text)
             .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .glassEffect(.regular, in: Capsule())
     }
@@ -159,7 +159,7 @@ struct FinalStateView: View {
         } description: {
             Text(content.body)
         } actions: {
-            VStack(spacing: 12) {
+            VStack(spacing: 16) {
                 Button(content.primary.title) { perform(content.primary) }
                     .buttonStyle(.borderedProminent)
                 if let secondary = content.secondary {

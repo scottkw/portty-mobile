@@ -89,7 +89,7 @@ struct AddMacsOptions: View {
     }
 
     private func row(_ option: AddMacsSheet.Option) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(option.title)
             Text(option.subtitle).font(.footnote).foregroundStyle(.secondary)
         }
