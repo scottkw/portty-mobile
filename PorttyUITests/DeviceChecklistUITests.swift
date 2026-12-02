@@ -806,8 +806,14 @@ final class DeviceChecklistUITests: XCTestCase {
         let from = CGPoint(x: f.midX, y: app.navigationBars["Macs"].frame.maxY + 60)
         let to = CGPoint(x: f.midX, y: min(f.maxY - 40, from.y + 450))
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        let start = origin.withOffset(CGVector(dx: from.x, dy: from.y))
-        let end = origin.withOffset(CGVector(dx: to.x, dy: to.y))
+        var start = origin.withOffset(CGVector(dx: from.x, dy: from.y))
+        var end = origin.withOffset(CGVector(dx: to.x, dy: to.y))
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // The drag that ran the refresh on the iPad Simulator in the F4 check; from just below the nav bar it
+            // drew the spinner without refreshing.
+            start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+            end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        }
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
         if let shotName { shot(shotName) }
         sleep(1)
