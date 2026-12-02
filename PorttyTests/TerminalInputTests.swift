@@ -132,6 +132,11 @@ struct TerminalInputTests {
         #expect(ctrl.isArmed)
         #expect(ctrl.accessibilityValue == "armed")
         #expect(ctrl.accessibilityTraits.contains(.selected))
+        // The armed fill is the accent, never the white legend it carries (it drew white on white).
+        let fill = try #require(ctrl.backgroundColor).resolvedColor(with: ctrl.traitCollection)
+        #expect(fill != UIColor.white.resolvedColor(with: ctrl.traitCollection))
+        let accent = try #require(ctrl.superview?.tintColor).resolvedColor(with: ctrl.traitCollection)
+        #expect(fill == accent)
         ctrl.sendActions(for: .touchUpInside)
         #expect(!ctrl.isArmed)
         #expect(ctrl.accessibilityValue == nil)

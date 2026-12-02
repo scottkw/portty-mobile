@@ -154,7 +154,9 @@ final class KeyButton: UIButton {
 
     private func refresh() {
         let legend = isArmed ? UIColor.white : foreground
-        let fill: UIColor = isArmed ? .tintColor : foreground.withAlphaComponent(0.12)
+        // The inherited accent, not `.tintColor`: that resolves against this button's own tint, set to the legend
+        // below, so an armed key drew white on white.
+        let fill: UIColor = isArmed ? (superview?.tintColor ?? .systemBlue) : foreground.withAlphaComponent(0.12)
         backgroundColor = showsPressed ? (isArmed ? fill.withAlphaComponent(0.7) : foreground.withAlphaComponent(0.3)) : fill
         setTitleColor(legend, for: .normal)
         tintColor = legend
