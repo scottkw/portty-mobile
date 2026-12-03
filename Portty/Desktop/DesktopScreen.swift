@@ -39,6 +39,9 @@ struct DesktopScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let model {
+                // The soft keyboard's hidden responder, behind the stage and never hit. The stage keeps the safe area,
+                // so the keyboard and key row shrink it and the page re-fits the video (the Mac's resolution never changes).
+                DesktopKeyInputHost(model: model).frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true)
                 ViewerWebView(model: model)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(host.displayName) desktop")

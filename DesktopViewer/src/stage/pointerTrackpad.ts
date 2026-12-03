@@ -10,7 +10,7 @@
  */
 import type { DesktopClient, DesktopCursorMsg } from '../upstream/desktopClient'
 import { MIN_ZOOM, normalizedDelta, scrollDelta } from '../upstream/desktopCoords'
-import { createPhoneInput } from '../upstream/desktopPhoneInput'
+import { createPhoneInput, type PhoneInput } from '../upstream/desktopPhoneInput'
 import {
   createTrackpad,
   TRACKPAD,
@@ -184,6 +184,8 @@ export interface TrackpadInput {
   release(): void
   /** Absolute input (direct touch, Pencil) on the same held-button and heartbeat state. */
   abs: AbsoluteInput
+  /** The phone input itself, for native's keys (keyInput.ts) on the same release state. */
+  pi: PhoneInput
 }
 
 // What one finger does: penDirect's own in direct mode.
@@ -347,5 +349,6 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
       if (pi.held() > 0) pi.releaseAll()
     },
     abs,
+    pi,
   }
 }

@@ -91,6 +91,8 @@ final class DesktopSessionModel {
     private(set) var zoomHUD: DesktopZoomHUD?
     /// Desktop Options > Touch, remembered per device by touchStore (the only stored desktop setting).
     private(set) var touchMode: DesktopTouchMode
+    /// The soft keyboard is up: the hidden responder (DesktopKeyInput) is first responder, and it keeps this current.
+    var keyboardUp = false
 
     /// Control when the hello grants it and the user has not chosen View Only; otherwise View Only.
     var mode: DesktopControlMode { rights?.control == true ? (chosenMode ?? .control) : .view }
@@ -102,6 +104,8 @@ final class DesktopSessionModel {
 
     /// Delivers one bridge message to the page; ViewerWebHost sets it.
     @ObservationIgnored var post: (String) -> Void = { _ in }
+    /// Shows or hides the soft keyboard; DesktopKeyInputHost sets it. Only the Keyboard toggle and the Hide key call it.
+    @ObservationIgnored var setKeyboard: (Bool) -> Void = { _ in }
     /// Every decoded page message, before it is handled (tests).
     @ObservationIgnored var onPageMessage: ((ViewerInbound) -> Void)?
 
@@ -344,6 +348,26 @@ final class DesktopSessionModel {
 
     private func sendMode() {
         post(ViewerOutbound.command(name: "mode", json: #"{"mode":"\#(mode.rawValue)"}"#).encode())
+        // View Only takes the keyboard away with the toggle (CONTEXT D-20).
+        if mode == .view, keyboardUp { setKeyboard(false) }
+    }
+
+    /// Typed text from the soft keyboard; the page encodes it (CONTEXT D-13).
+    func sendText(_ text: String) {
+        sendInput("text", ["s": text])
+    }
+
+    /// One key tap (Backspace, Return); the page encodes it.
+    func sendKey(_ code: String) {
+        sendInput("key", ["code": code])
+    }
+
+    /// Keys only in Control; the page's own gate also drops them while locked or not streaming.
+    private func sendInput(_ name: String, _ fields: [String: Any]) {
+        guard mode == .control else { return }
+        // Strings and string arrays always serialize.
+        let json = try! JSONSerialization.data(withJSONObject: fields)
+        post(ViewerOutbound.command(name: name, json: String(decoding: json, as: UTF8.self)).encode())
     }
 
     /// Each touch mode's toast (UI-SPEC Toasts), shown 3 s when the user switches.

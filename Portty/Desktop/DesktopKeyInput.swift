@@ -1,0 +1,73 @@
+import PorttyKit
+import SwiftUI
+import UIKit
+
+/// The hidden soft-keyboard responder (CONTEXT D-13): typed text goes to the Mac as text, Backspace and Return as keys.
+/// Only the Keyboard toggle and the key row's Hide key show or hide it; a stage tap never does (taps are clicks).
+/// It sends small typed commands through the model; the page encodes them (RESEARCH Finding 9).
+final class DesktopKeyInput: UIView, UIKeyInput {
+    private weak var model: DesktopSessionModel?
+
+    init(model: DesktopSessionModel) {
+        self.model = model
+        super.init(frame: .zero)
+        isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    // Nothing the keyboard offers may rewrite what reaches the Mac (T-03-25).
+    var autocorrectionType: UITextAutocorrectionType = .no
+    var autocapitalizationType: UITextAutocapitalizationType = .none
+    var spellCheckingType: UITextSpellCheckingType = .no
+    var smartQuotesType: UITextSmartQuotesType = .no
+    var smartDashesType: UITextSmartDashesType = .no
+    var smartInsertDeleteType: UITextSmartInsertDeleteType = .no
+    var keyboardType: UIKeyboardType = .default
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { model?.keyboardUp = true }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { model?.keyboardUp = false }
+        return resigned
+    }
+
+    /// Always true, so Backspace keeps firing with nothing typed here.
+    var hasText: Bool { true }
+
+    func insertText(_ text: String) {
+        // A newline is the Return key; any text around it goes as text.
+        for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            if index > 0 { model?.sendKey("Enter") }
+            if !line.isEmpty { model?.sendText(String(line)) }
+        }
+    }
+
+    func deleteBackward() {
+        model?.sendKey("Backspace")
+    }
+}
+
+/// Hosts the responder in the desktop screen and gives the model its show and hide switch.
+struct DesktopKeyInputHost: UIViewRepresentable {
+    let model: DesktopSessionModel
+
+    func makeUIView(context: Context) -> DesktopKeyInput {
+        let input = DesktopKeyInput(model: model)
+        model.setKeyboard = { [weak input] up in
+            guard let input else { return }
+            _ = up ? input.becomeFirstResponder() : input.resignFirstResponder()
+        }
+        return input
+    }
+
+    func updateUIView(_ input: DesktopKeyInput, context: Context) {}
+}

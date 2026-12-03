@@ -10,6 +10,7 @@ import { createChrome } from './stage/chrome'
 import { attachPointerTrackpad, createTrackpadInput, realClock as fingerClock } from './stage/pointerTrackpad'
 import { attachPenDirect, type TouchMode } from './stage/penDirect'
 import { createZoom } from './stage/zoom'
+import { attachKeyCommands, createKeyInput } from './stage/keyInput'
 import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
 
 const post = nativePost(window)
@@ -45,6 +46,8 @@ const touch = createTrackpadInput({
 })
 const pen = attachPenDirect(stage.video, touch.abs, () => touchMode === 'direct', fingerClock)
 attachPointerTrackpad(stage.video, touch.onIntent, fingerClock, pen.penDown)
+// Native's soft keyboard, key row and Send Keys: encoded here, behind the same gate as touch.
+const keys = createKeyInput({ pi: touch.pi, live: () => live, allowInput: (notify) => chrome.allowInput(notify) })
 /** View Only, a lock or a lost stream under a held button lets go of it. */
 const gateChanged = () => {
   if (!live || !chrome.allowInput(false)) touch.release()
@@ -160,6 +163,7 @@ inbox.onCommand('touchMode', (m) => {
   touch.release()
 })
 inbox.onCommand('pasteToMac', (m) => chrome.pasteToMac(m.text))
+attachKeyCommands(inbox, keys)
 // Native's foreground and network signals; the page keeps its own visibilitychange, pageshow and online sources.
 inbox.onCommand('wake', () => client?.wake('external'))
 // Background: stop the client, which closes the peer connection, so the Mac's encoder stops.

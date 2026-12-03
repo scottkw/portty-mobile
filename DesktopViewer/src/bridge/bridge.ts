@@ -22,6 +22,8 @@
  *   {v:1,t:"cmd",c:"surfaces"}  {v:1,t:"cmd",c:"select",kind:"display"|"window",id}
  *   {v:1,t:"cmd",c:"copyFromMac"}  {v:1,t:"cmd",c:"pasteToMac",text}  {v:1,t:"cmd",c:"fit"}
  *   {v:1,t:"cmd",c:"touchMode",mode:"trackpad"|"direct"}
+ *   {v:1,t:"cmd",c:"text",s,mods?}  {v:1,t:"cmd",c:"key",code,mods?}  {v:1,t:"cmd",c:"chord",codes} (the soft keyboard,
+ *   key row and Send Keys; mods are the armed "ControlLeft"|"AltLeft"|"MetaLeft", codes are KeyboardEvent codes)
  *
  * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
  * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;

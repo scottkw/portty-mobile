@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The desktop screen's trailing toolbar (UI-SPEC Desktop screen layout, CONTEXT D-12): native owns the chrome and the
 /// page only carries out its commands.
-/// - Compact (iPhone): Sound, Keyboard toggle (plan 03-14), Desktop Options (with Show... inside).
+/// - Compact (iPhone): Sound, Keyboard toggle, Desktop Options (with Show... inside).
 /// - Compact (iPhone) also puts Clipboard... inside Desktop Options.
 /// - Regular (iPad): Show, Send Keys (plan 03-14), Clipboard, Sound, Keyboard toggle, Desktop Options.
 struct DesktopToolbar: ToolbarContent {
@@ -19,6 +19,8 @@ struct DesktopToolbar: ToolbarContent {
             if !compact, !picker.hidden { showButton }
             if !compact, !clipboard.hidden { clipboardButton }
             soundButton
+            // View Only hides the keyboard toggle (CONTEXT D-20).
+            if model.mode == .control { keyboardButton }
             optionsMenu
         }
     }
@@ -48,6 +50,18 @@ struct DesktopToolbar: ToolbarContent {
             .foregroundStyle(model.soundOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             .help(glyph.label)
             .accessibilityIdentifier("desktop.sound")
+    }
+
+    /// Show Keyboard / Hide Keyboard (UI-SPEC Keyboard and key row).
+    static func keyboardGlyph(up: Bool) -> (symbol: String, label: String) {
+        up ? ("keyboard.chevron.compact.down", "Hide Keyboard") : ("keyboard", "Show Keyboard")
+    }
+
+    private var keyboardButton: some View {
+        let glyph = Self.keyboardGlyph(up: model.keyboardUp)
+        return Button(glyph.label, systemImage: glyph.symbol) { model.setKeyboard(!model.keyboardUp) }
+            .help(glyph.label)
+            .accessibilityIdentifier("desktop.keyboard")
     }
 
     private var optionsMenu: some View {
