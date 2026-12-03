@@ -3,15 +3,19 @@ import SwiftUI
 
 /// The desktop screen's trailing toolbar (UI-SPEC Desktop screen layout, CONTEXT D-12): native owns the chrome and the
 /// page only carries out its commands.
-/// - Compact (iPhone): Sound, Keyboard toggle (plan 03-14), Desktop Options.
+/// - Compact (iPhone): Sound, Keyboard toggle (plan 03-14), Desktop Options (with Show... inside).
 /// - Regular (iPad): Show, Send Keys (plan 03-14), Clipboard (plan 03-11), Sound, Keyboard toggle, Desktop Options.
 struct DesktopToolbar: ToolbarContent {
     let model: DesktopSessionModel
     let compact: Bool
+    /// The Show list is open (a popover on iPad, a sheet on iPhone).
+    @Binding var showingSurfaces: Bool
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if !compact, !picker.hidden { showButton }
             soundButton
+            optionsMenu
         }
     }
 
@@ -20,11 +24,126 @@ struct DesktopToolbar: ToolbarContent {
         on ? ("speaker.wave.2.fill", "Mute") : ("speaker.slash.fill", "Unmute")
     }
 
+    /// Why Control can't be chosen now, shown as its subtitle; nil when it can.
+    static func controlReason(_ model: DesktopSessionModel) -> String? {
+        if let rights = model.rights, !rights.control { return "This Mac allows viewing only" }
+        return model.availability(.control).reason
+    }
+
+    private var picker: DesktopItemAvailability { model.availability(.picker) }
+
     private var soundButton: some View {
         let glyph = Self.soundGlyph(on: model.soundOn)
         return Button(glyph.label, systemImage: glyph.symbol) { model.toggleSound() }
             .foregroundStyle(model.soundOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             .help(glyph.label)
             .accessibilityIdentifier("desktop.sound")
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            Section("Mode") {
+                Toggle("View Only", isOn: modeBinding(.view))
+                Toggle(isOn: modeBinding(.control)) {
+                    Text("Control")
+                    if let reason = Self.controlReason(model) { Text(reason) }
+                }
+                .disabled(model.rights?.control != true || Self.controlReason(model) != nil)
+            }
+            if compact, !picker.hidden {
+                Button { showingSurfaces = true } label: {
+                    Label("Show...", systemImage: "display")
+                    Text(model.showLabel)
+                }
+                .disabled(picker.disabled)
+            }
+        } label: {
+            Label("Desktop Options", systemImage: "ellipsis.circle")
+        }
+        .help("Desktop Options")
+        .accessibilityIdentifier("desktop.options")
+        // A Menu has no on-open hook (its content appears when the toolbar is built), so the list is a view of its own
+        // that asks for the Mac's surfaces each time it opens. Compact width shows the popover as a sheet.
+        .popover(isPresented: compact ? $showingSurfaces : .constant(false)) { DesktopSurfacePicker(model: model) }
+    }
+
+    /// The iPad's own Show item: the surface name, middle-truncated on one line.
+    private var showButton: some View {
+        Button { showingSurfaces = true } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "display")
+                Text(model.showLabel).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220)
+            }
+        }
+        .disabled(picker.disabled)
+        .help("Show Display or Window")
+        .accessibilityLabel("Show Display or Window")
+        .accessibilityValue(model.showLabel)
+        .accessibilityIdentifier("desktop.show")
+        .popover(isPresented: compact ? .constant(false) : $showingSurfaces) { DesktopSurfacePicker(model: model) }
+    }
+
+    private func modeBinding(_ mode: DesktopControlMode) -> Binding<Bool> {
+        Binding(get: { model.mode == mode }, set: { if $0 { model.setMode(mode) } })
+    }
+}
+
+/// Displays and windows, asked for each time the list opens (UI-SPEC Display or window picker). The current surface has
+/// a checkmark; a pick keeps the current picture until the Mac confirms it. A long list scrolls; long names truncate.
+struct DesktopSurfacePicker: View {
+    let model: DesktopSessionModel
+    @Environment(\.dismiss) private var dismiss
+
+    static let windowCaption = "Menus and pop-ups don't appear in a window share. Show a display to see them."
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Displays") {
+                    switch model.surfaceList {
+                    case .loading:
+                        Text("Loading...").foregroundStyle(.secondary)
+                    case .failed:
+                        Text("Couldn't load the list. Close the menu and try again.").foregroundStyle(.secondary)
+                    case .ready(let list):
+                        ForEach(list.displays) { row(.display, $0) }
+                    }
+                }
+                if case .ready(let list) = model.surfaceList {
+                    Section {
+                        if list.windows.isEmpty { Text("No windows to show").foregroundStyle(.secondary) }
+                        ForEach(list.windows) { row(.window, $0) }
+                    } header: {
+                        Text("Windows")
+                    } footer: {
+                        if model.surface?.kind == .window { Text(Self.windowCaption) }
+                    }
+                }
+            }
+            .navigationTitle("Show")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .frame(minWidth: 320, idealWidth: 360, minHeight: 360, idealHeight: 480)
+        .presentationDetents([.medium, .large])
+        .onAppear { model.requestSurfaces() }
+    }
+
+    private func row(_ kind: DesktopSurfaceKind, _ entry: DesktopSurfaceList.Entry) -> some View {
+        let name = entry.name.isEmpty ? (kind == .display ? "Display" : "Window") : entry.name
+        let current = model.surface?.kind == kind && model.surface?.id == entry.id
+        return Button {
+            model.select(kind, id: entry.id, name: name)
+            dismiss()
+        } label: {
+            HStack {
+                Text(name).lineLimit(1).truncationMode(.middle).foregroundStyle(.primary)
+                Spacer()
+                if current { Image(systemName: "checkmark").foregroundStyle(.tint) }
+            }
+        }
+        .accessibilityAddTraits(current ? .isSelected : [])
     }
 }

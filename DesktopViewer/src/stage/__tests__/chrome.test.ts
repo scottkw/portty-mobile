@@ -191,7 +191,12 @@ describe('chrome: View Only and Control', () => {
     vi.useFakeTimers()
     const { createChrome } = await import('../chrome')
     const posted: unknown[] = []
-    const chrome = createChrome(document, document.createElement('video'), (m) => posted.push(m), () => null)
+    const chrome = createChrome(
+      document,
+      document.createElement('video'),
+      (m) => posted.push(m),
+      () => null,
+    )
     const blocked = () => posted.filter((m) => (m as { e?: string }).e === 'inputBlocked')
 
     expect(chrome.allowInput()).toBe(false)
@@ -204,13 +209,11 @@ describe('chrome: View Only and Control', () => {
     expect(chrome.allowInput()).toBe(false)
     vi.advanceTimersByTime(9_000)
     expect(chrome.allowInput()).toBe(false)
-    expect(blocked()).toEqual([
-      { t: 'event', e: 'inputBlocked', d: { reason: 'viewOnly' } },
-      { t: 'event', e: 'inputBlocked', d: { reason: 'viewOnly' } },
-    ])
+    // Still inside the first 10 s: dropped without a second word.
+    expect(blocked()).toEqual([{ t: 'event', e: 'inputBlocked', d: { reason: 'viewOnly' } }])
     vi.advanceTimersByTime(1_000)
     chrome.allowInput()
-    expect(blocked().length).toBe(3)
+    expect(blocked().length).toBe(2)
 
     // Anything but control is View Only.
     chrome.setMode('control')

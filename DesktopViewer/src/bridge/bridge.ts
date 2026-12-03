@@ -8,17 +8,27 @@
  *   quality {slow}, control {heldAtMac} (someone at the Mac holds the input lease), localNetwork {blocked} (the media
  *   path looks blocked, or cleared), sound {on,refused,unavailable} (unmute played, was refused, or there is no
  *   sound to play), rights {control,clipboard,surface,unlock,audio} (each hello's rights and caps),
+ *   surface {kind,id,name,reason} (what the Mac shows), surfaces {displays,windows} (each [{id,name}]), surfacesFailed {},
+ *   selectFailed {}, inputBlocked {reason:"viewOnly"} (input dropped in View Only, at most once per 10 s),
  *   probe {secure,rtc,h264,frames} (only after init with debug)
  * Native to page, window.porttyBridge.receive(json):
  *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}  {v:1,t:"cmd",c:"play"}
  *   {v:1,t:"cmd",c:"wake",reason:"external"}  {v:1,t:"cmd",c:"suspend"}  {v:1,t:"cmd",c:"resume"}
- *   {v:1,t:"cmd",c:"unmute"}  {v:1,t:"cmd",c:"mute"}
+ *   {v:1,t:"cmd",c:"unmute"}  {v:1,t:"cmd",c:"mute"}  {v:1,t:"cmd",c:"mode",mode:"view"|"control"}
+ *   {v:1,t:"cmd",c:"surfaces"}  {v:1,t:"cmd",c:"select",kind:"display"|"window",id}
  *
  * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
  * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;
  * signal messages for any other generation are dropped.
  */
-import type { CheckVerdict, ClientStatus, DesktopState, SignalTransport } from '../upstream/desktopClient'
+import type {
+  CheckVerdict,
+  ClientStatus,
+  DesktopState,
+  SignalTransport,
+  SurfaceKind,
+  SurfaceReason,
+} from '../upstream/desktopClient'
 
 export interface Probe {
   secure: boolean
@@ -47,6 +57,15 @@ export type PageMessage =
       e: 'rights'
       d: { control: boolean; clipboard: boolean; surface: boolean; unlock: boolean; audio: boolean }
     }
+  | { t: 'event'; e: 'surface'; d: { kind: SurfaceKind; id: number; name: string; reason: SurfaceReason } }
+  | {
+      t: 'event'
+      e: 'surfaces'
+      d: { displays: { id: number; name: string }[]; windows: { id: number; name: string }[] }
+    }
+  | { t: 'event'; e: 'surfacesFailed'; d: Record<string, never> }
+  | { t: 'event'; e: 'selectFailed'; d: Record<string, never> }
+  | { t: 'event'; e: 'inputBlocked'; d: { reason: 'viewOnly' } }
   | { t: 'event'; e: 'probe'; d: Probe }
 
 /** Sends one message to native and resolves with native's reply. */

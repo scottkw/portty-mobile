@@ -54,7 +54,8 @@ struct DesktopPresentation: Equatable {
 
     static func make(
         status: DesktopSessionModel.Status, hasPicture: Bool, stillTrying: Bool, backOnline: Bool, macName: String,
-        macState: DesktopMacState? = nil, noPicture: Bool = false, slow: Bool = false, heldAtMac: Bool = false
+        macState: DesktopMacState? = nil, noPicture: Bool = false, slow: Bool = false, heldAtMac: Bool = false,
+        viewOnly: Bool = false
     ) -> DesktopPresentation {
         var word: String
         var role: StatusRole
@@ -80,6 +81,7 @@ struct DesktopPresentation: Equatable {
             let content = finalContent(state, macName: macName)
             (word, role, final) = (content.word, content.final.role, content.final)
         }
+        if viewOnly, word == "Live" || word == "Locked" { word += " · View Only" }
         // Can't reach outranks a Mac state from the last connection; a Mac state explains a missing picture better.
         let stage: StageCard? = if final != nil {
             nil

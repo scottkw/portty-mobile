@@ -14,6 +14,7 @@ struct DesktopScreen: View {
     /// Network changes wake the page while the screen is visible.
     @State private var pathMonitor: PathMonitor?
     @State private var warnedWarm = false
+    @State private var showingSurfaces = false
 
     /// The one way a desktop connection is built, so the live test runs the screen's own path.
     static func makeModel(host: MacHost, directory: HostDirectory) -> DesktopSessionModel {
@@ -25,7 +26,7 @@ struct DesktopScreen: View {
             status: model?.status ?? .connecting, hasPicture: model?.hasPicture ?? false,
             stillTrying: model?.stillTrying ?? false, backOnline: model?.backOnline ?? false, macName: host.displayName,
             macState: model?.macState, noPicture: model?.noPicture ?? false, slow: model?.slowConnection ?? false,
-            heldAtMac: model?.heldAtMac ?? false)
+            heldAtMac: model?.heldAtMac ?? false, viewOnly: model?.mode == .view)
     }
 
     private var transition: AnyTransition {
@@ -96,7 +97,7 @@ struct DesktopScreen: View {
                 }
             }
             if let model {
-                DesktopToolbar(model: model, compact: sizeClass != .regular)
+                DesktopToolbar(model: model, compact: sizeClass != .regular, showingSurfaces: $showingSurfaces)
             }
         }
         .onAppear {

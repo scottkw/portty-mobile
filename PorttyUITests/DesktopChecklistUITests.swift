@@ -82,6 +82,43 @@ final class DesktopChecklistUITests: XCTestCase {
         XCTAssertTrue(ok, detail)
     }
 
+    /// Sound starts muted, the Show list loads the Mac's list (a read-only request), and View Only is local to this
+    /// device. No surface is picked and Unmute is not tapped. Names from the list are never printed.
+    func testD3b_ToolbarChrome() {
+        activate()
+        let status = app.staticTexts["desktop.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "desktop screen not open")
+        let sound = app.buttons["desktop.sound"]
+        let muted = sound.waitForExistence(timeout: 5) && sound.label == "Unmute"
+
+        if device == "iPad" {
+            tapWhenReady(app.buttons["desktop.show"])
+        } else {
+            tapWhenReady(app.buttons["desktop.options"])
+            tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Show...")).firstMatch)
+        }
+        let displays = element(labelContains: "Displays").waitForExistence(timeout: 5)
+        let start = Date()
+        while element(labelContains: "Loading...").exists, Date().timeIntervalSince(start) < 8 { usleep(250_000) }
+        let loaded = displays && !element(labelContains: "Loading...").exists
+            && !element(labelContains: "Couldn't load the list").exists && element(labelContains: "Windows").exists
+        // Closes the list without picking anything.
+        tapWhenReady(app.buttons["Done"])
+
+        tapWhenReady(app.buttons["desktop.options"])
+        tapWhenReady(element(labelContains: "View Only"))
+        var viewOnly = false
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            if status.label == "Desktop · Live · View Only" { viewOnly = true; break }
+            usleep(250_000)
+        }
+        let ok = muted && loaded && viewOnly
+        let detail = "sound \(muted ? "starts muted" : "not muted (\"\(sound.label)\")"), Show list \(loaded ? "loaded" : "did not load"), View Only \(viewOnly ? "in the status line" : "not shown (\"\(status.label)\")")"
+        report("D3b", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
     func testD4_BackToMacs() {
         activate()
         let back = app.navigationBars.buttons["BackButton"].exists

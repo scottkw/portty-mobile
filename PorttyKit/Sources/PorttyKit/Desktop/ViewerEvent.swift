@@ -85,6 +85,54 @@ public struct DesktopRights: Sendable, Equatable {
     }
 }
 
+public enum DesktopSurfaceKind: String, Sendable, Equatable {
+    case display
+    case window
+}
+
+/// What the Mac now shows (the protocol's `surface` message). `name` is cleaned (DesktopBarAvailability.cleanName).
+public struct DesktopSurface: Sendable, Equatable {
+    /// Why the Mac moved to this surface on its own: the shared window closed or the shared display went away.
+    public enum Reason: Sendable, Equatable {
+        case none
+        case windowClosed
+        case displayGone
+    }
+
+    public let kind: DesktopSurfaceKind
+    public let id: Int
+    public let name: String
+    public let reason: Reason
+
+    public init(kind: DesktopSurfaceKind, id: Int, name: String, reason: Reason) {
+        self.kind = kind
+        self.id = id
+        self.name = name
+        self.reason = reason
+    }
+}
+
+/// The Mac's displays and windows for the Show menu (the protocol's `surfaces` reply). Names are cleaned.
+public struct DesktopSurfaceList: Sendable, Equatable {
+    public struct Entry: Sendable, Equatable, Identifiable {
+        public let id: Int
+        public let name: String
+
+        public init(id: Int, name: String) {
+            self.id = id
+            self.name = name
+        }
+    }
+
+    public let displays: [Entry]
+    public let windows: [Entry]
+
+    public init(displays: [Entry], windows: [Entry]) {
+        self.displays = displays
+        self.windows = windows
+    }
+}
+
 /// A page event (`ViewerInbound.event(name:json:)`), typed. Only these cases drive native state (T-03-08).
 public enum ViewerEvent: Sendable, Equatable {
     case status(DesktopPageStatus)
@@ -105,6 +153,14 @@ public enum ViewerEvent: Sendable, Equatable {
     case sound(on: Bool, refused: Bool, unavailable: Bool)
     /// The hello's rights and caps, once per connection.
     case rights(DesktopRights)
+    case surface(DesktopSurface)
+    case surfaces(DesktopSurfaceList)
+    /// The list did not come (the client's 5 s timeout, a refusal, or no connection).
+    case surfacesFailed
+    /// The Mac refused or failed this viewer's pick.
+    case selectFailed
+    /// The page dropped input; `reason` is "viewOnly" (at most once per 10 s).
+    case inputBlocked(reason: String)
     case probe(ViewerProbe)
     /// An event name this build does not handle. Ignored; its payload is never kept or logged.
     case unknown(String)
@@ -132,6 +188,25 @@ public enum ViewerEvent: Sendable, Equatable {
             return .rights(DesktopRights(
                 control: try bool(fields["control"]), clipboard: try bool(fields["clipboard"]),
                 surface: try bool(fields["surface"]), unlock: try bool(fields["unlock"]), audio: try bool(fields["audio"])))
+        case "surface":
+            guard let kind = (fields["kind"] as? String).flatMap(DesktopSurfaceKind.init),
+                  let id = ViewerInbound.integer(fields["id"]), let name = fields["name"] as? String
+            else { throw .malformed }
+            let reason: DesktopSurface.Reason = switch fields["reason"] as? String {
+            case "window_closed": .windowClosed
+            case "display_gone": .displayGone
+            default: .none
+            }
+            return .surface(DesktopSurface(kind: kind, id: id, name: DesktopBarAvailability.cleanName(name), reason: reason))
+        case "surfaces":
+            return .surfaces(DesktopSurfaceList(displays: try entries(fields["displays"]), windows: try entries(fields["windows"])))
+        case "surfacesFailed":
+            return .surfacesFailed
+        case "selectFailed":
+            return .selectFailed
+        case "inputBlocked":
+            guard let reason = fields["reason"] as? String else { throw .malformed }
+            return .inputBlocked(reason: reason)
         case "needsPlay":
             return .needsPlay
         case "state":
@@ -143,6 +218,16 @@ public enum ViewerEvent: Sendable, Equatable {
         default:
             return .unknown(name)
         }
+    }
+
+    private static func entries(_ value: Any?) throws(ViewerBridgeError) -> [DesktopSurfaceList.Entry] {
+        guard let items = value as? [[String: Any]] else { throw .malformed }
+        var out: [DesktopSurfaceList.Entry] = []
+        for item in items {
+            guard let id = ViewerInbound.integer(item["id"]), let name = item["name"] as? String else { throw .malformed }
+            out.append(.init(id: id, name: DesktopBarAvailability.cleanName(name)))
+        }
+        return out
     }
 
     /// JSONSerialization turns 0 and 1 into NSNumbers too: only a JSON boolean passes.

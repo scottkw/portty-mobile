@@ -57,7 +57,7 @@ public enum ViewerInbound: Sendable, Equatable {
     }
 
     /// A JSON integer only: JSONSerialization turns `true` into an NSNumber too, and 1.5 must not pass as 1.
-    private static func integer(_ value: Any?) -> Int? {
+    static func integer(_ value: Any?) -> Int? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         let double = number.doubleValue
         guard double == double.rounded(), let int = Int(exactly: double) else { return nil }

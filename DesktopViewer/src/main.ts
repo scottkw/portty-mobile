@@ -15,7 +15,7 @@ const inbox = createInbox()
 window.porttyBridge = { receive: inbox.receive }
 
 const stage = createStage(document, (on) => fire({ t: 'event', e: 'picture', d: { on } }))
-const chrome = createChrome(document, stage.video, fire)
+const chrome = createChrome(document, stage.video, fire, () => client)
 
 let pc: RTCPeerConnection | null = null
 // The transport generation runs across clients, so a stopped client's late messages never match the current one.
@@ -25,8 +25,9 @@ let stopWatch = () => {}
 
 /** A new client: stop() is final, so every resume builds one (RESEARCH Pattern 6). The client owns redial and wake. */
 function startClient() {
-  // Every connection starts muted (CONTEXT D-18).
+  // Every connection starts muted and in View Only, until native answers its hello with the mode (CONTEXT D-18, D-20).
   chrome.remute()
+  chrome.setMode('view')
   const c = createDesktopClient({
     transport: () => bridgeTransport(post, ++n, inbox),
     check: () => askCheck(post),
@@ -72,6 +73,13 @@ function startClient() {
     chrome.setAudio(caps.audio)
     fire({ t: 'event', e: 'rights', d: { ...rights, unlock: caps.unlock, audio: caps.audio } })
   })
+  // What the Mac now shows, and a refused pick, for the Show menu.
+  c.on('surface', ({ kind, id, name, reason }) => {
+    if (c === client) fire({ t: 'event', e: 'surface', d: { kind, id, name, reason } })
+  })
+  c.on('selectFailed', () => {
+    if (c === client) fire({ t: 'event', e: 'selectFailed', d: {} })
+  })
   // The Mac's state message (already reduced to its enum by the client), for native's stage cards.
   c.on('state', (m) => {
     if (c === client) fire({ t: 'event', e: 'state', d: { s: m.state } })
@@ -91,6 +99,9 @@ function startClient() {
 inbox.onCommand('play', () => stage.play(() => {}))
 inbox.onCommand('unmute', () => chrome.unmute())
 inbox.onCommand('mute', () => chrome.mute())
+inbox.onCommand('mode', (m) => chrome.setMode(m.mode))
+inbox.onCommand('surfaces', () => chrome.surfaces())
+inbox.onCommand('select', (m) => chrome.select(m.kind, m.id))
 // Native's foreground and network signals; the page keeps its own visibilitychange, pageshow and online sources.
 inbox.onCommand('wake', () => client?.wake('external'))
 // Background: stop the client, which closes the peer connection, so the Mac's encoder stops.

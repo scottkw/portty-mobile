@@ -7,6 +7,10 @@
  * more" path is not used, because the sound is already off before any play.
  */
 import type { PageMessage } from '../bridge/bridge'
+import type { DesktopClient } from '../upstream/desktopClient'
+
+/** The View Only toast shows at most this often (UI-SPEC Toasts). */
+export const BLOCKED_NOTICE_MS = 10_000
 
 export interface Chrome {
   /** Mutes and tells native. */
@@ -15,10 +19,26 @@ export interface Chrome {
   mute(): void
   /** The hello offered sound (caps.audio). */
   setAudio(offered: boolean): void
+  /** Native's mode command; anything but control is View Only. */
+  setMode(mode: unknown): void
+  /** The stage input layer (plan 03-12) asks before it sends anything: false in View Only (CONTEXT D-20). */
+  allowInput(): boolean
+  /** The Show menu opened: answers surfaces or surfacesFailed (the client's own 5 s timeout). */
+  surfaces(): void
+  /** A pick from the Show menu; the Mac answers with a surface or selectFailed event. */
+  select(kind: unknown, id: unknown): void
 }
 
-export function createChrome(doc: Document, video: HTMLVideoElement, fire: (m: PageMessage) => void): Chrome {
+export function createChrome(
+  doc: Document,
+  video: HTMLVideoElement,
+  fire: (m: PageMessage) => void,
+  client: () => DesktopClient | null,
+): Chrome {
   let audio = false
+  // View Only until native says Control, which it does only after a hello that grants it.
+  let viewOnly = true
+  let blockedAt = -Infinity
   let retry = false
   // Bumped by every mute, so a play() that settles after a reconnect cannot report sound on.
   let gen = 0
@@ -70,6 +90,36 @@ export function createChrome(doc: Document, video: HTMLVideoElement, fire: (m: P
     mute,
     setAudio: (offered) => {
       audio = offered
+    },
+    setMode: (mode) => {
+      viewOnly = mode !== 'control'
+    },
+    allowInput: () => {
+      if (!viewOnly) return true
+      if (Date.now() - blockedAt >= BLOCKED_NOTICE_MS) {
+        blockedAt = Date.now()
+        fire({ t: 'event', e: 'inputBlocked', d: { reason: 'viewOnly' } })
+      }
+      return false
+    },
+    surfaces: () => {
+      const c = client()
+      if (!c) return fire({ t: 'event', e: 'surfacesFailed', d: {} })
+      c.requestSurfaces().then(
+        ({ displays, windows }) =>
+          fire({
+            t: 'event',
+            e: 'surfaces',
+            d: {
+              displays: displays.map(({ id, name }) => ({ id, name })),
+              windows: windows.map(({ id, name }) => ({ id, name })),
+            },
+          }),
+        () => fire({ t: 'event', e: 'surfacesFailed', d: {} }),
+      )
+    },
+    select: (kind, id) => {
+      if ((kind === 'display' || kind === 'window') && Number.isInteger(id)) client()?.selectSurface(kind, id as number)
     },
   }
 }

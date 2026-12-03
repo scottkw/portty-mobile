@@ -146,7 +146,7 @@ struct DesktopChromeTests {
         await Self.live(model, rights: Self.rights(control: false))
         #expect(model.mode == .view)
         #expect(Self.modes(posted) == ["view"])
-        #expect(model.controlUnavailableReason == "This Mac allows viewing only")
+        #expect(DesktopToolbar.controlReason(model) == "This Mac allows viewing only")
         model.setMode(.control)
         #expect(model.mode == .view)
         #expect(Self.modes(posted) == ["view"])
@@ -157,7 +157,7 @@ struct DesktopChromeTests {
         let (model, posted) = try Self.model()
         await Self.live(model)
         #expect(model.mode == .control)
-        #expect(model.controlUnavailableReason == nil)
+        #expect(DesktopToolbar.controlReason(model) == nil)
         #expect(Self.modes(posted) == ["control"])
         #expect(DesktopChromeTests.word(model) == "Live")
 

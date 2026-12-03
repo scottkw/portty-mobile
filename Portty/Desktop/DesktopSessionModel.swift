@@ -29,6 +29,22 @@ final class DesktopSessionModel {
         var isReconnecting: Bool { self == .reconnecting || self == .unreachable }
     }
 
+    /// The Show menu's list: asked for each time the menu opens.
+    enum SurfaceList: Equatable {
+        case loading
+        case failed
+        case ready(DesktopSurfaceList)
+    }
+
+    /// A pick in flight; the current picture stays until the Mac confirms it.
+    struct SurfacePick: Equatable {
+        let serial: Int
+        let kind: DesktopSurfaceKind
+        let id: Int
+        let name: String
+        let previous: String
+    }
+
     private(set) var status = Status.connecting
     /// The page decoded a frame of the current stream (its `picture` event).
     private(set) var hasPicture = false
@@ -55,6 +71,15 @@ final class DesktopSessionModel {
     /// The latest hello's rights and caps; nil until the first hello.
     private(set) var rights: DesktopRights?
     private(set) var toast: DesktopToast?
+    /// What the Mac shows, as it last said.
+    private(set) var surface: DesktopSurface?
+    private(set) var surfaceList = SurfaceList.loading
+    private(set) var switching: SurfacePick?
+    /// The user's View Only or Control choice on this connection; nil is the default. Never stored (CONTEXT D-20).
+    private(set) var chosenMode: DesktopControlMode?
+
+    /// Control when the hello grants it and the user has not chosen View Only; otherwise View Only.
+    var mode: DesktopControlMode { rights?.control == true ? (chosenMode ?? .control) : .view }
 
     /// Signalling works but no picture gets through: the combined No picture card (RESEARCH Pattern 7).
     var noPicture: Bool { !hasPicture && (localNetworkBlocked || (status == .unreachable && macAnswered)) }
@@ -75,6 +100,9 @@ final class DesktopSessionModel {
     @ObservationIgnored private var slowDismissed = false
     @ObservationIgnored private var openedGeneration: Int?
     @ObservationIgnored private var toastCount = 0
+    /// A pick with no surface or selectFailed in this long has failed (the Mac's SWITCH_TIMEOUT_MS).
+    @ObservationIgnored var switchTimeout: Duration = .seconds(5)
+    @ObservationIgnored private var switchSerial = 0
     /// The sound hint shows once per screen visit (one model per visit).
     @ObservationIgnored private var soundHintShown = false
 
@@ -218,6 +246,17 @@ final class DesktopSessionModel {
             }
         case .rights(let rights):
             self.rights = rights
+            sendMode()
+        case .surface(let new):
+            surfaceChanged(new)
+        case .surfaces(let list):
+            surfaceList = .ready(list)
+        case .surfacesFailed:
+            surfaceList = .failed
+        case .selectFailed:
+            switchFailed(nil)
+        case .inputBlocked(let reason):
+            if reason == "viewOnly" { showToast("View Only. Switch to Control in Desktop Options to click and type.") }
         case .quality(let slow):
             if slow {
                 slowConnection = !slowDismissed
@@ -244,6 +283,76 @@ final class DesktopSessionModel {
     /// The Sound button: the page answers with a sound event (CONTEXT D-12).
     func toggleSound() {
         post(ViewerOutbound.command(name: soundOn ? "mute" : "unmute", json: "{}").encode())
+    }
+
+    /// Desktop Options > Mode; Control only with the control right.
+    func setMode(_ new: DesktopControlMode) {
+        guard new == .view || rights?.control == true else { return }
+        chosenMode = new
+        sendMode()
+    }
+
+    private func sendMode() {
+        post(ViewerOutbound.command(name: "mode", json: #"{"mode":"\#(mode.rawValue)"}"#).encode())
+    }
+
+    /// The Mac viewer's availability rules, from this connection's state.
+    func availability(_ item: DesktopBarItem) -> DesktopItemAvailability {
+        DesktopBarAvailability.availability(item, DesktopBarState(
+            locked: macState == .locked, reconnecting: status.isReconnecting, accessNeeded: false,
+            switching: switching != nil, mode: mode, canSurface: rights?.surface == true, fullscreenAvailable: false,
+            canClipboard: rights?.clipboard == true, canControl: rights?.control == true))
+    }
+
+    /// The Show menu's label: the current surface, or the fallback before the first surface (or for an empty name).
+    var showLabel: String {
+        if switching != nil { return "Switching..." }
+        guard let name = surface?.name, !name.isEmpty else { return "Shared screen" }
+        return name
+    }
+
+    /// The Show menu opened.
+    func requestSurfaces() {
+        surfaceList = .loading
+        post(ViewerOutbound.command(name: "surfaces", json: "{}").encode())
+    }
+
+    /// A pick from the Show menu, one at a time.
+    func select(_ kind: DesktopSurfaceKind, id: Int, name: String) {
+        guard switching == nil, surface?.kind != kind || surface?.id != id else { return }
+        switchSerial += 1
+        let previous = surface?.name ?? ""
+        let pick = SurfacePick(
+            serial: switchSerial, kind: kind, id: id, name: name, previous: previous.isEmpty ? "the main display" : previous)
+        switching = pick
+        post(ViewerOutbound.command(name: "select", json: #"{"kind":"\#(kind.rawValue)","id":\#(id)}"#).encode())
+        let timeout = switchTimeout
+        Task { [weak self] in
+            try? await Task.sleep(for: timeout)
+            self?.switchFailed(pick)
+        }
+    }
+
+    /// The pick did not happen: the previous surface stays and the user is told (nil: whichever pick is in flight).
+    private func switchFailed(_ pick: SurfacePick?) {
+        guard let current = switching, pick == nil || pick == current else { return }
+        switching = nil
+        showToast("Couldn't switch to \(current.name). Still showing \(current.previous).", seconds: 5)
+    }
+
+    private func surfaceChanged(_ new: DesktopSurface) {
+        let previous = surface
+        surface = new
+        if let pick = switching, new.reason != .none || (new.kind == pick.kind && new.id == pick.id) { switching = nil }
+        switch new.reason {
+        case .windowClosed:
+            showToast("The shared window closed. Showing the main display.", seconds: 5)
+        case .displayGone:
+            showToast("The shared display disconnected. Showing the main display.", seconds: 5)
+        case .none:
+            guard let previous, previous.kind != new.kind || previous.id != new.id else { return }
+            showToast(new.kind == .display && new.name == "Main Display" ? "Showing the main display" : "Showing \(showLabel)")
+        }
     }
 
     func showToast(_ text: String, seconds: Double = 1.5) {
@@ -329,6 +438,8 @@ final class DesktopSessionModel {
         localNetworkBlocked = false
         macAnswered = false
         openedGeneration = nil
+        chosenMode = nil
+        switching = nil
     }
 
     private var isFinal: Bool {
