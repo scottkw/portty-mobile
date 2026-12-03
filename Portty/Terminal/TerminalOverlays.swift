@@ -142,9 +142,13 @@ struct TerminalToast: View {
     var body: some View {
         Text(text)
             .font(.footnote.weight(.semibold))
+            .multilineTextAlignment(.center)
+            // Wraps to its full height even where little height is left (largest text, landscape, keyboard up).
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .glassEffect(.regular, in: Capsule())
+            // A capsule while it is one line (the radius clamps to half the height); wrapped lines keep their corners.
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 

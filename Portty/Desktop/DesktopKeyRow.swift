@@ -45,7 +45,7 @@ enum DesktopRowKey: CaseIterable {
 
 /// The soft keyboard's accessory row (UI-SPEC Keyboard and key row): Esc, Tab, one-shot Ctrl, Opt and Cmd, the arrows
 /// and Send Keys in a horizontally scrolling row, plus the pinned Hide Keyboard key. Laid out like the terminal's KeyBar,
-/// with its KeyButton look and 100 ms pressed fill, on the system keyboard material.
+/// with its KeyButton look and 100 ms pressed fill, on its own dark bar over the black stage.
 final class DesktopKeyRow: UIInputView {
     static let height: CGFloat = 52
 
@@ -57,8 +57,12 @@ final class DesktopKeyRow: UIInputView {
 
     init(input: DesktopKeyInput) {
         self.input = input
-        super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height), inputViewStyle: .keyboard)
+        super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height), inputViewStyle: .default)
         autoresizingMask = .flexibleWidth
+        // The iOS 26 keyboard material does not reach behind an accessory, so a .keyboard row was clear over the black
+        // stage with label-coloured (black in light mode) legends: invisible. Dark traits and an opaque bar, like KeyBar.
+        overrideUserInterfaceStyle = .dark
+        backgroundColor = .secondarySystemBackground
         // Legends cap at xxxLarge so the bar keeps 52 pt; the keys carry full VoiceOver labels.
         maximumContentSizeCategory = .extraExtraExtraLarge
 

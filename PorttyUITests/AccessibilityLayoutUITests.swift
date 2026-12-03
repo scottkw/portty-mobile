@@ -213,6 +213,64 @@ final class AccessibilityLayoutUITests: XCTestCase {
         XCTAssertTrue(ok, detail)
     }
 
+    // MARK: 03 desktop at the largest size in iPhone landscape
+
+    /// The UI-SPEC long-text backstop and the key row's look, against a fake Mac that never streams: the Connecting card
+    /// wraps a long Mac name, a toast wraps, and the key row above the keyboard is drawn (not a black band).
+    func testDesktopAtLargestSizeLandscape() {
+        launch()
+        let name = "imac-in-the-kitchen-with-a-long-name-for-text-checks"
+        addTypedMac("\(name).example")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let row = app.buttons["Desktop, \(name)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "no Desktop row")
+        XCTAssertTrue(scrollTo(row), "Desktop row not reachable")
+        row.tap()
+        let card = element(labelContains: "Connecting to ").waitForExistence(timeout: 10)
+        sleep(1)  // the push and the rotation finish drawing
+        shot("d17-connecting-ax-landscape")
+
+        let toggle = app.buttons["desktop.keyboard"]
+        let hide = app.buttons["desktop.keyrow.hide"]
+        var keyRow = false
+        if toggle.waitForExistence(timeout: 10) {
+            toggle.tap()
+            keyRow = hide.waitForExistence(timeout: 5)
+            sleep(1)
+            shot("d17-keyrow-ax-landscape")
+        }
+
+        // A long toast (Desktop Options > Touch), with the keyboard still up.
+        app.buttons["desktop.options"].tap()
+        let direct = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Direct Touch")).firstMatch
+        // At this size the menu shows only its first section; the Touch items are further down.
+        let viewOnly = app.buttons["View Only"]
+        for _ in 0..<4 where viewOnly.waitForExistence(timeout: 2) && !(direct.exists && direct.isHittable) {
+            viewOnly.swipeUp(velocity: .slow)
+        }
+        var toast = false
+        if direct.waitForExistence(timeout: 5) {
+            direct.tap()
+            toast = element(labelContains: "Direct touch: tap where you want to click.").waitForExistence(timeout: 2)
+            shot("d17-toast-ax-landscape")
+        } else {
+            print("menu buttons: \(app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: ", "))")
+        }
+        // The row's own background, in the 4 pt above the pinned Hide key, never black. Sampled in portrait: the
+        // screenshot's pixels do not follow the landscape coordinates.
+        XCUIDevice.shared.orientation = .portrait
+        sleep(1)
+        let rowFill = keyRow ? pixel(at: CGPoint(x: hide.frame.midX, y: hide.frame.minY - 2)) : (r: -1, g: -1, b: -1)
+        let drawn = rowFill.r + rowFill.g + rowFill.b > 0.15
+        let ok = card && keyRow && drawn && toast
+        let detail = String(format: "Connecting card %@; key row %@, its background rgb %.2f %.2f %.2f (%@); toast %@; wrap reviewed by hand in the shots",
+                            card ? "shown" : "not seen", keyRow ? "shown" : "missing", rowFill.r, rowFill.g, rowFill.b,
+                            drawn ? "drawn" : "black", toast ? "shown" : "not shown")
+        report("03-D17", ok, detail)
+        XCTAssertTrue(ok, detail)
+    }
+
     // MARK: Helpers
 
     private func launch(size: String = largest) {

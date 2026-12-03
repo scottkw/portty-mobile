@@ -198,6 +198,15 @@ struct ConnectingCard: View {
     let text: String
 
     var body: some View {
+        // The whole name always shows: when it no longer fits the stage (largest text, landscape, keyboard up), the card
+        // scrolls instead of truncating (UI-SPEC long-text backstop).
+        ViewThatFits(in: .vertical) {
+            card
+            ScrollView { card }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var card: some View {
         VStack(spacing: 12) {
             ProgressView()
             Text(text)
