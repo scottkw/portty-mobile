@@ -7,12 +7,25 @@ struct DesktopPresentation: Equatable {
     typealias StatusRole = TerminalPresentation.StatusRole
     typealias Banner = TerminalPresentation.Banner
 
+    enum Action: Equatable { case tryAgain, backToMacs }
+
+    /// A final state: replaces the stage, keeps the nav title and back button (UI-SPEC Final states).
+    struct FinalContent: Equatable {
+        let icon: String
+        let role: StatusRole
+        let title: String
+        let body: String
+        let primary: Action
+        let secondary: Action?
+    }
+
     /// Line 2 of the principal title is "Desktop · {statusWord}".
     let statusWord: String
     let dotRole: StatusRole
     let banner: Banner?
     let showsConnectingCard: Bool
     let connectingText: String
+    let finalContent: FinalContent?
 
     static let reconnecting = Banner(
         title: "Reconnecting...", body: "The picture comes back when the Mac answers.", role: .attention)
@@ -27,6 +40,7 @@ struct DesktopPresentation: Equatable {
         var role: StatusRole
         var banner: Banner?
         var card = false
+        var final: FinalContent?
         switch status {
         case .connecting:
             (word, role) = ("Connecting...", .neutral)
@@ -44,17 +58,22 @@ struct DesktopPresentation: Equatable {
             (word, role) = ("Can't reach", .attention)
             banner = Self.stillTrying
         case .final(let page):
-            // shortcut: plan 03-08 replaces the body with the final-state content; until then only the status line says it.
+            // shortcut: desktop off and account mismatch show only the status word until 03-08 Task 2 adds their content.
             role = .neutral
             switch page {
             case .otherAccount: word = "Account mismatch"
             case .desktopOff: word = "Desktop off"
-            default: word = "Couldn't open"
+            default:
+                (word, role) = ("Couldn't open", .attention)
+                final = FinalContent(
+                    icon: "exclamationmark.triangle.fill", role: .attention, title: "Couldn't open this desktop",
+                    body: "The Mac didn't accept this device. Try again. If it keeps happening, quit and reopen Portty on the Mac.",
+                    primary: .tryAgain, secondary: .backToMacs)
             }
         }
         return DesktopPresentation(
             statusWord: word, dotRole: role, banner: banner, showsConnectingCard: card,
-            connectingText: "Connecting to \(macName)...")
+            connectingText: "Connecting to \(macName)...", finalContent: final)
     }
 }
 
@@ -87,5 +106,43 @@ struct DesktopBanner: View {
         } else {
             ReconnectBanner(banner: banner)
         }
+    }
+}
+
+extension DesktopPresentation.Action {
+    var title: String {
+        switch self {
+        case .tryAgain: "Try Again"
+        case .backToMacs: "Back to Macs"
+        }
+    }
+}
+
+/// Replaces the stage on a final state; no automatic retry. Same layout as the terminal's FinalStateView, plus the icon.
+struct DesktopFinalView: View {
+    let content: DesktopPresentation.FinalContent
+    let perform: (DesktopPresentation.Action) -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label {
+                Text(content.title).font(.title2.weight(.semibold))
+            } icon: {
+                Image(systemName: content.icon).foregroundStyle(content.role.color)
+            }
+        } description: {
+            Text(content.body)
+        } actions: {
+            VStack(spacing: 16) {
+                Button(content.primary.title) { perform(content.primary) }
+                    .buttonStyle(.borderedProminent)
+                if let secondary = content.secondary {
+                    Button(secondary.title) { perform(secondary) }
+                }
+            }
+            .padding(.top, 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
     }
 }

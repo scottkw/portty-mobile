@@ -7,6 +7,7 @@ struct DesktopScreen: View {
     let directory: HostDirectory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
     // Made on first appear, not in init: SwiftUI re-runs init whenever the list above refreshes.
     @State private var model: DesktopSessionModel?
     /// Network changes wake the page while the screen is visible.
@@ -40,10 +41,20 @@ struct DesktopScreen: View {
                     .accessibilityValue(presentation.statusWord)
                     .accessibilityIdentifier("desktop.stage")
                     .accessibilityAddTraits(.allowsDirectInteraction)
+                    .accessibilityHidden(presentation.finalContent != nil)
             }
             if presentation.showsConnectingCard {
                 ConnectingCard(text: presentation.connectingText)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+            }
+            // Over the stage, not instead of it: the web view stays so Try Again can resume the page.
+            if let final = presentation.finalContent {
+                DesktopFinalView(content: final) { action in
+                    switch action {
+                    case .tryAgain: model?.tryAgain()
+                    case .backToMacs: dismiss()
+                    }
+                }
             }
         }
         .overlay(alignment: .top) {
@@ -100,6 +111,9 @@ struct DesktopScreen: View {
         }
         .onChange(of: model?.backOnline ?? false) { _, shown in
             if shown { announce("Back online") }
+        }
+        .onChange(of: presentation.finalContent?.title) { _, title in
+            if let title { announce(title) }
         }
         .task(id: model?.backOnline) {
             guard model?.backOnline == true else { return }

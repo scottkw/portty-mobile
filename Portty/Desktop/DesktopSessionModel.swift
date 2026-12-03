@@ -93,18 +93,23 @@ final class DesktopSessionModel {
         switch message {
         case .ready:
             post(ViewerOutbound.command(name: "init", json: Self.debugProbe ? #"{"debug":true}"# : #"{"debug":false}"#).encode())
-            // A page reloaded in the background (content process crash) must not stream until the app is back.
-            if suspended { post(ViewerOutbound.command(name: "suspend", json: "{}").encode()) }
+            // A page reloaded in the background or behind a final state (content process crash) must not stream.
+            if suspended || isFinal { post(ViewerOutbound.command(name: "suspend", json: "{}").encode()) }
         case .signalOpen(let n):
             generation = n
             signals.continuation.yield(message)
         case .signalSend, .signalClose:
             signals.continuation.yield(message)
         case .check:
-            // shortcut: always retry; plan 03-08 maps the relay's lastOpenFailure to a verdict.
+            // The relay already re-minted once on the first 401 (CONTEXT D-06): a 401 here is the second refusal.
+            if case .handshakeRefused(status: 401?, _) = await relay.lastOpenFailure {
+                enterFinal(.tokenRejected)
+                return "token"
+            }
             return "retry"
         case .beforeRedial:
-            return "go"
+            // A final state never redials on its own (CONTEXT D-06, D-07).
+            return isFinal ? "stop" : "go"
         case .event(let name, let json):
             apply(event: name, json: json)
         }
@@ -134,6 +139,8 @@ final class DesktopSessionModel {
     func apply(_ event: ViewerEvent) {
         switch event {
         case .status(let page):
+            // Only Try Again leaves a final state; a late status from the stopped client changes nothing.
+            guard !isFinal else { return }
             switch page {
             case .connecting: setStatus(.connecting)
             case .streaming:
@@ -141,7 +148,7 @@ final class DesktopSessionModel {
                 setStatus(.live)
             case .reconnecting: setStatus(.reconnecting)
             case .unreachable: setStatus(.unreachable)
-            case .tokenRejected, .desktopOff, .otherAccount: setStatus(.final(page))
+            case .tokenRejected, .desktopOff, .otherAccount: enterFinal(page)
             case .unknown: break
             }
         case .picture(let on):
@@ -154,6 +161,22 @@ final class DesktopSessionModel {
         case .unknown:
             break
         }
+    }
+
+    /// Try Again on a final state: one new connection attempt from a fresh page client (UI-SPEC Final states).
+    func tryAgain() {
+        guard isFinal else { return }
+        setStatus(.connecting)
+        post(ViewerOutbound.command(name: "resume", json: "{}").encode())
+    }
+
+    /// The page stops for good: suspend drops its client, so nothing redials and Try Again's resume builds a new one.
+    private func enterFinal(_ page: DesktopPageStatus) {
+        guard !isFinal else { return }
+        hasPicture = false
+        backOnline = false
+        setStatus(.final(page))
+        post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
     }
 
     /// Foreground or a network change: the page's client probes or redials at once.

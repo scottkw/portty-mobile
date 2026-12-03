@@ -9,10 +9,12 @@ import Testing
 @MainActor
 @Suite("DesktopSessionModelTests")
 struct DesktopSessionModelTests {
-    private static func model(desktop: [ScriptStep] = []) throws -> (DesktopSessionModel, ScriptedMacBackend) {
+    private static func model(
+        desktop: [ScriptStep] = [], openFailures: [MacBackendError] = []
+    ) throws -> (DesktopSessionModel, ScriptedMacBackend) {
         let backend = ScriptedMacBackend(script: MacScript(
             probe: MacProbe(sessions: [], desktopAlways: true), sessionCaps: [:], desktopCap: "SCRIPTED-DESKTOP-CAP-77ab",
-            terminal: [], desktop: desktop))
+            terminal: [], desktop: desktop, desktopOpenFailures: openFailures))
         return (DesktopSessionModel(host: try MacHost("mac.example.invalid"), backend: backend), backend)
     }
 
@@ -162,6 +164,51 @@ struct DesktopSessionModelTests {
         _ = await model.handle(#"{"v":1,"t":"event","e":"needsPlay","d":{}}"#)
         _ = await model.handle(#"{"v":1,"t":"event","e":"quality","d":{"slow":true}}"#)
         #expect(posted == [#"{"c":"play","t":"cmd","v":1}"#])
+    }
+
+    /// The page's side of a failed open: the relay reports the close, then the page asks check (desktopClient classify).
+    private func openAndFail(_ model: DesktopSessionModel, n: Int, posted: () -> [String]) async -> String? {
+        _ = await model.handle(#"{"v":1,"t":"signal.open","n":\#(n)}"#)
+        _ = await wait { posted().contains { $0.contains(#""k":"close""#) && $0.contains(#""n":\#(n)"#) } }
+        return await model.handle(#"{"v":1,"t":"check"}"#)
+    }
+
+    @Test func refusedTwiceEndsInCouldntOpenAndStopsRedialling() async throws {
+        let refused = MacBackendError.handshakeRefused(status: 401, porttyMarker: false)
+        let (model, backend) = try Self.model(openFailures: [refused, refused])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+
+        // One page open: the relay's own re-mint makes it two Mac opens, both refused.
+        #expect(await openAndFail(model, n: 1) { posted } == "token")
+        #expect(backend.desktopOpenCount == 2)
+        let final = try #require(Self.present(model).finalContent)
+        #expect(final.title == "Couldn't open this desktop")
+        #expect(final.body == "The Mac didn't accept this device. Try again. If it keeps happening, quit and reopen Portty on the Mac.")
+        #expect(final.primary == .tryAgain)
+        #expect(final.secondary == .backToMacs)
+        #expect(final.primary.title == "Try Again")
+        #expect(final.secondary?.title == "Back to Macs")
+        #expect(await model.handle(#"{"v":1,"t":"beforeRedial"}"#) == "stop")
+        #expect(Self.commands(posted) == ["suspend"])
+        // A late status from the stopped client does not leave the final state.
+        _ = await model.handle(Self.status("reconnecting"))
+        #expect(Self.present(model).finalContent == final)
+
+        model.tryAgain()
+        #expect(model.status == .connecting)
+        #expect(Self.present(model).finalContent == nil)
+        #expect(Self.commands(posted) == ["suspend", "resume"])
+        #expect(await model.handle(#"{"v":1,"t":"beforeRedial"}"#) == "go")
+        #expect(backend.desktopOpenCount == 2)
+
+        // The fresh page client opens once; the Mac now accepts it.
+        _ = await model.handle(#"{"v":1,"t":"signal.open","n":2}"#)
+        #expect(await wait { posted.contains { $0.contains(#""k":"opened""#) } })
+        #expect(backend.desktopOpenCount == 3)
+        model.tryAgain()
+        #expect(Self.commands(posted) == ["suspend", "resume"])
+        await model.stop()
     }
 
     @Test func statusLineMatchesUISpec() {
