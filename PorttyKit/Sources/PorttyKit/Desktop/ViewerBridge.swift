@@ -115,8 +115,12 @@ public actor DesktopSignalRelay {
     private let continuation: AsyncStream<ViewerOutbound>.Continuation
     private let backend: any MacBackend
     private var current: Int?
+    /// The relay's own identity for each start; the page's `n` restarts at 1 after a reload, this never repeats (IN-01).
+    private var serial = 0
+    private var currentSerial: Int?
     private var wire: (any WireConnection)?
     private var pumpTask: Task<Void, Never>?
+    private var openTask: Task<Void, Never>?
 
     private static let log = Logger(subsystem: "app.portty.mobile", category: "desktop")
 
@@ -129,31 +133,57 @@ public actor DesktopSignalRelay {
 
     deinit { continuation.finish() }
 
-    /// Ends any previous generation, then opens the Mac's signalling for `n`. Emits `signalOpened(n)` and the Mac's
-    /// frames, or `signalClosed(n, 1006)` when the open fails.
-    public func open(n: Int) async {
-        await end()
+    /// Ends any previous generation and claims `n` at once, then opens the Mac's signalling for it without waiting
+    /// (WR-03): a newer start or `closeAll` supersedes an open still in flight. Emits `signalOpened(n)` and the Mac's
+    /// frames, or `signalClosed(n, 1006)` when the open fails; a superseded open emits nothing.
+    public func start(n: Int) {
+        openTask?.cancel()
+        let old = detach()
+        serial += 1
+        let mine = serial
         current = n
+        currentSerial = mine
         lastOpenFailure = nil
+        openTask = Task { [weak self] in
+            await old?.close()
+            await self?.attempt(n: n, serial: mine)
+        }
+    }
+
+    /// Starts generation `n` and waits for its outcome.
+    public func open(n: Int) async {
+        start(n: n)
+        await openTask?.value
+    }
+
+    /// Ends any generation, open or still opening, whatever its n. Later starts still work (the screen may come back).
+    public func closeAll() async {
+        openTask?.cancel()
+        openTask = nil
+        await end()
+    }
+
+    private func attempt(n: Int, serial: Int) async {
         let opened: any WireConnection
         do {
             opened = try await connect()
         } catch {
-            guard current == n else { return }
+            guard currentSerial == serial else { return }
             current = nil
+            currentSerial = nil
             lastOpenFailure = error as? MacBackendError
             Self.log.info("desktop signal open failed, generation \(n)")
             continuation.yield(.signalClosed(n: n, code: 1006))
             return
         }
-        // The page moved on while this open was in flight.
-        guard current == n else {
+        // The page moved on, or everything was closed, while this open was in flight.
+        guard currentSerial == serial else {
             await opened.close()
             return
         }
         wire = opened
         continuation.yield(.signalOpened(n: n))
-        pumpTask = Task { await self.pump(opened, n: n) }
+        pumpTask = Task { await self.pump(opened, serial: serial, n: n) }
     }
 
     public func send(n: Int, frame: String) async {
@@ -185,37 +215,44 @@ public actor DesktopSignalRelay {
     }
 
     private func end() async {
+        await detach()?.close()
+    }
+
+    /// Forgets the current generation and returns its socket for the caller to close.
+    private func detach() -> (any WireConnection)? {
         current = nil
+        currentSerial = nil
         pumpTask?.cancel()
         pumpTask = nil
         let old = wire
         wire = nil
-        await old?.close()
+        return old
     }
 
-    private func pump(_ wire: any WireConnection, n: Int) async {
+    private func pump(_ wire: any WireConnection, serial: Int, n: Int) async {
         do {
             for try await event in wire.events {
-                guard current == n else { return }
+                guard currentSerial == serial else { return }
                 switch event {
                 case .message(.text(let text)):
                     continuation.yield(.signalFrame(n: n, text: text))
                 case .message(.binary):
                     continue // protocol v1 is JSON text frames only
                 case .closed(let code, _):
-                    finish(n: n, code: code)
+                    finish(serial: serial, n: n, code: code)
                     return
                 }
             }
-            finish(n: n, code: 1006)
+            finish(serial: serial, n: n, code: 1006)
         } catch {
-            finish(n: n, code: 1006)
+            finish(serial: serial, n: n, code: 1006)
         }
     }
 
-    private func finish(n: Int, code: Int) {
-        guard current == n else { return }
+    private func finish(serial: Int, n: Int, code: Int) {
+        guard currentSerial == serial else { return }
         current = nil
+        currentSerial = nil
         wire = nil
         pumpTask = nil
         Self.log.info("desktop signal closed, generation \(n), code \(code)")

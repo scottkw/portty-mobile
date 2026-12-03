@@ -26,6 +26,8 @@ public struct MacScript: Sendable {
     public var terminalFont: TerminalFont?
     /// Thrown by `openDesktopSignal`, one per call in order, before the capability check; then opens play normally.
     public var desktopOpenFailures: [MacBackendError]
+    /// Slept by `mintDesktopCap`, one per call in order; later calls answer at once.
+    public var desktopMintDelays: [Duration]
 
     public init(
         probe: MacProbe,
@@ -36,7 +38,8 @@ public struct MacScript: Sendable {
         desktop: [ScriptStep],
         sessionInfo: [String: SessionInfo] = [:],
         terminalFont: TerminalFont? = nil,
-        desktopOpenFailures: [MacBackendError] = []
+        desktopOpenFailures: [MacBackendError] = [],
+        desktopMintDelays: [Duration] = []
     ) {
         self.probe = probe
         self.probeDelay = probeDelay
@@ -47,6 +50,7 @@ public struct MacScript: Sendable {
         self.sessionInfo = sessionInfo
         self.terminalFont = terminalFont
         self.desktopOpenFailures = desktopOpenFailures
+        self.desktopMintDelays = desktopMintDelays
     }
 
     private static func json(_ prefix: UInt8, _ body: String) -> WireMessage {
@@ -93,9 +97,13 @@ private let isClientHello: @Sendable (WireMessage) -> Bool = { message in
 public struct ScriptedMacBackend: MacBackend {
     private let script: MacScript
     private let desktopOpens = Counter()
+    private let desktopMints = Counter()
+    private let desktopCloses = Counter()
 
     /// How many times `openDesktopSignal` was called, failures included.
     public var desktopOpenCount: Int { desktopOpens.value }
+    /// How many desktop connections the app closed.
+    public var desktopCloseCount: Int { desktopCloses.value }
 
     public init(script: MacScript) {
         self.script = script
@@ -112,6 +120,8 @@ public struct ScriptedMacBackend: MacBackend {
     }
 
     public func mintDesktopCap() async throws -> Capability {
+        let index = desktopMints.next()
+        if index < script.desktopMintDelays.count { try await Task.sleep(for: script.desktopMintDelays[index]) }
         guard let token = script.desktopCap else { throw MacBackendError.desktopOff }
         return Capability(token: token)
     }
@@ -143,7 +153,7 @@ public struct ScriptedMacBackend: MacBackend {
         guard script.desktopCap == cap.token else {
             throw MacBackendError.handshakeRefused(status: 403, porttyMarker: true)
         }
-        return await ScriptedConnection(steps: script.desktop).started()
+        return await ScriptedConnection(steps: script.desktop, closes: desktopCloses).started()
     }
 }
 
@@ -165,8 +175,10 @@ private actor ScriptedConnection: WireConnection {
     private let continuation: AsyncThrowingStream<WireEvent, Error>.Continuation
     private var steps: [ScriptStep]
     private var closed = false
+    private let closes: Counter?
 
-    init(steps: [ScriptStep]) {
+    init(steps: [ScriptStep], closes: Counter? = nil) {
+        self.closes = closes
         let (stream, continuation) = AsyncThrowingStream<WireEvent, Error>.makeStream()
         self.events = stream
         self.continuation = continuation
@@ -217,6 +229,7 @@ private actor ScriptedConnection: WireConnection {
 
     func close() {
         guard !closed else { return }
+        _ = closes?.next()
         closed = true
         continuation.yield(.closed(code: 1000, reason: ""))
         continuation.finish()

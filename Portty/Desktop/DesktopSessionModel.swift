@@ -192,7 +192,7 @@ final class DesktopSessionModel {
         Task {
             for await item in items {
                 switch item {
-                case .signalOpen(let n): await relay.open(n: n)
+                case .signalOpen(let n): await relay.start(n: n)
                 case .signalSend(let n, let frame): await relay.send(n: n, frame: frame)
                 case .signalClose(let n, let code): await relay.close(n: n, code: code)
                 default: continue
