@@ -111,6 +111,11 @@ struct UnlockPresentationTests {
         #expect(line(UnlockStatus(state: .error)).text == "Couldn't unlock the Mac right now. Try again.")
     }
 
+    /// Trying again after a could-not-run answer waits for the new answer.
+    @Test func aNewSendAfterAnErrorIsUnlockingAgain() {
+        #expect(line(UnlockStatus(state: .error), after: .seconds(3), sentAgo: .seconds(1)).kind == .unlocking)
+    }
+
     /// An answer clears the send (the model drops sentAt), so the timeout never fires over it.
     @Test func anAnswerBeforeTheTimeoutWins() {
         #expect(line(UnlockStatus(state: .failed, failures: 1), after: .seconds(20)).kind == .wrong)

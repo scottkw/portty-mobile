@@ -56,21 +56,87 @@ public struct UnlockLine: Sendable, Equatable {
     public var detail: String? = nil
     /// Unlock is disabled: unlocking, retrying, reconnecting, Accessibility, a countdown or the pause.
     public var blocksUnlock = false
-    /// Failed, refused and could-not-run lines (VoiceOver hears them as alerts).
+    /// Failed, refused, could-not-run and paused lines (VoiceOver hears them as alerts).
     public var isAlert = false
-    /// What VoiceOver hears once when the line changes; it holds no ticking number, so a countdown is not re-read.
-    public var announcement: String { text }
+    /// What VoiceOver hears once when the line changes. It holds no ticking number, so a countdown is not re-read
+    /// (the Mac panel's countdown is aria-live off, with a hidden line said once).
+    public var announcement: String
 }
 
-/// The Mac unlock panel's rules (DesktopUnlockPanel.tsx at v2.0.1). Pure: time comes in as `now`.
+/// The Mac unlock panel's rules and copy, one to one (DesktopUnlockPanel.tsx at v2.0.1; the copy is the UI-SPEC's, with
+/// "..." for the Mac's ellipsis character). Pure: time comes in as `now`, so a countdown is the caller's ticking.
 public enum UnlockPresentation {
-    /// NO_ANSWER_MS (DesktopUnlockPanel.tsx line 23).
+    /// NO_ANSWER_MS (line 23): no answer this long after a send counts as a send that failed.
     public static let noAnswer: Duration = .milliseconds(8000)
 
+    // Lines 7-17.
+    public static let help = "Portty never saves it. Wrong tries count toward the Mac's own limit."
+    static let unlocking = "Unlocking..."
+    static let retrying = "Trying once more..."
+    static let wrong = "Unlock didn't work. Check the password and try again."
+    static let warnPause = "If the next try fails, Unlock pauses for 15 minutes."
+    static let capsLock = "Caps Lock is on at the Mac. Turn it off there, then try again."
+    static let unmappable = "This password has a character Portty can't type. Unlock it at the Mac instead."
+    static let accessibility = "Unlock needs Accessibility. On the Mac, allow Portty in Privacy & Security."
+    static let couldNotRun = "Couldn't unlock the Mac right now. Try again."
+    static let reconnecting = "Reconnecting..."
+    static let rateLimitHint = "You can try again in a few seconds"
+    static let pausedLead = "Unlock is paused after 3 failed tries."
+
+    /// pauseWords (lines 36-40): whole minutes rounded down, "in under 1 min" below one.
+    static func pauseWords(_ ms: Int) -> String {
+        if ms < 60000 { return "in under 1 min" }
+        let m = ms / 60000
+        return m == 1 ? "in 1 min" : "in \(m) min"
+    }
+
+    /// The panel's line rules (lines 123-155), in its order. `statusAt` is when `status` arrived (waits count down from
+    /// then); `sentAt` is the last send with no answer since (the panel's local pending and send_failed).
     public static func line(
         status: UnlockStatus?, statusAt: ContinuousClock.Instant?, sentAt: ContinuousClock.Instant?, reconnecting: Bool,
         now: ContinuousClock.Instant
     ) -> UnlockLine {
-        UnlockLine(kind: .help, text: "")
+        if reconnecting { return plain(.reconnecting, Self.reconnecting, blocks: true) }
+        let waited = statusAt.map { now - $0 } ?? .zero
+        let waitLeft = status.map { Duration.milliseconds($0.waitMs) - waited } ?? .zero
+        // The panel's local pending: true while waiting for the first answer, false once that wait ran out.
+        let pending = sentAt.map { now - $0 < noAnswer }
+        let state = status?.state
+        if state == .unavailable { return plain(.accessibility, accessibility, blocks: true) }
+        if pending == true || state == .unlocking || state == .unlocked { return plain(.unlocking, unlocking, blocks: true) }
+        if state == .retrying { return plain(.retrying, retrying, blocks: true) }
+        if pending == false || state == .error { return plain(.couldNotRun, couldNotRun, alert: true) }
+        guard let status else { return plain(.help, help) }
+        switch status.state {
+        case .failed:
+            let detail = status.failures >= 2 ? warnPause : nil
+            return UnlockLine(
+                kind: .wrong, text: wrong, detail: detail, isAlert: true,
+                announcement: detail.map { "\(wrong) \($0)" } ?? wrong)
+        case .rateLimited where waitLeft > .zero:
+            let seconds = max(1, Int((waitLeft / .seconds(1)).rounded(.up)))
+            let countdown = "Try again in \(seconds) s"
+            if status.failures >= 1 {
+                return UnlockLine(
+                    kind: .rateLimited, text: wrong, detail: countdown, blocksUnlock: true,
+                    announcement: "\(wrong) \(rateLimitHint)")
+            }
+            return UnlockLine(kind: .rateLimited, text: countdown, blocksUnlock: true, announcement: rateLimitHint)
+        case .paused where waitLeft > .zero:
+            let ms = Int((waitLeft / .milliseconds(1)).rounded(.up))
+            return UnlockLine(
+                kind: .paused, text: "\(pausedLead) Try again \(pauseWords(ms)), or unlock it at the Mac.",
+                blocksUnlock: true, isAlert: true, announcement: pausedLead)
+        case .refused:
+            return status.reason == .capsLock
+                ? plain(.capsLock, capsLock, alert: true) : plain(.unmappable, unmappable, alert: true)
+        case .idle, .rateLimited, .paused, .unavailable, .unlocking, .unlocked, .retrying, .error:
+            // A spent wait, or nothing to say: the help line.
+            return plain(.help, help)
+        }
+    }
+
+    private static func plain(_ kind: UnlockLine.Kind, _ text: String, blocks: Bool = false, alert: Bool = false) -> UnlockLine {
+        UnlockLine(kind: kind, text: text, blocksUnlock: blocks, isAlert: alert, announcement: text)
     }
 }

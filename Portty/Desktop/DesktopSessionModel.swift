@@ -448,7 +448,8 @@ final class DesktopSessionModel {
     /// The Unlock This Mac sheet's one send: the password goes to the page as this command's single argument and is
     /// not kept here (no property, no log). The page sends it on the data channel and zeroes its bytes (CONTEXT D-21).
     func sendUnlock(_ password: String) {
-        guard canUnlock, isLocked, !status.isReconnecting, !password.isEmpty else { return }
+        // The sheet's own rule, checked again: nothing goes during a countdown, the pause or a send in flight.
+        guard canUnlock, isLocked, !password.isEmpty, !unlockLine(at: .now).blocksUnlock else { return }
         // A one-string dictionary always serializes.
         let json = try! JSONSerialization.data(withJSONObject: ["password": password])
         post(ViewerOutbound.command(name: "unlock", json: String(decoding: json, as: UTF8.self)).encode())

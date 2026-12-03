@@ -11,38 +11,11 @@ struct DesktopUnlockSheet: View {
     @FocusState private var focused: Bool
     @Environment(\.scenePhase) private var scenePhase
 
-    static let help = "Portty never saves it. Wrong tries count toward the Mac's own limit."
-
-    private var busy: Bool { model.unlockSentAt != nil || model.unlockStatus?.state == .unlocking }
-
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    SecureField("Mac password", text: $password)
-                        .focused($focused)
-                        .submitLabel(.go)
-                        .onSubmit(submit)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .accessibilityIdentifier("desktop.unlock.password")
-                } footer: {
-                    Text(Self.help).font(.footnote)
-                }
-                Section {
-                    Button(action: submit) {
-                        HStack(spacing: 8) {
-                            if busy { ProgressView() }
-                            Text(busy ? "Unlocking..." : "Unlock")
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(password.isEmpty || busy)
-                    .accessibilityIdentifier("desktop.unlock.submit")
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
+            // Ticks once a second, so a rate-limit or pause countdown and the 8 s no-answer wait show without a timer.
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                form(model.unlockLine(at: .now))
             }
             .navigationTitle("Unlock This Mac")
             .navigationBarTitleDisplayMode(.inline)
@@ -62,11 +35,83 @@ struct DesktopUnlockSheet: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { password = "" }
         }
+        // A wrong password puts the user back in the field, the one place focus moves for them (the Mac panel).
+        .onChange(of: model.unlockStatusAt) {
+            if model.unlockStatus?.state == .failed { focused = true }
+        }
     }
 
-    private func submit() {
-        guard !password.isEmpty, !busy else { return }
+    private func form(_ line: UnlockLine) -> some View {
+        let busy = line.kind == .unlocking || line.kind == .retrying
+        return Form {
+            Section {
+                SecureField("Mac password", text: $password)
+                    .focused($focused)
+                    .submitLabel(.go)
+                    .onSubmit { submit(line) }
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .accessibilityIdentifier("desktop.unlock.password")
+            } footer: {
+                UnlockLineView(line: line)
+            }
+            Section {
+                Button { submit(line) } label: {
+                    HStack(spacing: 8) {
+                        if busy { ProgressView() }
+                        Text(busy ? "Unlocking..." : "Unlock")
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(password.isEmpty || line.blocksUnlock)
+                .accessibilityIdentifier("desktop.unlock.submit")
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+        }
+        // VoiceOver hears each new line once: a new Mac answer or a local change, never a countdown tick.
+        .onChange(of: [line.announcement, String(describing: model.unlockStatusAt)]) {
+            guard line.kind != .help else { return }
+            var announcement = AttributedString(line.announcement)
+            if line.isAlert { announcement.accessibilitySpeechAnnouncementPriority = .high }
+            AccessibilityNotification.Announcement(announcement).post()
+        }
+    }
+
+    private func submit(_ line: UnlockLine) {
+        guard !password.isEmpty, !line.blocksUnlock else { return }
         model.sendUnlock(password)
         password = ""
+    }
+}
+
+/// One status line under the field (two for the pause warning or a countdown under a wrong try); wraps at any size.
+private struct UnlockLineView: View {
+    let line: UnlockLine
+
+    private var icon: (name: String, role: DesktopPresentation.StatusRole)? {
+        switch line.kind {
+        case .help, .reconnecting: nil
+        case .unlocking, .retrying: ("clock", .neutral)
+        case .rateLimited: line.detail == nil ? ("clock", .neutral) : ("exclamationmark.triangle.fill", .attention)
+        case .accessibility, .couldNotRun, .wrong, .paused, .capsLock, .unmappable: ("exclamationmark.triangle.fill", .attention)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let icon {
+                    Image(systemName: icon.name).foregroundStyle(icon.role.color).accessibilityHidden(true)
+                }
+                Text(line.text)
+            }
+            if let detail = line.detail { Text(detail) }
+        }
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("desktop.unlock.status")
     }
 }
