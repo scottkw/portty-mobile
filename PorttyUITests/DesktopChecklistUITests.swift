@@ -8,6 +8,8 @@ import XCTest
 /// SAFETY: no tap, drag, swipe, pinch or typeText on "desktop.stage" or the web view. The test Mac is the developer's
 /// own Mac, so any input there acts on their real desktop. Later rows may touch the stage only after switching the
 /// screen to View Only. No screenshots either: they would hold the real Mac's screen.
+/// A locked Mac: the rows never touch the lock card, the password field or Unlock. The sheet presents itself once per
+/// lock; the rows close it with Don't Unlock, which sends nothing to the Mac.
 @MainActor
 final class DesktopChecklistUITests: XCTestCase {
     let app = XCUIApplication()
@@ -70,14 +72,27 @@ final class DesktopChecklistUITests: XCTestCase {
         let connectingFirst = opened && (status.label == "Desktop · Connecting..." || element(labelContains: "Connecting to ").exists)
         let start = Date()
         var live = false
+        var sheet = false
         while opened, Date().timeIntervalSince(start) < 30 {
-            if status.label == "Desktop · Live" { live = true; break }
+            // A locked Mac reads Locked, not Live, and presents the unlock sheet once.
+            if closeUnlockSheet() { sheet = true }
+            if status.label == "Desktop · Live" || status.label == "Desktop · Locked" { live = true; break }
             usleep(250_000)
         }
         let seconds = Int(Date().timeIntervalSince(start).rounded())
-        let ok = connectingFirst && live
+        let locked = status.label == "Desktop · Locked"
+        if locked {
+            // Give the sheet its moment, then read (never tap) the lock card.
+            let deadline = Date().addingTimeInterval(3)
+            while !sheet, Date() < deadline { if closeUnlockSheet() { sheet = true }; usleep(250_000) }
+        }
+        let card = locked && app.descendants(matching: .any)["desktop.lockCard"].waitForExistence(timeout: 3)
+        let ok = connectingFirst && live && (!locked || (sheet && card))
+        let lockNote = locked
+            ? ", Mac locked: sheet \(sheet ? "presented itself, closed with Don't Unlock" : "did not present"), lock card \(card ? "shown" : "missing")"
+            : ""
         let detail = !opened ? "desktop screen did not open"
-            : "opened into \(connectingFirst ? "Connecting" : "\"\(status.label)\""), \(live ? "Live after \(seconds) s" : "not Live after 30 s (last \"\(status.label)\")")"
+            : "opened into \(connectingFirst ? "Connecting" : "\"\(status.label)\""), \(live ? "\(locked ? "Locked" : "Live") after \(seconds) s" : "not Live after 30 s (last \"\(status.label)\")")\(lockNote)"
         report("D3", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
@@ -90,31 +105,39 @@ final class DesktopChecklistUITests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 5), "desktop screen not open")
         let sound = app.buttons["desktop.sound"]
         let muted = sound.waitForExistence(timeout: 5) && sound.label == "Unmute"
+        let locked = isLocked()
 
-        if device == "iPad" {
-            tapWhenReady(app.buttons["desktop.show"])
+        let loaded: Bool
+        if locked {
+            // Show is disabled while the Mac is locked (the Mac's barAvailability): check that, open nothing.
+            loaded = showDisabledWhileLocked()
         } else {
-            tapWhenReady(app.buttons["desktop.options"])
-            tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Show...")).firstMatch)
+            if device == "iPad" {
+                tapWhenReady(app.buttons["desktop.show"])
+            } else {
+                tapWhenReady(app.buttons["desktop.options"])
+                tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Show...")).firstMatch)
+            }
+            let displays = element(labelContains: "Displays").waitForExistence(timeout: 5)
+            let start = Date()
+            while element(labelContains: "Loading...").exists, Date().timeIntervalSince(start) < 8 { usleep(250_000) }
+            loaded = displays && !element(labelContains: "Loading...").exists
+                && !element(labelContains: "Couldn't load the list").exists && element(labelContains: "Windows").exists
+            // Closes the list without picking anything.
+            tapWhenReady(app.buttons["Done"])
         }
-        let displays = element(labelContains: "Displays").waitForExistence(timeout: 5)
-        let start = Date()
-        while element(labelContains: "Loading...").exists, Date().timeIntervalSince(start) < 8 { usleep(250_000) }
-        let loaded = displays && !element(labelContains: "Loading...").exists
-            && !element(labelContains: "Couldn't load the list").exists && element(labelContains: "Windows").exists
-        // Closes the list without picking anything.
-        tapWhenReady(app.buttons["Done"])
 
         tapWhenReady(app.buttons["desktop.options"])
         tapWhenReady(element(labelContains: "View Only"))
         var viewOnly = false
         let deadline = Date().addingTimeInterval(3)
         while Date() < deadline {
-            if status.label == "Desktop · Live · View Only" { viewOnly = true; break }
+            if status.label == (locked ? "Desktop · Locked · View Only" : "Desktop · Live · View Only") { viewOnly = true; break }
             usleep(250_000)
         }
         let ok = muted && loaded && viewOnly
-        let detail = "sound \(muted ? "starts muted" : "not muted (\"\(sound.label)\")"), Show list \(loaded ? "loaded" : "did not load"), View Only \(viewOnly ? "in the status line" : "not shown (\"\(status.label)\")")"
+        let show = locked ? (loaded ? "disabled while the Mac is locked (list not opened)" : "not disabled on a locked Mac") : (loaded ? "loaded" : "did not load")
+        let detail = "sound \(muted ? "starts muted" : "not muted (\"\(sound.label)\")"), Show list \(show), View Only \(viewOnly ? "in the status line" : "not shown (\"\(status.label)\")")"
         report("D3b", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
@@ -125,6 +148,14 @@ final class DesktopChecklistUITests: XCTestCase {
         activate()
         guard requireViewOnly("D3c") else { return }
         XCTAssertTrue(app.staticTexts["desktop.status"].waitForExistence(timeout: 5), "desktop screen not open")
+        if isLocked() {
+            // Clipboard is disabled while the Mac is locked: check that, open nothing.
+            let disabled = clipboardDisabledWhileLocked()
+            let detail = "Mac locked: Clipboard \(disabled ? "disabled as expected (popover not opened)" : "not disabled")"
+            report("D3c", disabled ? "pass" : "fail", detail)
+            XCTAssertTrue(disabled, detail)
+            return
+        }
         if device == "iPad" {
             tapWhenReady(app.buttons["desktop.clipboard"])
         } else {
@@ -246,6 +277,43 @@ final class DesktopChecklistUITests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// The unlock sheet presents itself once per lock. Closes it with Don't Unlock (sends nothing); never touches the
+    /// password field or Unlock. True when it was up.
+    @discardableResult
+    private func closeUnlockSheet() -> Bool {
+        let dont = app.buttons["Don't Unlock"]
+        guard dont.exists else { return false }
+        dont.tap()
+        _ = XCTWaiter().wait(
+            for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: dont)], timeout: 3)
+        return true
+    }
+
+    private func isLocked() -> Bool {
+        closeUnlockSheet()
+        return app.staticTexts["desktop.status"].label.contains("Locked")
+    }
+
+    /// Reads whether a Desktop Options item (iPhone) or a toolbar button (iPad) is disabled, and leaves the menu closed
+    /// with Fit to Screen, which is local. A disabled menu item keeps the menu open when tapped, so it is never tapped.
+    private func disabledWhileLocked(ipadButton: String, menuItem: String) -> Bool {
+        if device == "iPad" {
+            let button = app.buttons[ipadButton]
+            return button.waitForExistence(timeout: 5) && !button.isEnabled
+        }
+        tapWhenReady(app.buttons["desktop.options"])
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", menuItem)).firstMatch
+        let disabled = item.waitForExistence(timeout: 5) && !item.isEnabled
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fit to Screen")).firstMatch)
+        return disabled
+    }
+
+    private func showDisabledWhileLocked() -> Bool { disabledWhileLocked(ipadButton: "desktop.show", menuItem: "Show...") }
+
+    private func clipboardDisabledWhileLocked() -> Bool {
+        disabledWhileLocked(ipadButton: "desktop.clipboard", menuItem: "Clipboard...")
+    }
 
     /// Rows after D3b act only in View Only, so nothing they do can reach the real Mac as input. Otherwise the row fails
     /// without tapping anything.
