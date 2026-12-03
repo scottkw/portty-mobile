@@ -8,6 +8,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+mkdir -p build
 DD=build/dd-release
 xcodebuild build -project Portty.xcodeproj -scheme Portty -configuration Release \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" -skipPackagePluginValidation \

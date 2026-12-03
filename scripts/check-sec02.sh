@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SEC-02 source gate. Exits 1 and lists file:line for each violation, prints "SEC02 OK" otherwise.
 # Swift under Portty/ and PorttyKit/Sources/:
-#   1. a Logger call (log./logger./Self.log. ...) with an interpolation whose expression names cap, token, password,
-#      secret, authorization, payload, frame or url (any case) and does not say `privacy: .private`
+#   1. a Logger call (any receiver ending in log or logger: log., Self.desktopLog., relayLogger. ...) with an
+#      interpolation whose expression names cap, token, password, secret, authorization, payload, frame or url (any
+#      case) and does not say `privacy: .private`; any os_log call (use Logger)
 #   2. any print, debugPrint, NSLog or dump call
 #   3. a raw error interpolated with `privacy: .public` (\(error ...), String(describing: error), localizedDescription);
 #      the error's type name (String(describing: type(of: error))) is fine
@@ -44,7 +45,7 @@ report "sec02-allow without a reason" "$( (swift_grep 'sec02-allow:[[:space:]]*$
   [ -d DesktopViewer/src ] && grep -rnE 'sec02-allow:[[:space:]]*$' DesktopViewer/src 2>/dev/null) || true)"
 
 # 1: walk each interpolation \( ... ) with balanced parentheses.
-report "secret-named value logged without privacy: .private" "$(swift_grep '\blog(ger)?\.(log|trace|debug|info|notice|warning|error|critical|fault)\(' | allowed | awk '
+report "secret-named value logged without privacy: .private" "$(swift_grep '\b[A-Za-z_]*[Ll]og(ger)?\.(log|trace|debug|info|notice|warning|error|critical|fault)\(' | allowed | awk '
   {
     line = $0; rest = $0
     while ((i = index(rest, "\\(")) > 0) {
@@ -58,6 +59,9 @@ report "secret-named value logged without privacy: .private" "$(swift_grep '\blo
       if (tolower(expr) ~ /(cap|token|password|secret|authorization|payload|frame|url)/ && expr !~ /privacy: *\.private/) { print line; next }
     }
   }')"
+
+# os_log's format arguments are not \( ) interpolations, so rule 1's walk cannot read them: refuse it outright.
+report "os_log is not allowed (use Logger)" "$(swift_grep '\bos_log\(' | allowed)"
 
 report "print, debugPrint, NSLog or dump" "$(swift_grep '(^|[^A-Za-z0-9_.])(print|debugPrint|NSLog|dump)\(' | allowed)"
 
