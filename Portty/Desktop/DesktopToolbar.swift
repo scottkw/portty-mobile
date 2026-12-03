@@ -60,11 +60,11 @@ struct DesktopToolbar: ToolbarContent {
                 }
                 .disabled(model.rights?.control != true || Self.controlReason(model) != nil)
             }
-            Picker("Touch", selection: Binding(get: { model.touchMode }, set: { model.setTouchMode($0) })) {
-                Text("Trackpad").tag(DesktopTouchMode.trackpad)
-                Text("Direct Touch").tag(DesktopTouchMode.direct)
+            // Toggles as in Mode: an inline Picker in a Menu renders no "Touch" header, even inside a Section.
+            Section("Touch") {
+                Toggle("Trackpad", isOn: touchBinding(.trackpad))
+                Toggle("Direct Touch", isOn: touchBinding(.direct))
             }
-            .pickerStyle(.inline)
             if compact, !picker.hidden {
                 Button { showingSurfaces = true } label: {
                     Label("Show...", systemImage: "display")
@@ -118,6 +118,10 @@ struct DesktopToolbar: ToolbarContent {
 
     private func modeBinding(_ mode: DesktopControlMode) -> Binding<Bool> {
         Binding(get: { model.mode == mode }, set: { if $0 { model.setMode(mode) } })
+    }
+
+    private func touchBinding(_ mode: DesktopTouchMode) -> Binding<Bool> {
+        Binding(get: { model.touchMode == mode }, set: { if $0 { model.setTouchMode(mode) } })
     }
 }
 

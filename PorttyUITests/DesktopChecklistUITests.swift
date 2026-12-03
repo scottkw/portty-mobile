@@ -180,6 +180,35 @@ final class DesktopChecklistUITests: XCTestCase {
         XCTAssertTrue(ok, detail)
     }
 
+    /// Desktop Options > Touch lists both modes and a switch shows its toast. In View Only, menu items only: the stage is
+    /// never touched. Ends back on Trackpad, since the choice is remembered on this Simulator.
+    func testD3d_TouchMode() {
+        activate()
+        let status = app.staticTexts["desktop.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "desktop screen not open")
+        if !status.label.hasSuffix("View Only") {
+            tapWhenReady(app.buttons["desktop.options"])
+            tapWhenReady(element(labelContains: "View Only"))
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline, !status.label.hasSuffix("View Only") { usleep(250_000) }
+        }
+        guard requireViewOnly("D3d") else { return }
+        func pick(_ item: String, toast: String) -> (listed: Bool, toasted: Bool) {
+            tapWhenReady(app.buttons["desktop.options"])
+            let both = element(labelContains: "Direct Touch").waitForExistence(timeout: 5)
+                && element(labelContains: "Trackpad").exists && app.staticTexts["Touch"].exists
+            tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", item)).firstMatch)
+            return (both, element(labelContains: toast).waitForExistence(timeout: 2))
+        }
+        let direct = pick("Direct Touch", toast: "Direct touch: tap where you want to click.")
+        let trackpad = pick("Trackpad", toast: "Trackpad: drag to move the pointer, tap to click.")
+        let viewOnly = status.label.hasSuffix("View Only")
+        let ok = direct.listed && direct.toasted && trackpad.toasted && viewOnly
+        let detail = "Touch section \(direct.listed ? "lists Trackpad and Direct Touch" : "missing"), Direct Touch toast \(direct.toasted ? "shown" : "not shown"), Trackpad toast \(trackpad.toasted ? "shown" : "not shown"), \(viewOnly ? "still View Only" : "not View Only")"
+        report("D3d", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
     func testD4_BackToMacs() {
         activate()
         let back = app.navigationBars.buttons["BackButton"].exists
