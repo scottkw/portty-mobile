@@ -1,6 +1,7 @@
 import Foundation
 import OSLog
 import PorttyKit
+import SwiftUI
 import Testing
 @testable import Portty
 
@@ -170,6 +171,169 @@ struct DesktopUnlockTests {
         }
         #expect(sawMarker, "the marker was not read back: the scan proves nothing")
         #expect(!leaked)
+    }
+
+    // MARK: Privacy cover (D-22, U-07: the app-switcher snapshot; the snapshot itself is a device row in 03-18)
+
+    @Test func theCoverShowsOnlyWithTheSheetUpAndTheSceneNotActive() {
+        #expect(DesktopPrivacyCover.shows(unlockSheet: true, phase: .inactive))
+        #expect(DesktopPrivacyCover.shows(unlockSheet: true, phase: .background))
+        #expect(!DesktopPrivacyCover.shows(unlockSheet: true, phase: .active))
+        // O-1 default: the desktop alone is never covered.
+        for phase in [ScenePhase.active, .inactive, .background] {
+            #expect(!DesktopPrivacyCover.shows(unlockSheet: false, phase: phase))
+        }
+    }
+
+    /// The cover is its own window above alerts (so above the presented sheet and the video layer): opaque system
+    /// background, a lock glyph and no text; raised once per scene and released when hidden.
+    @Test func theCoverIsAnOpaqueLockWindowAboveAlertsAndIsReleased() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let cover = DesktopPrivacyCover.Cover()
+        cover.set(true, in: scene)
+        let window = try #require(cover.window)
+        #expect(!window.isHidden)
+        #expect(window.windowScene === scene)
+        #expect(window.windowLevel > .alert)
+        let root = try #require(window.rootViewController?.view)
+        #expect(root.backgroundColor == .systemBackground)
+        let images = root.subviews.compactMap { $0 as? UIImageView }
+        #expect(images.count == 1)
+        #expect(images.first?.image?.isSymbolImage == true)
+        #expect(images.first?.tintColor == .secondaryLabel)
+        #expect(!root.subviews.contains { $0 is UILabel })
+
+        cover.set(true, in: scene)
+        #expect(cover.window === window)
+        cover.set(false, in: scene)
+        #expect(cover.window == nil)
+        #expect(window.isHidden)
+    }
+
+    @Observable final class CoverFlags {
+        var shown = false
+        var present = true
+    }
+
+    /// The cover as DesktopScreen places it: an invisible background view that finds its own window scene.
+    private struct CoverHarness: View {
+        let flags: CoverFlags
+        var body: some View {
+            if flags.present { Color.clear.background(DesktopPrivacyCover(shown: flags.shown)) }
+        }
+    }
+
+    @Test func theBackgroundViewRaisesTheCoverInItsSceneAndReleasesItWhenGone() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let covers = { scene.windows.filter { $0.windowLevel == .alert + 1 && !$0.isHidden } }
+        let flags = CoverFlags()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: CoverHarness(flags: flags))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(covers().isEmpty)
+        flags.shown = true
+        #expect(await wait { covers().count == 1 })
+        flags.shown = false
+        #expect(await wait { covers().isEmpty })
+        flags.shown = true
+        #expect(await wait { covers().count == 1 })
+        // The screen going away releases it (dismantle).
+        flags.present = false
+        #expect(await wait { covers().isEmpty })
+    }
+
+    @Observable final class Phase {
+        var value = ScenePhase.active
+    }
+
+    /// The real sheet in a real window, with the scene phase injected: what a person sees in the field.
+    private struct SheetHarness: View {
+        let model: DesktopSessionModel
+        let phase: Phase
+        var body: some View {
+            if model.showingUnlock { DesktopUnlockSheet(model: model).environment(\.scenePhase, phase.value) }
+        }
+    }
+
+    private static func showSheet(_ model: DesktopSessionModel, _ phase: Phase) throws -> UIWindow {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: SheetHarness(model: model, phase: phase))
+        window.makeKeyAndVisible()
+        return window
+    }
+
+    private static func field(in view: UIView) -> UITextField? {
+        if let field = view as? UITextField { return field }
+        for sub in view.subviews { if let field = field(in: sub) { return field } }
+        return nil
+    }
+
+    /// Finds the sheet's field and types the fake password into it.
+    private func typeFake(in window: UIWindow) async throws -> UITextField {
+        #expect(await wait { Self.field(in: window) != nil })
+        let field = try #require(Self.field(in: window))
+        #expect(field.isSecureTextEntry)
+        _ = field.becomeFirstResponder()
+        field.insertText(Self.fake)
+        let typed = field.text == Self.fake
+        #expect(typed)
+        return field
+    }
+
+    private func fieldIsEmpty(_ window: UIWindow) async -> Bool {
+        await wait { Self.field(in: window)?.text?.isEmpty == true }
+    }
+
+    @Test func theFieldEmptiesWhenTheSceneGoesInactiveOrToTheBackground() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        let phase = Phase()
+        let window = try Self.showSheet(model, phase)
+        defer { window.isHidden = true }
+
+        _ = try await typeFake(in: window)
+        phase.value = .inactive
+        #expect(await fieldIsEmpty(window))
+
+        phase.value = .active
+        _ = try await typeFake(in: window)
+        phase.value = .background
+        #expect(await fieldIsEmpty(window))
+        #expect(posted.unlocks.isEmpty)
+    }
+
+    @Test func submitSendsOnceAndEmptiesTheField() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        let window = try Self.showSheet(model, Phase())
+        defer { window.isHidden = true }
+
+        let field = try await typeFake(in: window)
+        field.insertText("\n")  // what the keyboard's Return key sends
+        #expect(await fieldIsEmpty(window))
+        #expect(posted.unlocks.count == 1)
+        let carried = posted.unlocks.first?["password"] as? String == Self.fake
+        #expect(carried)
+    }
+
+    /// Don't Unlock and a swipe down both only set showingUnlock false; the field is empty when the sheet comes back.
+    @Test func closingTheSheetLeavesAnEmptyFieldNextTime() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        let window = try Self.showSheet(model, Phase())
+        defer { window.isHidden = true }
+
+        _ = try await typeFake(in: window)
+        model.showingUnlock = false
+        #expect(await wait { Self.field(in: window) == nil })
+        model.showingUnlock = true
+        #expect(await wait { Self.field(in: window) != nil })
+        #expect(await fieldIsEmpty(window))
+        #expect(posted.unlocks.isEmpty)
     }
 
     // MARK: Status lines (the rules themselves are PorttyKit UnlockPresentationTests)

@@ -124,6 +124,9 @@ struct DesktopScreen: View {
                 DesktopFinalView(content: final, perform: perform)
             }
         }
+        // Hides the unlock sheet and the Mac's screen from the app-switcher snapshot (D-22).
+        .background(DesktopPrivacyCover(
+            shown: DesktopPrivacyCover.shows(unlockSheet: model?.showingUnlock ?? false, phase: scenePhase)))
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
                 if let hud = model?.zoomHUD {
