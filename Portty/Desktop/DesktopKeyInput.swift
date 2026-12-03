@@ -6,7 +6,10 @@ import UIKit
 /// Only the Keyboard toggle and the key row's Hide key show or hide it; a stage tap never does (taps are clicks).
 /// It sends small typed commands through the model; the page encodes them (RESEARCH Finding 9).
 final class DesktopKeyInput: UIView, UIKeyInput {
-    private weak var model: DesktopSessionModel?
+    private(set) weak var model: DesktopSessionModel?
+    /// One-shot Ctrl, Opt and Cmd from the key row; the next key or character takes them all.
+    private(set) var modifiers = DesktopModifierState()
+    private(set) lazy var keyRow = DesktopKeyRow(input: self)
 
     init(model: DesktopSessionModel) {
         self.model = model

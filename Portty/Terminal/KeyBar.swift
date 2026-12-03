@@ -110,12 +110,17 @@ final class KeyButton: UIButton {
     private(set) var showsPressed = false { didSet { refresh() } }
     private var pressedAt: CFTimeInterval = 0
 
-    init(key: KeyBarKey?) {
+    convenience init(key: KeyBarKey?) {
+        self.init(key: key, face: Self.face(key))
+    }
+
+    /// A key with its own face (legend, SF Symbol, VoiceOver label, width): the desktop key row's keys (key nil).
+    init(key: KeyBarKey?, face: (String, String?, String, CGFloat)) {
         self.key = key
         super.init(frame: .zero)
         layer.cornerRadius = 6
         layer.cornerCurve = .continuous
-        let (legend, symbol, label, width) = Self.face(key)
+        let (legend, symbol, label, width) = face
         if let symbol {
             let config = UIImage.SymbolConfiguration(textStyle: .footnote).applying(UIImage.SymbolConfiguration(weight: .semibold))
             setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)

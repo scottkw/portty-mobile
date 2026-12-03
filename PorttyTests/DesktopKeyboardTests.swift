@@ -103,4 +103,114 @@ struct DesktopKeyboardTests {
         #expect([down.symbol, down.label] == ["keyboard", "Show Keyboard"])
         #expect([up.symbol, up.label] == ["keyboard.chevron.compact.down", "Hide Keyboard"])
     }
+
+    // MARK: Key row (Task 2)
+
+    private static func tap(_ button: UIButton) { button.sendActions(for: .touchUpInside) }
+    private static func mods(_ command: [String: Any]) -> [String] { command["mods"] as? [String] ?? [] }
+
+    @Test func escAndTabCarryTheArmedModifiersWhichThenDisarm() async throws {
+        let (model, posted) = try await Self.model()
+        let input = DesktopKeyInput(model: model)
+        let row = input.keyRow
+        Self.tap(row.button(for: .ctrl))
+        #expect(row.button(for: .ctrl).isArmed)
+        Self.tap(row.button(for: .escape))
+        Self.tap(row.button(for: .tab))
+        #expect(posted.input.map { $0["code"] as? String } == ["Escape", "Tab"])
+        #expect(posted.input.map(Self.mods) == [["ControlLeft"], []])
+        #expect(!row.button(for: .ctrl).isArmed)
+    }
+
+    @Test func theArrowsSendArrowKeys() async throws {
+        let (model, posted) = try await Self.model()
+        let input = DesktopKeyInput(model: model)
+        for key in [DesktopRowKey.left, .up, .down, .right] { Self.tap(input.keyRow.button(for: key)) }
+        #expect(posted.input.map { $0["code"] as? String } == ["ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"])
+    }
+
+    /// Cmd armed and then typing v sends Cmd+V (the page makes the chord), once, and Cmd disarms.
+    @Test func cmdArmedThenTypingVSendsVWithMetaOnceAndDisarms() async throws {
+        let (model, posted) = try await Self.model()
+        let input = DesktopKeyInput(model: model)
+        let cmd = input.keyRow.button(for: .cmd)
+        Self.tap(cmd)
+        #expect(cmd.accessibilityValue == "armed")
+        #expect(cmd.accessibilityTraits.contains(.selected))
+        input.insertText("v")
+        input.insertText("x")
+        #expect(posted.input.map { $0["s"] as? String } == ["v", "x"])
+        #expect(posted.input.map(Self.mods) == [["MetaLeft"], []])
+        #expect(!cmd.isArmed)
+        #expect(cmd.accessibilityValue == nil)
+    }
+
+    @Test func severalModifiersGoTogetherAndBackspaceConsumesThem() async throws {
+        let (model, posted) = try await Self.model()
+        let input = DesktopKeyInput(model: model)
+        Self.tap(input.keyRow.button(for: .opt))
+        Self.tap(input.keyRow.button(for: .cmd))
+        Self.tap(input.keyRow.button(for: .ctrl))
+        // Tapping an armed key disarms it.
+        Self.tap(input.keyRow.button(for: .ctrl))
+        input.deleteBackward()
+        #expect(posted.input.map { $0["code"] as? String } == ["Backspace"])
+        #expect(posted.input.map(Self.mods) == [["AltLeft", "MetaLeft"]])
+    }
+
+    @Test func theKeyRowIsTheAccessoryOnlyInControl() async throws {
+        let (model, _) = try await Self.model()
+        let input = DesktopKeyInput(model: model)
+        #expect(input.inputAccessoryView === input.keyRow)
+        model.setMode(.view)
+        #expect(input.inputAccessoryView == nil)
+    }
+
+    /// The Hide key resigns the responder, and the keyboard going down disarms (nothing waits for a key that can't come).
+    @Test func theHideKeyResignsAndDisarms() async throws {
+        let (model, _) = try await Self.model()
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        let input = DesktopKeyInput(model: model)
+        window.addSubview(input)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        #expect(input.becomeFirstResponder())
+        #expect(model.keyboardUp)
+        Self.tap(input.keyRow.button(for: .cmd))
+        Self.tap(input.keyRow.hideButton)
+        #expect(!input.isFirstResponder)
+        #expect(!model.keyboardUp)
+        #expect(!input.keyRow.button(for: .cmd).isArmed)
+    }
+
+    /// UI-SPEC order and VoiceOver labels: Esc, Tab, Ctrl, Opt, Cmd, the arrows, Send Keys, then the pinned Hide key.
+    @Test func theKeysAreInTheFixedOrderWithTheirLabels() async throws {
+        let (model, _) = try await Self.model()
+        let row = DesktopKeyInput(model: model).keyRow
+        #expect(DesktopKeyRow.height == 52)
+        #expect(row.rowButtons.map(\.accessibilityLabel) == [
+            "Escape", "Tab", "Control", "Option", "Command", "Left Arrow", "Up Arrow", "Down Arrow", "Right Arrow",
+            "Send Keys",
+        ])
+        #expect(row.hideButton.accessibilityLabel == "Hide Keyboard")
+    }
+
+    /// UI-SPEC backstop (overflow): on 320 to 393 pt wide iPhones the row scrolls, the Hide key stays pinned inside the
+    /// bar, and no key is clipped or shrunk.
+    @Test(arguments: [320.0, 375.0, 393.0])
+    func onNarrowIPhonesTheRowScrollsAndNoKeyShrinks(width: Double) async throws {
+        let (model, _) = try await Self.model()
+        let row = DesktopKeyInput(model: model).keyRow
+        row.frame = CGRect(x: 0, y: 0, width: width, height: DesktopKeyRow.height)
+        row.layoutIfNeeded()
+        let widths: [CGFloat] = [40, 40, 40, 40, 40, 36, 36, 36, 36, 44]
+        #expect(row.rowButtons.map(\.frame.width) == widths)
+        #expect(row.rowButtons.allSatisfy { $0.frame.height == 44 })
+        #expect(row.hideButton.frame.size == CGSize(width: 44, height: 44))
+        #expect(row.hideButton.frame.maxX <= width - 4)
+        // Keys and gaps are wider than the space left of the Hide key, so the row scrolls rather than shrinking.
+        #expect(row.scrollView.contentSize.width > row.scrollView.bounds.width)
+        #expect(row.scrollView.frame.maxX <= row.hideButton.frame.minX)
+    }
 }

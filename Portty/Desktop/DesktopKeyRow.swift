@@ -1,0 +1,126 @@
+import PorttyKit
+import UIKit
+
+/// The desktop key row's keys, in their fixed order (UI-SPEC Keyboard and key row).
+enum DesktopRowKey: CaseIterable {
+    case escape, tab, ctrl, opt, cmd, left, up, down, right
+
+    /// The KeyboardEvent code it taps; nil for the one-shot modifiers.
+    var code: String? {
+        switch self {
+        case .escape: "Escape"
+        case .tab: "Tab"
+        case .left: "ArrowLeft"
+        case .up: "ArrowUp"
+        case .down: "ArrowDown"
+        case .right: "ArrowRight"
+        case .ctrl, .opt, .cmd: nil
+        }
+    }
+
+    var modifier: DesktopModifiers? {
+        switch self {
+        case .ctrl: .ctrl
+        case .opt: .opt
+        case .cmd: .cmd
+        default: nil
+        }
+    }
+
+    /// Legend, SF Symbol, VoiceOver label and width (UI-SPEC Spacing exceptions, Accessibility).
+    var face: (String, String?, String, CGFloat) {
+        switch self {
+        case .escape: ("Esc", nil, "Escape", 40)
+        case .tab: ("Tab", nil, "Tab", 40)
+        case .ctrl: ("Ctrl", nil, "Control", 40)
+        case .opt: ("Opt", nil, "Option", 40)
+        case .cmd: ("Cmd", nil, "Command", 40)
+        case .left: ("", "arrow.left", "Left Arrow", 36)
+        case .up: ("", "arrow.up", "Up Arrow", 36)
+        case .down: ("", "arrow.down", "Down Arrow", 36)
+        case .right: ("", "arrow.right", "Right Arrow", 36)
+        }
+    }
+}
+
+/// The soft keyboard's accessory row (UI-SPEC Keyboard and key row): Esc, Tab, one-shot Ctrl, Opt and Cmd, the arrows
+/// and Send Keys in a horizontally scrolling row, plus the pinned Hide Keyboard key. Laid out like the terminal's KeyBar,
+/// with its KeyButton look and 100 ms pressed fill, on the system keyboard material.
+final class DesktopKeyRow: UIInputView {
+    static let height: CGFloat = 52
+
+    private weak var input: DesktopKeyInput?
+    let scrollView = UIScrollView()
+    private var keys: [(DesktopRowKey, KeyButton)] = []
+    let sendKeysButton = KeyButton(key: nil, face: ("", "command.square", "Send Keys", 44))
+    let hideButton = KeyButton(key: nil)
+
+    init(input: DesktopKeyInput) {
+        self.input = input
+        super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height), inputViewStyle: .keyboard)
+        autoresizingMask = .flexibleWidth
+        // Legends cap at xxxLarge so the bar keeps 52 pt; the keys carry full VoiceOver labels.
+        maximumContentSizeCategory = .extraExtraExtraLarge
+
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        let stack = UIStackView()
+        stack.axis = .horizontal
+        stack.spacing = 4
+        stack.alignment = .center
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(stack)
+        addSubview(scrollView)
+
+        for key in DesktopRowKey.allCases {
+            let button = KeyButton(key: nil, face: key.face)
+            button.accessibilityIdentifier = "desktop.keyrow.\(key)"
+            button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
+            stack.addArrangedSubview(button)
+            keys.append((key, button))
+        }
+        sendKeysButton.accessibilityIdentifier = "desktop.keyrow.sendKeys"
+        stack.addArrangedSubview(sendKeysButton)
+        hideButton.addTarget(self, action: #selector(hideKeyboard), for: .touchUpInside)
+        // The toolbar's keyboard toggle has the same label; UI tests tell them apart by this.
+        hideButton.accessibilityIdentifier = "desktop.keyrow.hide"
+        hideButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hideButton)
+
+        let content = scrollView.contentLayoutGuide
+        NSLayoutConstraint.activate([
+            scrollView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            scrollView.topAnchor.constraint(equalTo: topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: hideButton.leadingAnchor, constant: -4),
+            hideButton.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -4),
+            hideButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 4),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -4),
+            stack.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor, constant: -8),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func button(for key: DesktopRowKey) -> KeyButton {
+        keys.first { $0.0 == key }!.1
+    }
+
+    /// The scrolling keys in order, Send Keys last (the Hide key is pinned outside them).
+    var rowButtons: [KeyButton] { keys.map(\.1) + [sendKeysButton] }
+
+    /// The armed fill follows the responder's one-shot state.
+    func refreshArmed(_ state: DesktopModifierState) {
+        for (key, button) in keys {
+            if let modifier = key.modifier { button.isArmed = state.armed.contains(modifier) }
+        }
+    }
+
+    @objc private func keyTapped(_ sender: KeyButton) {}
+
+    @objc private func hideKeyboard() {}
+}

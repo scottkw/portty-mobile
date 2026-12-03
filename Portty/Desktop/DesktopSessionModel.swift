@@ -353,13 +353,13 @@ final class DesktopSessionModel {
     }
 
     /// Typed text from the soft keyboard; the page encodes it (CONTEXT D-13).
-    func sendText(_ text: String) {
-        sendInput("text", ["s": text])
+    func sendText(_ text: String, mods: DesktopModifiers = []) {
+        sendInput("text", ["s": text, "mods": mods.codes])
     }
 
-    /// One key tap (Backspace, Return); the page encodes it.
-    func sendKey(_ code: String) {
-        sendInput("key", ["code": code])
+    /// One key tap (Backspace, Return, the key row's keys) with the armed modifiers; the page encodes it.
+    func sendKey(_ code: String, mods: DesktopModifiers = []) {
+        sendInput("key", ["code": code, "mods": mods.codes])
     }
 
     /// Keys only in Control; the page's own gate also drops them while locked or not streaming.
