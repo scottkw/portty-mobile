@@ -39,6 +39,10 @@ function startClient() {
     if (s.kind !== 'streaming') stage.lose()
     fire({ t: 'event', e: 'status', d: { s: s.kind } })
   })
+  // The Mac's state message (already reduced to its enum by the client), for native's stage cards.
+  c.on('state', (m) => {
+    if (c === client) fire({ t: 'event', e: 'state', d: { s: m.state } })
+  })
   c.start()
 }
 

@@ -16,8 +16,8 @@ final class DesktopSessionModel {
         case reconnecting
         /// 30 s without a picture (the page's own clock); the page keeps retrying.
         case unreachable
-        /// The page stopped on a fixed outcome and never retries on its own.
-        case final(DesktopPageStatus)
+        /// A fixed outcome: the page is suspended and nothing retries until Try Again.
+        case final(DesktopFinalState)
 
         var isReconnecting: Bool { self == .reconnecting || self == .unreachable }
     }
@@ -26,6 +26,8 @@ final class DesktopSessionModel {
     /// The page decoded a frame of the current stream (its `picture` event).
     private(set) var hasPicture = false
     private(set) var probe: ViewerProbe?
+    /// The Mac's last state message on this connection (stage cards).
+    private(set) var macState: DesktopMacState?
     /// When the current reconnecting episode began; the screen shows "Still trying." 20 s after it.
     private(set) var reconnectingSince: ContinuousClock.Instant?
     /// Set by the screen 20 s after reconnectingSince; cleared when the episode ends.
@@ -101,12 +103,10 @@ final class DesktopSessionModel {
         case .signalSend, .signalClose:
             signals.continuation.yield(message)
         case .check:
-            // The relay already re-minted once on the first 401 (CONTEXT D-06): a 401 here is the second refusal.
-            if case .handshakeRefused(status: 401?, _) = await relay.lastOpenFailure {
-                enterFinal(.tokenRejected)
-                return "token"
-            }
-            return "retry"
+            // Answered from the last open failure, never from the Mac's /desktop/check (D-05 reconciled).
+            guard let failure = await relay.lastOpenFailure else { return DesktopCheckVerdict.retry.rawValue }
+            if let final = DesktopOpenVerdict.final(for: failure) { enterFinal(final) }
+            return DesktopOpenVerdict.check(for: failure).rawValue
         case .beforeRedial:
             // A final state never redials on its own (CONTEXT D-06, D-07).
             return isFinal ? "stop" : "go"
@@ -125,6 +125,11 @@ final class DesktopSessionModel {
 
     private func forward(_ event: ViewerOutbound) {
         post(event.encode())
+        // The page ends its own loop on 4401 and 4410 but retries 4429; a final close stops it either way.
+        if case .signalClosed(_, let code) = event,
+           let final = DesktopOpenVerdict.final(forClose: DesktopClose(code: code, reason: "")) {
+            enterFinal(final)
+        }
     }
 
     private func apply(event name: String, json: String) {
@@ -148,11 +153,15 @@ final class DesktopSessionModel {
                 setStatus(.live)
             case .reconnecting: setStatus(.reconnecting)
             case .unreachable: setStatus(.unreachable)
-            case .tokenRejected, .desktopOff, .otherAccount: enterFinal(page)
+            case .tokenRejected: enterFinal(.refused)
+            case .desktopOff: enterFinal(.desktopOff)
+            case .otherAccount: enterFinal(.otherAccount)
             case .unknown: break
             }
         case .picture(let on):
             hasPicture = on
+        case .state(let state):
+            macState = state
         case .needsPlay:
             // The page's play() was refused; WebKit runs native's call into the page as a user gesture, so play now starts.
             post(ViewerOutbound.command(name: "play", json: "{}").encode())
@@ -166,16 +175,17 @@ final class DesktopSessionModel {
     /// Try Again on a final state: one new connection attempt from a fresh page client (UI-SPEC Final states).
     func tryAgain() {
         guard isFinal else { return }
+        macState = nil
         setStatus(.connecting)
         post(ViewerOutbound.command(name: "resume", json: "{}").encode())
     }
 
     /// The page stops for good: suspend drops its client, so nothing redials and Try Again's resume builds a new one.
-    private func enterFinal(_ page: DesktopPageStatus) {
+    private func enterFinal(_ final: DesktopFinalState) {
         guard !isFinal else { return }
         hasPicture = false
         backOnline = false
-        setStatus(.final(page))
+        setStatus(.final(final))
         post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
     }
 
@@ -196,6 +206,7 @@ final class DesktopSessionModel {
             post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
             hasPicture = false
             backOnline = false
+            macState = nil
             setStatus(.connecting)
         case .active:
             if suspended {

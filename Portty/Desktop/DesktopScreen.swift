@@ -23,7 +23,8 @@ struct DesktopScreen: View {
     private var presentation: DesktopPresentation {
         DesktopPresentation.make(
             status: model?.status ?? .connecting, hasPicture: model?.hasPicture ?? false,
-            stillTrying: model?.stillTrying ?? false, backOnline: model?.backOnline ?? false, macName: host.displayName)
+            stillTrying: model?.stillTrying ?? false, backOnline: model?.backOnline ?? false, macName: host.displayName,
+            macState: model?.macState)
     }
 
     private var transition: AnyTransition {
@@ -45,6 +46,12 @@ struct DesktopScreen: View {
             }
             if presentation.showsConnectingCard {
                 ConnectingCard(text: presentation.connectingText)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+            }
+            if let card = presentation.stageCard {
+                // A frozen last frame is dimmed under the card (UI-SPEC colour rules).
+                if model?.hasPicture == true { Color.black.opacity(0.5).ignoresSafeArea() }
+                DesktopStageCardView(card: card)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
             }
             // Over the stage, not instead of it: the web view stays so Try Again can resume the page.

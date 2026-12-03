@@ -26,6 +26,33 @@ public enum DesktopPageStatus: Sendable, Equatable {
     }
 }
 
+/// The Mac's desktop state (the protocol's `state` message, manager.go State), as the page forwards it.
+public enum DesktopMacState: Sendable, Equatable {
+    case off
+    case needsPermission
+    case awaitingApproval
+    case displayAsleep
+    case locked
+    case idle
+    case streaming
+    case capturePaused
+    case unknown(String)
+
+    public init(kind: String) {
+        switch kind {
+        case "off": self = .off
+        case "needs_permission": self = .needsPermission
+        case "awaiting_approval": self = .awaitingApproval
+        case "display_asleep": self = .displayAsleep
+        case "locked": self = .locked
+        case "idle": self = .idle
+        case "streaming": self = .streaming
+        case "capture_paused": self = .capturePaused
+        default: self = .unknown(kind)
+        }
+    }
+}
+
 /// The page's debug probe (DEBUG builds only): what the web view's WebRTC sees.
 public struct ViewerProbe: Decodable, Sendable, Equatable {
     public let secure: Bool
@@ -48,6 +75,8 @@ public enum ViewerEvent: Sendable, Equatable {
     case picture(Bool)
     /// The page's `play()` was refused; native answers with the play command.
     case needsPlay
+    /// The Mac's state message; plan 03-10 consumes `locked`.
+    case state(DesktopMacState)
     case probe(ViewerProbe)
     /// An event name this build does not handle. Ignored; its payload is never kept or logged.
     case unknown(String)
@@ -66,6 +95,9 @@ public enum ViewerEvent: Sendable, Equatable {
             return .picture(on.boolValue)
         case "needsPlay":
             return .needsPlay
+        case "state":
+            guard let kind = fields["s"] as? String else { throw .malformed }
+            return .state(DesktopMacState(kind: kind))
         case "probe":
             guard let probe = try? JSONDecoder().decode(ViewerProbe.self, from: data) else { throw .malformed }
             return .probe(probe)

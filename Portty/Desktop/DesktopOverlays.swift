@@ -19,6 +19,14 @@ struct DesktopPresentation: Equatable {
         let secondary: Action?
     }
 
+    /// A Mac state shown instead of a picture (UI-SPEC Stage cards); no buttons.
+    struct StageCard: Equatable {
+        let icon: String
+        let role: StatusRole
+        let title: String
+        let body: String
+    }
+
     /// Line 2 of the principal title is "Desktop · {statusWord}".
     let statusWord: String
     let dotRole: StatusRole
@@ -26,6 +34,7 @@ struct DesktopPresentation: Equatable {
     let showsConnectingCard: Bool
     let connectingText: String
     let finalContent: FinalContent?
+    let stageCard: StageCard?
 
     static let reconnecting = Banner(
         title: "Reconnecting...", body: "The picture comes back when the Mac answers.", role: .attention)
@@ -34,7 +43,8 @@ struct DesktopPresentation: Equatable {
     static let backOnline = Banner(title: "Back online", body: nil, role: .good)
 
     static func make(
-        status: DesktopSessionModel.Status, hasPicture: Bool, stillTrying: Bool, backOnline: Bool, macName: String
+        status: DesktopSessionModel.Status, hasPicture: Bool, stillTrying: Bool, backOnline: Bool, macName: String,
+        macState: DesktopMacState? = nil
     ) -> DesktopPresentation {
         var word: String
         var role: StatusRole
@@ -57,23 +67,64 @@ struct DesktopPresentation: Equatable {
             // shortcut: plan 03-09 replaces this banner with the Can't reach and No picture cards.
             (word, role) = ("Can't reach", .attention)
             banner = Self.stillTrying
-        case .final(let page):
-            // shortcut: desktop off and account mismatch show only the status word until 03-08 Task 2 adds their content.
-            role = .neutral
-            switch page {
-            case .otherAccount: word = "Account mismatch"
-            case .desktopOff: word = "Desktop off"
-            default:
-                (word, role) = ("Couldn't open", .attention)
-                final = FinalContent(
-                    icon: "exclamationmark.triangle.fill", role: .attention, title: "Couldn't open this desktop",
-                    body: "The Mac didn't accept this device. Try again. If it keeps happening, quit and reopen Portty on the Mac.",
-                    primary: .tryAgain, secondary: .backToMacs)
-            }
+        case .final(let state):
+            let content = finalContent(state, macName: macName)
+            (word, role, final) = (content.word, content.final.role, content.final)
         }
+        let stage = final == nil ? macState.flatMap(stageCard) : nil
+        if stage != nil { card = false }
         return DesktopPresentation(
             statusWord: word, dotRole: role, banner: banner, showsConnectingCard: card,
-            connectingText: "Connecting to \(macName)...", finalContent: final)
+            connectingText: "Connecting to \(macName)...", finalContent: final, stageCard: stage)
+    }
+
+    private static func finalContent(_ state: DesktopFinalState, macName: String) -> (word: String, final: FinalContent) {
+        switch state {
+        case .desktopOff:
+            ("Desktop off", FinalContent(
+                icon: "display", role: .neutral, title: "Desktop turned off on \(macName)",
+                body: "Turn on Always-available desktop in Portty on the Mac, under Settings, then Sharing, then open it again.",
+                primary: .backToMacs, secondary: nil))
+        case .tooManyViewers:
+            ("Too many viewers", FinalContent(
+                icon: "person.3.fill", role: .neutral, title: "Too many viewers",
+                body: "\(macName)'s desktop already has as many viewers as it allows. Close it on another device, then try again.",
+                primary: .tryAgain, secondary: .backToMacs))
+        case .otherAccount:
+            ("Account mismatch", FinalContent(
+                icon: "person.crop.circle.badge.exclamationmark", role: .attention, title: "Different Tailscale account",
+                body: "This Mac only accepts devices signed in to the same Tailscale account. Sign in to the same account in the Tailscale app, then try again.",
+                primary: .tryAgain, secondary: .backToMacs))
+        case .refused:
+            ("Couldn't open", FinalContent(
+                icon: "exclamationmark.triangle.fill", role: .attention, title: "Couldn't open this desktop",
+                body: "The Mac didn't accept this device. Try again. If it keeps happening, quit and reopen Portty on the Mac.",
+                primary: .tryAgain, secondary: .backToMacs))
+        }
+    }
+
+    /// Locked is the lock card's (plan 03-10); the rest show the picture or nothing to say.
+    private static func stageCard(_ state: DesktopMacState) -> StageCard? {
+        switch state {
+        case .needsPermission:
+            StageCard(
+                icon: "exclamationmark.triangle.fill", role: .attention, title: "Needs permission on the Mac",
+                body: "Portty on the Mac can't show its screen yet. On the Mac, open Portty, go to Settings, then Sharing, and choose Set Up Permissions.")
+        case .awaitingApproval:
+            StageCard(
+                icon: "clock", role: .neutral, title: "Waiting for approval at the Mac",
+                body: "macOS is asking someone at the Mac to approve screen access. The picture comes back once it's approved.")
+        case .displayAsleep:
+            StageCard(
+                icon: "moon.fill", role: .neutral, title: "Display asleep",
+                body: "The Mac's display is off. The picture comes back when it wakes.")
+        case .capturePaused:
+            StageCard(
+                icon: "pause.circle.fill", role: .attention, title: "Desktop paused",
+                body: "Portty stopped showing this Mac's screen after repeated errors. On the Mac, open Portty, go to Settings, then Sharing, and run Test Capture.")
+        case .off, .locked, .idle, .streaming, .unknown:
+            nil
+        }
     }
 }
 
@@ -88,6 +139,28 @@ struct ConnectingCard: View {
                 .font(.headline)
                 .multilineTextAlignment(.center)
         }
+        .padding(24)
+        .frame(maxWidth: 400)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A Mac state over the black stage (UI-SPEC Stage cards): icon in its role, title, body.
+struct DesktopStageCardView: View {
+    let card: DesktopPresentation.StageCard
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: card.icon)
+                .font(.system(size: 28))
+                .foregroundStyle(card.role.color)
+                .accessibilityHidden(true)
+            Text(card.title).font(.headline)
+            Text(card.body).font(.body).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
         .padding(24)
         .frame(maxWidth: 400)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))

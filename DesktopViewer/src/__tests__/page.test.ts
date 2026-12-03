@@ -119,6 +119,18 @@ describe('page lifecycle commands', () => {
     expect(made.length).toBe(2)
   })
 
+  it("forwards the Mac's state as a state event, and nothing from a stopped client", async () => {
+    const receive = await loadPage()
+    const onState = made[0].on.mock.calls.find(([e]) => e === 'state')![1] as (m: Upstream.DesktopStateMsg) => void
+    onState({ state: 'display_asleep', viewers: 1, locked: false })
+    const states = () => ofType('event').filter((m) => m.e === 'state')
+    expect(states()).toEqual([{ v: 1, t: 'event', e: 'state', d: { s: 'display_asleep' } }])
+
+    receive(cmd('suspend'))
+    onState({ state: 'streaming', viewers: 1, locked: false })
+    expect(states().length).toBe(1)
+  })
+
   it("wake forwards 'external' to the running client", async () => {
     const receive = await loadPage()
     receive(cmd('wake', { reason: 'external' }))
