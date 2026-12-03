@@ -23,7 +23,7 @@ struct DesktopSessionModelTests {
 
     private static func present(_ model: DesktopSessionModel) -> DesktopPresentation {
         .make(status: model.status, hasPicture: model.hasPicture, stillTrying: model.stillTrying,
-              backOnline: model.backOnline, macName: "studio")
+              backOnline: model.backOnline, macName: "studio", macState: model.macState)
     }
 
     /// The commands the model sent to the page, by name.
@@ -209,6 +209,118 @@ struct DesktopSessionModelTests {
         model.tryAgain()
         #expect(Self.commands(posted) == ["suspend", "resume"])
         await model.stop()
+    }
+
+    @Test func fullMacClosesWithTooManyViewersAndStops() async throws {
+        let (model, backend) = try Self.model(desktop: [.close(code: 4429, reason: "full")])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+
+        _ = await model.handle(#"{"v":1,"t":"signal.open","n":1}"#)
+        #expect(await wait { model.status == .final(.tooManyViewers) })
+        let final = try #require(Self.present(model).finalContent)
+        #expect(final.title == "Too many viewers")
+        #expect(final.body == "studio's desktop already has as many viewers as it allows. Close it on another device, then try again.")
+        #expect(final.primary == .tryAgain)
+        #expect(final.secondary == .backToMacs)
+        // The page asks check for a close before hello: it hears retry, and native stops the redial.
+        #expect(await model.handle(#"{"v":1,"t":"check"}"#) == "retry")
+        #expect(await model.handle(#"{"v":1,"t":"beforeRedial"}"#) == "stop")
+        #expect(Self.commands(posted) == ["suspend"])
+
+        model.tryAgain()
+        #expect(model.status == .connecting)
+        #expect(Self.commands(posted) == ["suspend", "resume"])
+        #expect(backend.desktopOpenCount == 1)
+        await model.stop()
+    }
+
+    @Test func tooManyViewersAtOpenIsFinal() async throws {
+        let (model, _) = try Self.model(openFailures: [.handshakeRefused(status: 429, porttyMarker: false)])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        #expect(await openAndFail(model, n: 1) { posted } == "retry")
+        #expect(model.status == .final(.tooManyViewers))
+        #expect(Self.commands(posted) == ["suspend"])
+    }
+
+    @Test(arguments: [
+        (MacBackendError.handshakeRefused(status: 410, porttyMarker: false), "off", DesktopFinalState.desktopOff),
+        (.desktopOff, "off", .desktopOff),
+        (.handshakeRefused(status: 403, porttyMarker: true), "other_account", .otherAccount),
+    ])
+    func openFailureAnswersCheck(error: MacBackendError, verdict: String, final: DesktopFinalState) async throws {
+        let (model, _) = try Self.model(openFailures: [error])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        #expect(await openAndFail(model, n: 1) { posted } == verdict)
+        #expect(model.status == .final(final))
+    }
+
+    @Test func networkFailureAnswersRetryAndStaysLive() async throws {
+        let (model, _) = try Self.model(openFailures: [.unreachable(.timeout)])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        #expect(await openAndFail(model, n: 1) { posted } == "retry")
+        #expect(model.status == .connecting)
+        #expect(await model.handle(#"{"v":1,"t":"beforeRedial"}"#) == "go")
+        #expect(Self.commands(posted).isEmpty)
+    }
+
+    @Test func everyFinalStateHasItsUISpecContent() {
+        func content(_ final: DesktopFinalState) -> DesktopPresentation.FinalContent? {
+            DesktopPresentation.make(status: .final(final), hasPicture: false, stillTrying: false, backOnline: false,
+                                     macName: "studio").finalContent
+        }
+        let off = content(.desktopOff)
+        #expect(off?.title == "Desktop turned off on studio")
+        #expect(off?.body == "Turn on Always-available desktop in Portty on the Mac, under Settings, then Sharing, then open it again.")
+        #expect(off?.icon == "display")
+        #expect(off?.primary == .backToMacs)
+        #expect(off?.secondary == nil)
+        let account = content(.otherAccount)
+        #expect(account?.title == "Different Tailscale account")
+        #expect(account?.body == "This Mac only accepts devices signed in to the same Tailscale account. Sign in to the same account in the Tailscale app, then try again.")
+        #expect(account?.icon == "person.crop.circle.badge.exclamationmark")
+        #expect(account?.primary == .tryAgain)
+        #expect(account?.secondary == .backToMacs)
+        #expect(content(.tooManyViewers)?.icon == "person.3.fill")
+        #expect(content(.refused)?.icon == "exclamationmark.triangle.fill")
+    }
+
+    @Test func pageFinalStatusesMapToFinalStates() async throws {
+        for (kind, final) in [("token_rejected", DesktopFinalState.refused), ("desktop_off", .desktopOff),
+                              ("other_account", .otherAccount)] {
+            let (model, _) = try Self.model()
+            _ = await model.handle(Self.status(kind))
+            #expect(model.status == .final(final))
+        }
+    }
+
+    @Test func macStatesShowTheirStageCards() async throws {
+        let (model, _) = try Self.model()
+        func state(_ s: String) async { _ = await model.handle(#"{"v":1,"t":"event","e":"state","d":{"s":"\#(s)"}}"#) }
+        _ = await model.handle(Self.status("streaming"))
+
+        await state("display_asleep")
+        let asleep = try #require(Self.present(model).stageCard)
+        #expect(asleep.title == "Display asleep")
+        #expect(asleep.body == "The Mac's display is off. The picture comes back when it wakes.")
+        #expect(asleep.icon == "moon.fill")
+        #expect(!Self.present(model).showsConnectingCard)
+
+        await state("needs_permission")
+        #expect(Self.present(model).stageCard?.title == "Needs permission on the Mac")
+        await state("awaiting_approval")
+        #expect(Self.present(model).stageCard?.title == "Waiting for approval at the Mac")
+        await state("capture_paused")
+        #expect(Self.present(model).stageCard?.title == "Desktop paused")
+        #expect(Self.present(model).stageCard?.body == "Portty stopped showing this Mac's screen after repeated errors. On the Mac, open Portty, go to Settings, then Sharing, and run Test Capture.")
+
+        await state("streaming")
+        #expect(Self.present(model).stageCard == nil)
+        await state("locked")
+        #expect(Self.present(model).stageCard == nil)
     }
 
     @Test func statusLineMatchesUISpec() {

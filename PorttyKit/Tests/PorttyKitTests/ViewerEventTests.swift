@@ -29,6 +29,21 @@ struct ViewerEventTests {
                 == .probe(ViewerProbe(secure: true, rtc: true, h264: true, frames: 12)))
     }
 
+    @Test(arguments: [
+        ("needs_permission", DesktopMacState.needsPermission),
+        ("awaiting_approval", .awaitingApproval),
+        ("display_asleep", .displayAsleep),
+        ("capture_paused", .capturePaused),
+        ("locked", .locked),
+        ("streaming", .streaming),
+        ("idle", .idle),
+        ("off", .off),
+        ("melting", .unknown("melting")),
+    ])
+    func macState(kind: String, expected: DesktopMacState) throws {
+        #expect(try ViewerEvent.decode(name: "state", json: #"{"s":"\#(kind)"}"#) == .state(expected))
+    }
+
     @Test func unknownNameIsIgnoredNotRejected() throws {
         #expect(try ViewerEvent.decode(name: "quality", json: #"{"slow":true}"#) == .unknown("quality"))
     }
@@ -42,6 +57,8 @@ struct ViewerEventTests {
         ("probe", #"{"frames":"x"}"#),
         ("status", "not json"),
         ("status", "[]"),
+        ("state", "{}"),
+        ("state", #"{"s":true}"#),
     ])
     func malformed(name: String, json: String) {
         #expect(throws: ViewerBridgeError.malformed) { try ViewerEvent.decode(name: name, json: json) }
