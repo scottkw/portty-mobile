@@ -209,6 +209,32 @@ final class DesktopChecklistUITests: XCTestCase {
         XCTAssertTrue(ok, detail)
     }
 
+    /// View Only hides the Keyboard toggle and Send Keys everywhere (CONTEXT D-20): no toolbar toggle, no iPad Send Keys
+    /// item, no Send Keys in Desktop Options. Reads only; the menu closes with Fit to Screen, which is local (as D3a).
+    func testD3e_ViewOnlyHidesKeyboardAndSendKeys() {
+        activate()
+        let status = app.staticTexts["desktop.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "desktop screen not open")
+        if !status.label.hasSuffix("View Only") {
+            tapWhenReady(app.buttons["desktop.options"])
+            tapWhenReady(element(labelContains: "View Only"))
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline, !status.label.hasSuffix("View Only") { usleep(250_000) }
+        }
+        guard requireViewOnly("D3e") else { return }
+        let noToggle = !app.buttons["desktop.keyboard"].exists && !app.buttons["Show Keyboard"].exists
+        let noToolbarSendKeys = !app.buttons["desktop.sendKeys"].exists
+        tapWhenReady(app.buttons["desktop.options"])
+        let menuOpen = element(labelContains: "Fit to Screen").waitForExistence(timeout: 5)
+        let noMenuSendKeys = !element(labelContains: "Send Keys").exists
+        tapWhenReady(element(labelContains: "Fit to Screen"))
+        let viewOnly = status.label.hasSuffix("View Only")
+        let ok = noToggle && noToolbarSendKeys && menuOpen && noMenuSendKeys && viewOnly
+        let detail = "Keyboard toggle \(noToggle ? "hidden" : "shown"), toolbar Send Keys \(noToolbarSendKeys ? "hidden" : "shown"), Desktop Options \(menuOpen ? (noMenuSendKeys ? "has no Send Keys" : "lists Send Keys") : "did not open"), \(viewOnly ? "still View Only" : "not View Only")"
+        report("D3e", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
     func testD4_BackToMacs() {
         activate()
         let back = app.navigationBars.buttons["BackButton"].exists
@@ -234,9 +260,16 @@ final class DesktopChecklistUITests: XCTestCase {
         return true
     }
 
-    /// A popover's dismiss region covers the stage: tap it at its top edge (the status bar), never over the picture.
+    /// A popover's dismiss region covers the stage: tap it over the navigation bar, never over the picture (the stage
+    /// sits below the bar). Not the status bar: the system takes that tap and the popover stays open. A popover that lets
+    /// navigation bar taps through (iPhone) gets a tap in the bottom safe area, which the stage does not reach either.
     private func dismissAtTop(_ region: XCUIElement) {
-        region.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.005)).tap()
+        let frame = region.frame
+        let bar = app.navigationBars.firstMatch.frame
+        let dy = (bar.midY - frame.minY) / max(frame.height, 1)
+        region.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: min(max(dy, 0.005), 0.2))).tap()
+        guard region.waitForExistence(timeout: 1) else { return }
+        region.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: (frame.height - 6) / max(frame.height, 1))).tap()
     }
 
     private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
