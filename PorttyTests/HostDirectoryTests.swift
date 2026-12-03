@@ -516,11 +516,11 @@ struct HostDirectoryTests {
         typealias Row = HostRowContent
         #expect(Row.make(entry: try Self.entry(.ready)) ==
             Row(statusLabel: "Ready", symbol: "checkmark.circle.fill", role: .good, explanation: nil, action: nil, desktopFooter: nil))
-        #expect(Row.make(entry: try Self.entry(.nothingShared, seenPortty: true)) ==
+        #expect(Row.make(entry: try Self.entry(.nothingShared, seenPortty: true, desktopAlways: false)) ==
             Row(statusLabel: "Nothing shared", symbol: "tray", role: .neutral,
                 explanation: "Portty is running, but nothing is shared from this Mac. Share a session in Portty on the Mac, then pull down to refresh.",
                 action: nil, desktopFooter: nil))
-        #expect(Row.make(entry: try Self.entry(.nothingShared, seenPortty: false)) ==
+        #expect(Row.make(entry: try Self.entry(.nothingShared, seenPortty: false, desktopAlways: false)) ==
             Row(statusLabel: "Nothing shared, or Portty isn't running", symbol: "tray", role: .neutral,
                 explanation: "This Mac refused the connection. Share a session in Portty on this Mac, or open Portty on it, then pull down to refresh.",
                 action: nil, desktopFooter: nil))
