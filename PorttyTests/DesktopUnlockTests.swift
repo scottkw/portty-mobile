@@ -152,25 +152,83 @@ struct DesktopUnlockTests {
         model.sendUnlock(Self.fake)
         _ = await model.handle(#"{"v":1,"t":"nope","password":"\#(Self.fake)"}"#)
         _ = await model.handle(Self.event("unlock", #"{"state":"\#(Self.fake)"}"#))
-        // Logged last: once it reads back, the entries before it have been stored too. Busy runs store late, so poll.
+        let scan = try await Self.scanLog(since: start)
+        #expect(scan.sawMarker, "the marker was not read back: the scan proves nothing")
+        #expect(!scan.leaked)
+    }
+
+    /// DESK-10, SEC-02, D-21, D-23: after a real send through the web host (the model posting into the loaded page) and
+    /// the Mac's answer, no String reachable by reflection from the model, its relay or the web host holds the password,
+    /// and this process's unified log holds it nowhere.
+    @Test func passwordLeavesNoResidue() async throws {
+        let start = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down) - 1)
+        let (model, _) = try await Self.model()
+        let host = ViewerWebHost(model: model)
+        let window = try DesktopSliceTests.show(host)
+        #expect(await wait(.seconds(10)) { !host.webView.isLoading })
+        // The loaded page may have reset the state; set it again with no suspension before the send.
+        _ = await model.handle(Self.streaming)
+        _ = await model.handle(Self.rights(unlock: true))
+        _ = await model.handle(Self.state("locked", locked: true))
+        model.sendUnlock(Self.fake)
+        let sent = model.unlockSentAt != nil
+        #expect(sent, "the unlock was not sent: the residue check proves nothing")
+        _ = await model.handle(Self.unlock(#"{"state":"failed","failures":1,"waitMs":0,"reason":"","byPortty":false}"#))
+        try await Task.sleep(for: .milliseconds(300))
+
+        let held = Self.reaches(Self.fake, from: model) || Self.reaches(Self.fake, from: host)
+        #expect(!held)
+        let scan = try await Self.scanLog(since: start)
+        #expect(scan.scanned > 0)
+        #expect(scan.sawMarker, "the marker was not read back: the scan proves nothing")
+        #expect(!scan.leaked)
+
+        host.tearDown()
+        window.isHidden = true
+        await model.stop()
+    }
+
+    /// True if any String or Data reachable through stored properties (Mirror; each object once, superclasses too)
+    /// contains `planted`. The relay is reached through the model's own stored property.
+    private static func reaches(_ planted: String, from root: Any) -> Bool {
+        var seen = Set<ObjectIdentifier>()
+        func walk(_ value: Any, depth: Int) -> Bool {
+            if let text = value as? String { return text.contains(planted) }
+            if let text = value as? Substring { return text.contains(planted) }
+            if let data = value as? Data { return data.range(of: Data(planted.utf8)) != nil }
+            let mirror = Mirror(reflecting: value)
+            guard depth < 16 else { return false }
+            if mirror.displayStyle == .class, !seen.insert(ObjectIdentifier(value as AnyObject)).inserted { return false }
+            var level: Mirror? = mirror
+            while let current = level {
+                if current.children.contains(where: { walk($0.value, depth: depth + 1) }) { return true }
+                level = current.superclassMirror
+            }
+            return false
+        }
+        return walk(root, depth: 0)
+    }
+
+    /// Logs a marker last (once it reads back, the entries before it are stored too; busy runs store late, so this
+    /// polls), then searches this process's app.portty.mobile entries since `start` for the fake password.
+    private static func scanLog(since start: Date) async throws -> (scanned: Int, sawMarker: Bool, leaked: Bool) {
         let marker = "unlock-scan-\(UUID().uuidString)"
         Logger(subsystem: "app.portty.mobile", category: "test").error("\(marker, privacy: .public)")
-
-        var sawMarker = false
-        var leaked = false
+        var result = (scanned: 0, sawMarker: false, leaked: false)
         let deadline = ContinuousClock.now + .seconds(15)
-        while !sawMarker, ContinuousClock.now < deadline {
+        while !result.sawMarker, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(500))
             let store = try OSLogStore(scope: .currentProcessIdentifier)
             let entries = try store.getEntries(
                 at: store.position(date: start), matching: NSPredicate(format: "subsystem == %@", "app.portty.mobile"))
+            result = (0, false, false)
             for case let entry as OSLogEntryLog in entries where entry.date >= start {
-                if entry.composedMessage.contains(marker) { sawMarker = true }
-                if entry.composedMessage.contains(Self.fake) || entry.composedMessage.contains("fake-pw") { leaked = true }
+                result.scanned += 1
+                if entry.composedMessage.contains(marker) { result.sawMarker = true }
+                if entry.composedMessage.contains(fake) || entry.composedMessage.contains("fake-pw") { result.leaked = true }
             }
         }
-        #expect(sawMarker, "the marker was not read back: the scan proves nothing")
-        #expect(!leaked)
+        return result
     }
 
     // MARK: Privacy cover (D-22, U-07: the app-switcher snapshot; the snapshot itself is a device row in 03-18)
