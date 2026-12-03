@@ -8,6 +8,7 @@
  *   (only after init with debug)
  * Native to page, window.porttyBridge.receive(json):
  *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}  {v:1,t:"cmd",c:"play"}
+ *   {v:1,t:"cmd",c:"wake",reason:"external"}  {v:1,t:"cmd",c:"suspend"}  {v:1,t:"cmd",c:"resume"}
  *
  * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
  * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;
@@ -63,15 +64,14 @@ export interface Inbox {
   attach(n: number, h: SignalHandlers): void
   /** Native's entry point (window.porttyBridge.receive). Malformed messages are dropped. */
   receive(json: string): void
-  onInit(cb: (debug: boolean) => void): void
-  onPlay(cb: () => void): void
+  /** Native's command `c`, called synchronously inside receive (so a play command runs inside native's gesture). */
+  onCommand(c: string, cb: (m: Record<string, unknown>) => void): void
 }
 
 export function createInbox(): Inbox {
   let current = 0
   let handlers: SignalHandlers | null = null
-  let init: (debug: boolean) => void = () => {}
-  let play = () => {}
+  const commands = new Map<string, (m: Record<string, unknown>) => void>()
   return {
     attach(n, h) {
       current = n
@@ -85,19 +85,18 @@ export function createInbox(): Inbox {
         return
       }
       if (typeof m !== 'object' || m === null || m.v !== 1) return
-      if (m.t === 'cmd' && m.c === 'init') return init(m.debug === true)
       // Synchronous inside receive: native's call is the user gesture iOS wants before it starts video.
-      if (m.t === 'cmd' && m.c === 'play') return play()
+      if (m.t === 'cmd') {
+        if (typeof m.c === 'string') commands.get(m.c)?.(m)
+        return
+      }
       if (m.t !== 'signal' || m.n !== current || !handlers) return
       if (m.k === 'opened') handlers.opened()
       else if (m.k === 'frame' && typeof m.text === 'string') handlers.frame(m.text)
       else if (m.k === 'close' && Number.isInteger(m.code)) handlers.close(m.code as number)
     },
-    onInit(cb) {
-      init = cb
-    },
-    onPlay(cb) {
-      play = cb
+    onCommand(c, cb) {
+      commands.set(c, cb)
     },
   }
 }

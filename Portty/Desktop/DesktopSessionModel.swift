@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import OSLog
 import PorttyKit
+import SwiftUI
 
 /// One desktop connection: the bundled page runs the viewer and the reconnect machine, and this model carries its
 /// signalling over native code (DesktopSignalRelay mints the capability and opens /desktop/ws with the Origin). No
@@ -10,22 +11,27 @@ import PorttyKit
 final class DesktopSessionModel {
     enum Status: Equatable {
         case connecting
-        /// The Mac's signalling answered the page (its first frame reached the page).
+        /// The page's client is streaming (its picture may still be decoding: see hasPicture).
         case live
-    }
+        case reconnecting
+        /// 30 s without a picture (the page's own clock); the page keeps retrying.
+        case unreachable
+        /// The page stopped on a fixed outcome and never retries on its own.
+        case final(DesktopPageStatus)
 
-    /// The page's debug probe (DEBUG builds only): what the web view's WebRTC sees.
-    struct Probe: Decodable, Equatable {
-        let secure: Bool
-        let rtc: Bool
-        let h264: Bool
-        let frames: Int
+        var isReconnecting: Bool { self == .reconnecting || self == .unreachable }
     }
 
     private(set) var status = Status.connecting
     /// The page decoded a frame of the current stream (its `picture` event).
     private(set) var hasPicture = false
-    private(set) var probe: Probe?
+    private(set) var probe: ViewerProbe?
+    /// When the current reconnecting episode began; the screen shows "Still trying." 20 s after it.
+    private(set) var reconnectingSince: ContinuousClock.Instant?
+    /// Set by the screen 20 s after reconnectingSince; cleared when the episode ends.
+    var stillTrying = false
+    /// Set on recovery from reconnecting; the screen clears it after 1.5 s.
+    var backOnline = false
 
     let host: MacHost
 
@@ -37,6 +43,8 @@ final class DesktopSessionModel {
     @ObservationIgnored private let relay: DesktopSignalRelay
     @ObservationIgnored private let signals = AsyncStream<ViewerInbound>.makeStream()
     @ObservationIgnored private var generation: Int?
+    /// The page was suspended for the background; the next active phase resumes it.
+    @ObservationIgnored private var suspended = false
 
     private static let log = Logger(subsystem: "app.portty.mobile", category: "desktop")
 
@@ -85,6 +93,8 @@ final class DesktopSessionModel {
         switch message {
         case .ready:
             post(ViewerOutbound.command(name: "init", json: Self.debugProbe ? #"{"debug":true}"# : #"{"debug":false}"#).encode())
+            // A page reloaded in the background (content process crash) must not stream until the app is back.
+            if suspended { post(ViewerOutbound.command(name: "suspend", json: "{}").encode()) }
         case .signalOpen(let n):
             generation = n
             signals.continuation.yield(message)
@@ -109,22 +119,91 @@ final class DesktopSessionModel {
     }
 
     private func forward(_ event: ViewerOutbound) {
-        if case .signalFrame = event { status = .live }
         post(event.encode())
     }
 
     private func apply(event name: String, json: String) {
-        switch name {
-        case "picture":
-            let fields = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
-            hasPicture = fields?["on"] as? Bool == true
-        case "needsPlay":
+        do {
+            apply(try ViewerEvent.decode(name: name, json: json))
+        } catch {
+            Self.log.error("page event rejected: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// The page's events drive the screen's state. Native never redials: the page owns reconnect (CONTEXT D-07).
+    func apply(_ event: ViewerEvent) {
+        switch event {
+        case .status(let page):
+            switch page {
+            case .connecting: setStatus(.connecting)
+            case .streaming:
+                if status.isReconnecting { backOnline = true }
+                setStatus(.live)
+            case .reconnecting: setStatus(.reconnecting)
+            case .unreachable: setStatus(.unreachable)
+            case .tokenRejected, .desktopOff, .otherAccount: setStatus(.final(page))
+            case .unknown: break
+            }
+        case .picture(let on):
+            hasPicture = on
+        case .needsPlay:
             // The page's play() was refused; WebKit runs native's call into the page as a user gesture, so play now starts.
             post(ViewerOutbound.command(name: "play", json: "{}").encode())
-        case "probe":
-            probe = try? JSONDecoder().decode(Probe.self, from: Data(json.utf8))
-        default:
-            break // status and later chrome events are mapped by plan 03-08
+        case .probe(let probe):
+            self.probe = probe
+        case .unknown:
+            break
         }
+    }
+
+    /// Foreground or a network change: the page's client probes or redials at once.
+    func wake(_ signal: WakeSignal) {
+        guard !suspended else { return }
+        post(ViewerOutbound.command(name: "wake", json: #"{"reason":"external"}"#).encode())
+    }
+
+    /// Background suspends the page (its peer connection closes, so the Mac stops encoding); the next active phase
+    /// resumes it with a fresh client. Inactive changes nothing (RESEARCH Pitfall 11).
+    func scene(_ phase: ScenePhase) {
+        switch phase {
+        case .background:
+            // A final state stays put: a resume would start the retries it ended.
+            guard !suspended, !isFinal else { return }
+            suspended = true
+            post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
+            hasPicture = false
+            backOnline = false
+            setStatus(.connecting)
+        case .active:
+            if suspended {
+                suspended = false
+                post(ViewerOutbound.command(name: "resume", json: "{}").encode())
+            } else {
+                wake(.foreground)
+            }
+        default:
+            break
+        }
+    }
+
+    /// The web content process died; ViewerWebHost reloads the page, which starts its own handshake (Pitfall 14).
+    func contentProcessTerminated() {
+        hasPicture = false
+        backOnline = false
+        if !isFinal { setStatus(.reconnecting) }
+    }
+
+    private var isFinal: Bool {
+        if case .final = status { return true }
+        return false
+    }
+
+    private func setStatus(_ new: Status) {
+        if new.isReconnecting, !status.isReconnecting { reconnectingSince = .now }
+        if !new.isReconnecting {
+            reconnectingSince = nil
+            stillTrying = false
+        }
+        status = new
     }
 }

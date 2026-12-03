@@ -87,6 +87,7 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // A dead content process leaves a white view; the reloaded page starts its own handshake (Pitfall 14).
         Self.log.info("viewer content process ended; reloading")
+        model?.contentProcessTerminated()
         loadPage()
     }
 }

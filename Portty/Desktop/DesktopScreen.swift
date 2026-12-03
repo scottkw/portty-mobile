@@ -6,33 +6,61 @@ struct DesktopScreen: View {
     let host: MacHost
     let directory: HostDirectory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     // Made on first appear, not in init: SwiftUI re-runs init whenever the list above refreshes.
     @State private var model: DesktopSessionModel?
+    /// Network changes wake the page while the screen is visible.
+    @State private var pathMonitor: PathMonitor?
+    @State private var toast: String?
+    @State private var warnedWarm = false
 
     /// The one way a desktop connection is built, so the live test runs the screen's own path.
     static func makeModel(host: MacHost, directory: HostDirectory) -> DesktopSessionModel {
         DesktopSessionModel(host: host, backend: directory.backend(for: host))
     }
 
-    private var statusWord: String { model?.hasPicture == true ? "Live" : "Connecting..." }
+    private var presentation: DesktopPresentation {
+        DesktopPresentation.make(
+            status: model?.status ?? .connecting, hasPicture: model?.hasPicture ?? false,
+            stillTrying: model?.stillTrying ?? false, backOnline: model?.backOnline ?? false, macName: host.displayName)
+    }
+
+    private var transition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
+    }
 
     var body: some View {
+        let presentation = presentation
         ZStack {
             Color.black.ignoresSafeArea()
             if let model {
                 ViewerWebView(model: model)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(host.displayName) desktop")
-                    .accessibilityValue(statusWord)
+                    .accessibilityValue(presentation.statusWord)
                     .accessibilityIdentifier("desktop.stage")
                     .accessibilityAddTraits(.allowsDirectInteraction)
             }
-            if model?.hasPicture != true {
-                ConnectingCard(macName: host.displayName)
+            if presentation.showsConnectingCard {
+                ConnectingCard(text: presentation.connectingText)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
             }
         }
-        .animation(.easeOut(duration: 0.2), value: model?.hasPicture)
+        .overlay(alignment: .top) {
+            if let banner = presentation.banner {
+                DesktopBanner(banner: banner)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 16)
+                    .transition(transition)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                TerminalToast(text: toast).padding(.bottom, 16).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: presentation)
+        .animation(.easeOut(duration: 0.2), value: toast)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
@@ -40,8 +68,8 @@ struct DesktopScreen: View {
                 VStack(spacing: 0) {
                     Text(host.displayName).font(.headline).lineLimit(1)
                     HStack(spacing: 4) {
-                        StatusDot(role: model?.hasPicture == true ? .good : .neutral)
-                        Text("Desktop · \(statusWord)")
+                        StatusDot(role: presentation.dotRole)
+                        Text("Desktop · \(presentation.statusWord)")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -52,29 +80,63 @@ struct DesktopScreen: View {
         }
         .onAppear {
             if model == nil { model = Self.makeModel(host: host, directory: directory) }
+            let model = model
+            pathMonitor = PathMonitor { model?.wake(.network) }
         }
         .onDisappear {
+            pathMonitor = nil
+            UIApplication.shared.isIdleTimerDisabled = false
             let model = self.model
             Task { await model?.stop() }
         }
-    }
-}
-
-/// Stage card shown until the first picture (UI-SPEC Stage cards: Connecting).
-private struct ConnectingCard: View {
-    let macName: String
-
-    var body: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text("Connecting to \(macName)...")
-                .font(.headline)
-                .multilineTextAlignment(.center)
+        .onChange(of: scenePhase) { _, phase in model?.scene(phase) }
+        // The screen stays awake only while it shows a picture (RESEARCH Pitfall 13).
+        .onChange(of: model?.hasPicture ?? false) { _, on in
+            UIApplication.shared.isIdleTimerDisabled = on
+            if on, model?.backOnline != true { announce("Connected") }
         }
-        .padding(24)
-        .frame(maxWidth: 400)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
-        .padding(.horizontal, 16)
-        .accessibilityElement(children: .combine)
+        .onChange(of: model?.status.isReconnecting ?? false) { _, reconnecting in
+            if reconnecting { announce("Reconnecting") }
+        }
+        .onChange(of: model?.backOnline ?? false) { _, shown in
+            if shown { announce("Back online") }
+        }
+        .task(id: model?.backOnline) {
+            guard model?.backOnline == true else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { model?.backOnline = false }
+        }
+        .task(id: model?.reconnectingSince) {
+            guard let since = model?.reconnectingSince else { return }
+            try? await Task.sleep(until: since + .seconds(20), clock: .continuous)
+            if !Task.isCancelled, model?.reconnectingSince == since { model?.stillTrying = true }
+        }
+        .task(id: toast) {
+            guard toast != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { toast = nil }
+        }
+        .task {
+            checkThermal()
+            for await _ in NotificationCenter.default.notifications(named: ProcessInfo.thermalStateDidChangeNotification) {
+                checkThermal()
+            }
+        }
+    }
+
+    /// Once per visit (RESEARCH Pitfall 13).
+    private func checkThermal() {
+        guard !warnedWarm else { return }
+        switch ProcessInfo.processInfo.thermalState {
+        case .serious, .critical:
+            warnedWarm = true
+            toast = "This device is getting warm. The picture may slow down."
+        default:
+            break
+        }
+    }
+
+    private func announce(_ text: String) {
+        AccessibilityNotification.Announcement(text).post()
     }
 }

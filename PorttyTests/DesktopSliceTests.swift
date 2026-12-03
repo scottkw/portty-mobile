@@ -95,7 +95,6 @@ struct DesktopSliceTests {
         let offer = try #require(macReceived.all.first)
         // The page's frame after its hello, byte for byte.
         #expect(pageSent.all.dropFirst().first == offer)
-        #expect(model.status != .connecting)
         await model.stop()
     }
 
