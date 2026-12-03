@@ -360,7 +360,7 @@ final class HostDirectory {
         do {
             try credentialStore.save(stored)
         } catch {
-            Self.log.error("credential save failed: \(String(describing: error), privacy: .public)")
+            Self.log.error("credential save failed: \(String(describing: error), privacy: .public)") // sec02-allow: CredentialStoreError is locked or an OSStatus code, never the credential
             throw .storeFailed
         }
         tailscale = (new, directory)
@@ -397,7 +397,7 @@ final class HostDirectory {
             if stored == nil { tailscale = nil }
             return stored
         } catch {
-            Self.log.error("credential load failed: \(String(describing: error), privacy: .public)")
+            Self.log.error("credential load failed: \(String(describing: error), privacy: .public)") // sec02-allow: CredentialStoreError is locked or an OSStatus code, never the credential
             return nil
         }
     }

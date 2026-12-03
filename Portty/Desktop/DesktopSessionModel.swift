@@ -86,7 +86,7 @@ final class DesktopSessionModel {
             message = try ViewerInbound.decode(text)
         } catch {
             // The error is a bare case: it never carries the message.
-            Self.log.error("bridge message rejected: \(String(describing: error), privacy: .public)")
+            Self.log.error("bridge message rejected: \(String(describing: error), privacy: .public)") // sec02-allow: ViewerBridgeError is a bare case that never carries the message
             return nil
         }
         onPageMessage?(message)
@@ -126,7 +126,7 @@ final class DesktopSessionModel {
         do {
             apply(try ViewerEvent.decode(name: name, json: json))
         } catch {
-            Self.log.error("page event rejected: \(String(describing: error), privacy: .public)")
+            Self.log.error("page event rejected: \(String(describing: error), privacy: .public)") // sec02-allow: ViewerBridgeError is a bare case that never carries the event
         }
     }
 

@@ -31,7 +31,7 @@ struct HostCacheFile: Sendable {
         do {
             return try HostCache.decode(data)
         } catch {
-            Self.log.error("host cache set aside: \(String(describing: error), privacy: .public)")
+            Self.log.error("host cache set aside: \(String(describing: error), privacy: .public)") // sec02-allow: HostCacheError is malformed or unsupportedVersion(Int), never host or session text
             let aside = url.appendingPathExtension("corrupt")
             try? FileManager.default.removeItem(at: aside)
             try? FileManager.default.moveItem(at: url, to: aside)
