@@ -229,5 +229,7 @@ struct DesktopSurfacePicker: View {
             }
         }
         .accessibilityAddTraits(current ? .isSelected : [])
+        // UI rows pick by kind without reading (or printing) the Mac's surface names.
+        .accessibilityIdentifier("desktop.surface.\(kind.rawValue)")
     }
 }
