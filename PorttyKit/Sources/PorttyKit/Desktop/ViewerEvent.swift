@@ -133,6 +133,24 @@ public struct DesktopSurfaceList: Sendable, Equatable {
     }
 }
 
+public enum DesktopClipOp: String, Sendable, Equatable {
+    case copy
+    case paste
+}
+
+/// How a clipboard transfer ended, as the page names it. A name this build does not know is `failed`.
+public enum DesktopClipOutcome: String, Sendable, Equatable {
+    case copied
+    case sent
+    case empty
+    /// The Mac's clipboard holds a concealed item (a password manager's).
+    case hidden
+    /// macOS is asking at the Mac before Portty reads its clipboard.
+    case approval
+    case tooLarge
+    case failed
+}
+
 /// A page event (`ViewerInbound.event(name:json:)`), typed. Only these cases drive native state (T-03-08).
 public enum ViewerEvent: Sendable, Equatable {
     case status(DesktopPageStatus)
@@ -161,6 +179,8 @@ public enum ViewerEvent: Sendable, Equatable {
     case selectFailed
     /// The page dropped input; `reason` is "viewOnly" (at most once per 10 s).
     case inputBlocked(reason: String)
+    /// A clipboard transfer ended. `text` is the Mac's clipboard text, only for a copy that ended `copied`.
+    case clip(op: DesktopClipOp, outcome: DesktopClipOutcome, text: String?)
     case probe(ViewerProbe)
     /// An event name this build does not handle. Ignored; its payload is never kept or logged.
     case unknown(String)
@@ -207,6 +227,14 @@ public enum ViewerEvent: Sendable, Equatable {
         case "inputBlocked":
             guard let reason = fields["reason"] as? String else { throw .malformed }
             return .inputBlocked(reason: reason)
+        case "clip":
+            guard let op = (fields["op"] as? String).flatMap(DesktopClipOp.init), let name = fields["outcome"] as? String
+            else { throw .malformed }
+            var outcome = DesktopClipOutcome(rawValue: name) ?? .failed
+            let text = op == .copy && outcome == .copied ? fields["text"] as? String : nil
+            // A copy that says copied without its text did not copy anything.
+            if op == .copy, outcome == .copied, text == nil { outcome = .failed }
+            return .clip(op: op, outcome: outcome, text: text)
         case "needsPlay":
             return .needsPlay
         case "state":

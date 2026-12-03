@@ -11,6 +11,8 @@ interface FakeClient {
   wake: ReturnType<typeof vi.fn>
   requestSurfaces: ReturnType<typeof vi.fn>
   selectSurface: ReturnType<typeof vi.fn>
+  copyFromMac: ReturnType<typeof vi.fn>
+  pasteToMac: ReturnType<typeof vi.fn>
 }
 const made = vi.hoisted(() => [] as FakeClient[])
 vi.mock('../../upstream/desktopClient', () => ({
@@ -25,6 +27,8 @@ vi.mock('../../upstream/desktopClient', () => ({
       wake: vi.fn(),
       requestSurfaces: vi.fn(),
       selectSurface: vi.fn(),
+      copyFromMac: vi.fn(),
+      pasteToMac: vi.fn(),
     }
     made.push(c)
     return {
@@ -271,5 +275,68 @@ describe('chrome: Show menu', () => {
     receive(cmd('suspend'))
     client.emit('selectFailed', { code: '' })
     expect(events('selectFailed').length).toBe(1)
+  })
+})
+
+describe('chrome: clipboard', () => {
+  const clips = () => events('clip')
+
+  it('copyFromMac posts each client outcome under its native name; the text rides only in copied', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const { receive, client } = await loadPage()
+    const cases: [Upstream.ClipResult, object][] = [
+      [
+        { outcome: 'ok', text: 'from the Mac' },
+        { op: 'copy', outcome: 'copied', text: 'from the Mac' },
+      ],
+      [
+        { outcome: 'ok', text: '' },
+        { op: 'copy', outcome: 'empty' },
+      ],
+      [{ outcome: 'empty' }, { op: 'copy', outcome: 'empty' }],
+      [{ outcome: 'concealed' }, { op: 'copy', outcome: 'hidden' }],
+      [{ outcome: 'waiting_approval' }, { op: 'copy', outcome: 'approval' }],
+      [{ outcome: 'too_large' }, { op: 'copy', outcome: 'tooLarge' }],
+      [{ outcome: 'failed' }, { op: 'copy', outcome: 'failed' }],
+      [{ outcome: 'forbidden' }, { op: 'copy', outcome: 'failed' }],
+      [{ outcome: 'busy' }, { op: 'copy', outcome: 'failed' }],
+    ]
+    for (const [result, event] of cases) {
+      client.copyFromMac.mockResolvedValueOnce(result)
+      receive(cmd('copyFromMac'))
+      await settle()
+      expect(clips().at(-1)).toEqual(event)
+    }
+    expect(client.copyFromMac).toHaveBeenCalledTimes(cases.length)
+  })
+
+  it('a second transfer while one runs is refused: one client call, one outcome', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const { receive, client } = await loadPage()
+    let finish: (r: Upstream.ClipResult) => void = () => {}
+    client.copyFromMac.mockReturnValueOnce(new Promise<Upstream.ClipResult>((r) => (finish = r)))
+    receive(cmd('copyFromMac'))
+    receive(cmd('copyFromMac'))
+    expect(client.copyFromMac).toHaveBeenCalledTimes(1)
+    expect(clips()).toEqual([])
+    finish({ outcome: 'empty' })
+    await settle()
+    expect(clips()).toEqual([{ op: 'copy', outcome: 'empty' }])
+
+    // Done: the next tap runs again.
+    client.copyFromMac.mockResolvedValueOnce({ outcome: 'empty' })
+    receive(cmd('copyFromMac'))
+    await settle()
+    expect(client.copyFromMac).toHaveBeenCalledTimes(2)
+  })
+
+  it('no client (suspended) is failed at once; nothing copies on load', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const { receive, client } = await loadPage()
+    expect(client.copyFromMac).not.toHaveBeenCalled()
+    expect(clips()).toEqual([])
+    receive(cmd('suspend'))
+    receive(cmd('copyFromMac'))
+    expect(clips()).toEqual([{ op: 'copy', outcome: 'failed' }])
   })
 })

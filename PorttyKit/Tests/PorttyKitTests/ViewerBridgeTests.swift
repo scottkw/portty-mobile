@@ -90,9 +90,9 @@ struct ViewerBridgeTests {
         }
     }
 
-    /// Kept out of the parameterized test so the 1 MiB argument is not printed in the test name.
-    @Test func inboundOverOneMiBIsTooLarge() {
-        let text = #"{"v":1,"t":"signal.send","n":1,"frame":""# + String(repeating: "PAYLOAD-MARK", count: 90_000) + #""}"#
+    /// Kept out of the parameterized test so the 8 MiB argument is not printed in the test name.
+    @Test func inboundOverEightMiBIsTooLarge() {
+        let text = #"{"v":1,"t":"signal.send","n":1,"frame":""# + String(repeating: "PAYLOAD-MARK", count: 700_000) + #""}"#
         #expect(throws: ViewerBridgeError.tooLarge) { try ViewerInbound.decode(text) }
     }
 

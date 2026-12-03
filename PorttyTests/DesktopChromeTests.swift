@@ -1,7 +1,15 @@
 import Foundation
 import PorttyKit
+import Synchronization
 import Testing
 @testable import Portty
+
+/// What the fake Mac received, across the script's thread.
+private final class Received: Sendable {
+    private let store = Mutex<[String]>([])
+    var all: [String] { store.withLock { $0 } }
+    func append(_ text: String) { store.withLock { $0.append(text) } }
+}
 
 /// The desktop chrome's state, driven by scripted page events as JSON strings (no web view).
 @MainActor
@@ -285,5 +293,153 @@ struct DesktopChromeTests {
         DesktopPresentation.make(
             status: model.status, hasPicture: model.hasPicture, stillTrying: false, backOnline: false, macName: "studio",
             viewOnly: model.mode == .view).statusWord
+    }
+
+    // MARK: Clipboard
+
+    private static func clip(_ op: String, _ outcome: String, text: String? = nil) -> String {
+        guard let text else { return event("clip", #"{"op":"\#(op)","outcome":"\#(outcome)"}"#) }
+        return event("clip", #"{"op":"\#(op)","outcome":"\#(outcome)","text":"\#(text)"}"#)
+    }
+
+    private func wait(_ timeout: Duration = .seconds(20), until condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            if ContinuousClock.now > deadline { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
+    @Test func copyFromMacWritesTheTextLocallyAndSaysSo() async throws {
+        let (model, posted) = try Self.model()
+        var written: [String] = []
+        model.writePasteboard = { written.append($0) }
+        await Self.live(model)
+
+        model.copyFromMac()
+        #expect(posted.commands.last == "copyFromMac")
+        #expect(model.clipTransfer == .copy)
+        // Both buttons stay disabled until the outcome: a second tap sends nothing.
+        model.copyFromMac()
+        #expect(posted.commands.filter { $0 == "copyFromMac" }.count == 1)
+        #expect(written.isEmpty)
+
+        _ = await model.handle(Self.clip("copy", "copied", text: "from the Mac"))
+        #expect(written == ["from the Mac"])
+        #expect(model.clipTransfer == nil)
+        #expect(model.toast?.text == "Copied from Mac")
+        #expect(model.toast?.seconds == 3)
+    }
+
+    @Test(arguments: [
+        ("empty", "The Mac's clipboard has no text", 3.0),
+        ("hidden", "The Mac's clipboard holds a hidden item, such as a password. It wasn't copied.", 5.0),
+        ("approval", "Waiting for approval at the Mac. macOS is asking before Portty reads its clipboard.", 5.0),
+        ("tooLarge", "The Mac's clipboard text is too large to copy (limit 1 MB).", 5.0),
+        ("failed", "Couldn't copy from the Mac. Try again.", 5.0),
+    ])
+    func eachCopyOutcomeHasItsToast(outcome: String, text: String, seconds: Double) async throws {
+        let (model, _) = try Self.model()
+        var written: [String] = []
+        model.writePasteboard = { written.append($0) }
+        await Self.live(model)
+        model.copyFromMac()
+        _ = await model.handle(Self.clip("copy", outcome))
+        #expect(model.toast?.text == text)
+        #expect(model.toast?.seconds == seconds)
+        #expect(model.clipTransfer == nil)
+        #expect(written.isEmpty)
+    }
+
+    @Test func aSlowCopyShowsProgressUntilTheOutcome() async throws {
+        let (model, _) = try Self.model()
+        model.clipSlowAfter = .milliseconds(10)
+        await Self.live(model)
+        model.copyFromMac()
+        #expect(await wait { model.toast?.text == "Copying from the Mac..." })
+        #expect(model.toast?.seconds == .infinity)
+        _ = await model.handle(Self.clip("copy", "failed"))
+        #expect(model.toast?.text == "Couldn't copy from the Mac. Try again.")
+
+        // A fast one never shows the progress toast.
+        let (fast, _) = try Self.model()
+        fast.clipSlowAfter = .milliseconds(200)
+        await Self.live(fast)
+        fast.copyFromMac()
+        _ = await fast.handle(Self.clip("copy", "empty"))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(fast.toast?.text == "The Mac's clipboard has no text")
+    }
+
+    @Test func clipboardIsHiddenWithoutTheClipboardRight() async throws {
+        let (model, posted) = try Self.model()
+        await Self.live(model, rights: Self.rights(clipboard: false))
+        #expect(model.availability(.clipboard).hidden)
+        model.copyFromMac()
+        #expect(!posted.commands.contains("copyFromMac"))
+        #expect(model.clipTransfer == nil)
+    }
+
+    @Test func aLateCopyOutcomeAfterAResetWritesNothing() async throws {
+        let (model, _) = try Self.model()
+        var written: [String] = []
+        model.writePasteboard = { written.append($0) }
+        model.clipSlowAfter = .milliseconds(10)
+        await Self.live(model)
+        model.copyFromMac()
+        #expect(await wait { model.toast?.text == "Copying from the Mac..." })
+        model.scene(.background)
+        #expect(model.clipTransfer == nil)
+        #expect(model.toast == nil)
+        _ = await model.handle(Self.clip("copy", "copied", text: "late"))
+        #expect(written.isEmpty)
+        #expect(model.toast == nil)
+    }
+
+    /// The real page in the web view against a fake Mac: Copy from Mac sends clip_get, the Mac answers with its text in
+    /// one chunk, and the text reaches the pasteboard writer.
+    @Test func scriptedCopyFromMacPutsTheMacsTextOnTheDevice() async throws {
+        let text = "Hello from the Mac \u{2014} \u{2713}"
+        let received = Received()
+        let data = try JSONSerialization.data(withJSONObject: [
+            "type": "clip_data", "xid": "x1", "seq": 0, "total": 1, "len": text.utf8.count, "text": text,
+        ])
+        let script = MacScript(
+            probe: MacProbe(sessions: [], desktopAlways: true), sessionCaps: [:], desktopCap: "SCRIPTED-DESKTOP-CAP-c11b",
+            terminal: [],
+            desktop: [
+                .expectClient("hello", { DesktopSliceTests.frameType($0) == "hello" }),
+                .server(.text(try DesktopSliceTests.fixtureFrame("hello-server"))),
+                .expectClient("offer", { message in
+                    received.append("offer")
+                    return DesktopSliceTests.frameType(message) == "offer"
+                }),
+                .expectClient("clip_get", { message in
+                    guard case .text(let frame) = message else { return false }
+                    received.append(frame)
+                    return DesktopSliceTests.frameType(message) == "clip_get"
+                }),
+                .server(.text(String(decoding: data, as: UTF8.self))),
+                .server(.text(#"{"type":"clip_result","xid":"x1","outcome":"ok"}"#)),
+            ])
+        let model = DesktopSessionModel(host: try MacHost("mac.example.invalid"), backend: ScriptedMacBackend(script: script))
+        var written: [String] = []
+        model.writePasteboard = { written.append($0) }
+        let host = ViewerWebHost(model: model)
+        let window = try DesktopSliceTests.show(host)
+        defer {
+            host.tearDown()
+            window.isHidden = true
+        }
+
+        #expect(await wait { model.rights?.clipboard == true && received.all == ["offer"] })
+        #expect(written.isEmpty)
+        model.copyFromMac()
+        #expect(await wait { !written.isEmpty })
+        #expect(written == [text])
+        #expect(received.all.last == #"{"type":"clip_get","xid":"x1"}"#)
+        #expect(model.toast?.text == "Copied from Mac")
+        await model.stop()
     }
 }

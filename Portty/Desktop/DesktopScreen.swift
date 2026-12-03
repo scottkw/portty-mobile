@@ -15,6 +15,7 @@ struct DesktopScreen: View {
     @State private var pathMonitor: PathMonitor?
     @State private var warnedWarm = false
     @State private var showingSurfaces = false
+    @State private var showingClipboard = false
 
     /// The one way a desktop connection is built, so the live test runs the screen's own path.
     static func makeModel(host: MacHost, directory: HostDirectory) -> DesktopSessionModel {
@@ -97,7 +98,9 @@ struct DesktopScreen: View {
                 }
             }
             if let model {
-                DesktopToolbar(model: model, compact: sizeClass != .regular, showingSurfaces: $showingSurfaces)
+                DesktopToolbar(
+                    model: model, compact: sizeClass != .regular, showingSurfaces: $showingSurfaces,
+                    showingClipboard: $showingClipboard)
             }
         }
         .onAppear {
@@ -137,7 +140,8 @@ struct DesktopScreen: View {
             if !Task.isCancelled, model?.reconnectingSince == since { model?.stillTrying = true }
         }
         .task(id: model?.toast?.id) {
-            guard let toast = model?.toast else { return }
+            // A progress toast (infinite) stays until the transfer's outcome replaces it.
+            guard let toast = model?.toast, toast.seconds.isFinite else { return }
             try? await Task.sleep(for: .seconds(toast.seconds))
             if !Task.isCancelled { model?.clearToast(toast.id) }
         }

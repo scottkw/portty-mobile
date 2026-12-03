@@ -77,6 +77,8 @@ final class DesktopSessionModel {
     private(set) var switching: SurfacePick?
     /// The user's View Only or Control choice on this connection; nil is the default. Never stored (CONTEXT D-20).
     private(set) var chosenMode: DesktopControlMode?
+    /// The clipboard transfer in flight; both Clipboard buttons are disabled meanwhile (one at a time).
+    private(set) var clipTransfer: DesktopClipOp?
 
     /// Control when the hello grants it and the user has not chosen View Only; otherwise View Only.
     var mode: DesktopControlMode { rights?.control == true ? (chosenMode ?? .control) : .view }
@@ -105,6 +107,11 @@ final class DesktopSessionModel {
     @ObservationIgnored private var switchSerial = 0
     /// The sound hint shows once per screen visit (one model per visit).
     @ObservationIgnored private var soundHintShown = false
+    /// The one way the desktop writes the device pasteboard: only Copy from Mac's copied outcome calls it (DESK-07).
+    @ObservationIgnored var writePasteboard: (String) -> Void = DesktopPasteboard.write
+    /// A transfer slower than this shows its progress toast until the outcome (UI-SPEC Toasts).
+    @ObservationIgnored var clipSlowAfter: Duration = .milliseconds(400)
+    @ObservationIgnored private var clipSerial = 0
 
     static let soundHint = "Sound is off. Tap Unmute to hear this Mac."
 
@@ -257,6 +264,13 @@ final class DesktopSessionModel {
             switchFailed(nil)
         case .inputBlocked(let reason):
             if reason == "viewOnly" { showToast("View Only. Switch to Control in Desktop Options to click and type.") }
+        case .clip(let op, let outcome, let text):
+            // Only the outcome of the transfer the user started; a late one after a reset is dropped.
+            guard clipTransfer == op else { return }
+            clipTransfer = nil
+            if op == .copy, outcome == .copied, let text { writePasteboard(text) }
+            let toast = Self.clipToast(op, outcome)
+            showToast(toast.text, seconds: toast.seconds)
         case .quality(let slow):
             if slow {
                 slowConnection = !slowDismissed
@@ -355,6 +369,38 @@ final class DesktopSessionModel {
         }
     }
 
+    /// Copy from Mac, from the Clipboard popover only (CONTEXT D-19). The page answers with one clip event.
+    func copyFromMac() {
+        let clipboard = availability(.clipboard)
+        guard clipTransfer == nil, !clipboard.hidden, !clipboard.disabled else { return }
+        beginClip(.copy, progress: "Copying from the Mac...")
+        post(ViewerOutbound.command(name: "copyFromMac", json: "{}").encode())
+    }
+
+    private func beginClip(_ op: DesktopClipOp, progress: String) {
+        clipSerial += 1
+        let serial = clipSerial
+        clipTransfer = op
+        let delay = clipSlowAfter
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, self.clipSerial == serial, self.clipTransfer != nil else { return }
+            self.showToast(progress, seconds: .infinity)
+        }
+    }
+
+    /// Each outcome's toast (UI-SPEC Toasts): 3 s, failures and the longer notes 5 s.
+    static func clipToast(_ op: DesktopClipOp, _ outcome: DesktopClipOutcome) -> (text: String, seconds: Double) {
+        switch outcome {
+        case .copied: ("Copied from Mac", 3)
+        case .empty: ("The Mac's clipboard has no text", 3)
+        case .hidden: ("The Mac's clipboard holds a hidden item, such as a password. It wasn't copied.", 5)
+        case .approval: ("Waiting for approval at the Mac. macOS is asking before Portty reads its clipboard.", 5)
+        case .tooLarge: ("The Mac's clipboard text is too large to copy (limit 1 MB).", 5)
+        case .sent, .failed: ("Couldn't copy from the Mac. Try again.", 5)
+        }
+    }
+
     func showToast(_ text: String, seconds: Double = 1.5) {
         toastCount += 1
         toast = DesktopToast(id: toastCount, text: text, seconds: seconds)
@@ -440,6 +486,9 @@ final class DesktopSessionModel {
         openedGeneration = nil
         chosenMode = nil
         switching = nil
+        // The page's client is gone, and with it the transfer; its progress toast goes too.
+        clipTransfer = nil
+        if toast?.seconds == .infinity { toast = nil }
     }
 
     private var isFinal: Bool {

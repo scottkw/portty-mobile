@@ -23,7 +23,8 @@ public enum ViewerInbound: Sendable, Equatable {
     /// `json` is the event's `d` object, re-serialized.
     case event(name: String, json: String)
 
-    static let maximumSize = 1 << 20
+    /// A copy's clip event carries up to 1 MiB of the Mac's text, which JSON escaping can grow up to six times.
+    static let maximumSize = 8 << 20
 
     /// Errors never carry the input text (a frame may hold clipboard contents).
     public static func decode(_ text: String) throws(ViewerBridgeError) -> ViewerInbound {

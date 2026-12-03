@@ -7,10 +7,17 @@
  * more" path is not used, because the sound is already off before any play.
  */
 import type { PageMessage } from '../bridge/bridge'
-import type { DesktopClient } from '../upstream/desktopClient'
+import type { ClipOutcome, ClipResult, DesktopClient } from '../upstream/desktopClient'
 
 /** The View Only toast shows at most this often (UI-SPEC Toasts). */
 export const BLOCKED_NOTICE_MS = 10_000
+
+export type ClipOp = 'copy' | 'paste'
+/** The client's outcomes as native names them; anything not listed (forbidden, busy, a bad reply) is failed. */
+const CLIP_OUTCOMES: Record<ClipOp, Partial<Record<ClipOutcome, string>>> = {
+  copy: { ok: 'copied', empty: 'empty', concealed: 'hidden', waiting_approval: 'approval', too_large: 'tooLarge' },
+  paste: { ok: 'sent', empty: 'empty', too_large: 'tooLarge' },
+}
 
 export interface Chrome {
   /** Mutes and tells native. */
@@ -27,6 +34,8 @@ export interface Chrome {
   surfaces(): void
   /** A pick from the Show menu; the Mac answers with a surface or selectFailed event. */
   select(kind: unknown, id: unknown): void
+  /** Copy from Mac (an explicit tap only, CONTEXT D-19): answers one clip event; the text rides only in `copied`. */
+  copyFromMac(): void
 }
 
 export function createChrome(
@@ -40,6 +49,8 @@ export function createChrome(
   let viewOnly = true
   let blockedAt = -Infinity
   let retry = false
+  // One clipboard transfer at a time: a second command while one runs is dropped, its outcome still to come.
+  let clipBusy = false
   // Bumped by every mute, so a play() that settles after a reconnect cannot report sound on.
   let gen = 0
   const sound = (on: boolean, refused = false, unavailable = false) =>
@@ -72,6 +83,23 @@ export function createChrome(
     } catch {
       refused()
     }
+  }
+
+  const clip = (op: ClipOp, outcome: string, text?: string) =>
+    fire({ t: 'event', e: 'clip', d: text === undefined ? { op, outcome } : { op, outcome, text } })
+
+  function transfer(op: ClipOp, run: (c: DesktopClient) => Promise<ClipResult>) {
+    if (clipBusy) return
+    const c = client()
+    if (!c) return clip(op, 'failed')
+    clipBusy = true
+    const done = (r: ClipResult) => {
+      clipBusy = false
+      // An ok copy with no text is the Mac's empty clipboard, as in the Mac viewer.
+      if (op === 'copy' && r.outcome === 'ok') return r.text ? clip(op, 'copied', r.text) : clip(op, 'empty')
+      clip(op, CLIP_OUTCOMES[op][r.outcome] ?? 'failed')
+    }
+    run(c).then(done, () => done({ outcome: 'failed' }))
   }
 
   // If WebKit refused the native tap, the next touch on the stage tries once more: an in-page gesture it honours.
@@ -121,5 +149,6 @@ export function createChrome(
     select: (kind, id) => {
       if ((kind === 'display' || kind === 'window') && Number.isInteger(id)) client()?.selectSurface(kind, id as number)
     },
+    copyFromMac: () => transfer('copy', (c) => c.copyFromMac()),
   }
 }

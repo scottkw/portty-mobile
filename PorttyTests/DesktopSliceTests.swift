@@ -21,7 +21,7 @@ private final class BundleToken {}
 struct DesktopSliceTests {
     private static let cap = "SCRIPTED-DESKTOP-CAP-5d19"
 
-    private nonisolated static func frameType(_ message: WireMessage) -> String? {
+    nonisolated static func frameType(_ message: WireMessage) -> String? {
         guard case .text(let text) = message,
               let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
         else { return nil }
@@ -29,7 +29,7 @@ struct DesktopSliceTests {
     }
 
     /// One server line of mac-v2.0.1/signal-v1.jsonl, as wire text.
-    private static func fixtureFrame(_ name: String) throws -> String {
+    static func fixtureFrame(_ name: String) throws -> String {
         let url = try #require(Bundle(for: BundleToken.self).url(forResource: "signal-v1", withExtension: "jsonl"))
         for line in try String(contentsOf: url, encoding: .utf8).split(separator: "\n") {
             let object = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
@@ -59,7 +59,7 @@ struct DesktopSliceTests {
     }
 
     /// The page needs a window to lay out and play video.
-    private static func show(_ host: ViewerWebHost) throws -> UIWindow {
+    static func show(_ host: ViewerWebHost) throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)

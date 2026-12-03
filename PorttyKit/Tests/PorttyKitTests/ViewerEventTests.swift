@@ -79,6 +79,22 @@ struct ViewerEventTests {
         #expect(try ViewerEvent.decode(name: "inputBlocked", json: #"{"reason":"viewOnly"}"#) == .inputBlocked(reason: "viewOnly"))
     }
 
+    @Test func clipKeepsTextOnlyForACopiedCopy() throws {
+        #expect(try ViewerEvent.decode(name: "clip", json: #"{"op":"copy","outcome":"copied","text":"from the Mac"}"#)
+            == .clip(op: .copy, outcome: .copied, text: "from the Mac"))
+        #expect(try ViewerEvent.decode(name: "clip", json: #"{"op":"copy","outcome":"hidden"}"#)
+            == .clip(op: .copy, outcome: .hidden, text: nil))
+        #expect(try ViewerEvent.decode(name: "clip", json: #"{"op":"copy","outcome":"approval","text":"stray"}"#)
+            == .clip(op: .copy, outcome: .approval, text: nil))
+        #expect(try ViewerEvent.decode(name: "clip", json: #"{"op":"paste","outcome":"sent","text":"stray"}"#)
+            == .clip(op: .paste, outcome: .sent, text: nil))
+        // Copied without its text copied nothing; an outcome this build does not know is failed.
+        #expect(try ViewerEvent.decode(name: "clip", json: #"{"op":"copy","outcome":"copied"}"#)
+            == .clip(op: .copy, outcome: .failed, text: nil))
+        #expect(try ViewerEvent.decode(name: "clip", json: #"{"op":"paste","outcome":"later"}"#)
+            == .clip(op: .paste, outcome: .failed, text: nil))
+    }
+
     @Test func unknownNameIsIgnoredNotRejected() throws {
         #expect(try ViewerEvent.decode(name: "preview", json: #"{"x":1}"#) == .unknown("preview"))
     }
@@ -104,6 +120,8 @@ struct ViewerEventTests {
         ("surface", #"{"kind":"tab","id":1,"name":"x","reason":""}"#),
         ("surface", #"{"kind":"display","id":1,"name":3,"reason":""}"#),
         ("inputBlocked", "{}"),
+        ("clip", #"{"op":"cut","outcome":"copied"}"#),
+        ("clip", #"{"op":"copy"}"#),
         ("rights", #"{"control":1,"clipboard":false,"surface":false,"unlock":false,"audio":false}"#),
     ])
     func malformed(name: String, json: String) {

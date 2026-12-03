@@ -119,6 +119,31 @@ final class DesktopChecklistUITests: XCTestCase {
         XCTAssertTrue(ok, detail)
     }
 
+    /// Opens the Clipboard popover and reads its controls, then closes it. Taps neither action: Copy from Mac would read
+    /// the real Mac's clipboard and Paste to Mac would write it. D3b left the screen in View Only.
+    func testD3c_ClipboardPopover() {
+        activate()
+        XCTAssertTrue(app.staticTexts["desktop.status"].waitForExistence(timeout: 5), "desktop screen not open")
+        if device == "iPad" {
+            tapWhenReady(app.buttons["desktop.clipboard"])
+        } else {
+            tapWhenReady(app.buttons["desktop.options"])
+            tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Clipboard...")).firstMatch)
+        }
+        let copy = app.buttons["desktop.clipboard.copy"]
+        let opened = copy.waitForExistence(timeout: 5) && element(labelContains: "Clipboard").exists
+        let copyEnabled = opened && copy.isEnabled
+        // Close without acting: the popover's own dismiss region, never the stage.
+        let dismiss = app.otherElements["PopoverDismissRegion"]
+        if dismiss.exists { dismiss.tap() } else { app.staticTexts["desktop.status"].tap() }
+        let closed = XCTWaiter().wait(
+            for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: copy)], timeout: 3) == .completed
+        let ok = opened && copyEnabled && closed
+        let detail = "popover \(opened ? "opened" : "did not open"), Copy from Mac \(copyEnabled ? "enabled" : "missing or disabled"), \(closed ? "closed" : "still open")"
+        report("D3c", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
     func testD4_BackToMacs() {
         activate()
         let back = app.navigationBars.buttons["BackButton"].exists

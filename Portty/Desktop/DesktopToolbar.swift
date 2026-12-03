@@ -4,16 +4,20 @@ import SwiftUI
 /// The desktop screen's trailing toolbar (UI-SPEC Desktop screen layout, CONTEXT D-12): native owns the chrome and the
 /// page only carries out its commands.
 /// - Compact (iPhone): Sound, Keyboard toggle (plan 03-14), Desktop Options (with Show... inside).
-/// - Regular (iPad): Show, Send Keys (plan 03-14), Clipboard (plan 03-11), Sound, Keyboard toggle, Desktop Options.
+/// - Compact (iPhone) also puts Clipboard... inside Desktop Options.
+/// - Regular (iPad): Show, Send Keys (plan 03-14), Clipboard, Sound, Keyboard toggle, Desktop Options.
 struct DesktopToolbar: ToolbarContent {
     let model: DesktopSessionModel
     let compact: Bool
     /// The Show list is open (a popover on iPad, a sheet on iPhone).
     @Binding var showingSurfaces: Bool
+    /// The Clipboard popover is open (a popover at every width).
+    @Binding var showingClipboard: Bool
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if !compact, !picker.hidden { showButton }
+            if !compact, !clipboard.hidden { clipboardButton }
             soundButton
             optionsMenu
         }
@@ -31,6 +35,7 @@ struct DesktopToolbar: ToolbarContent {
     }
 
     private var picker: DesktopItemAvailability { model.availability(.picker) }
+    private var clipboard: DesktopItemAvailability { model.availability(.clipboard) }
 
     private var soundButton: some View {
         let glyph = Self.soundGlyph(on: model.soundOn)
@@ -57,6 +62,10 @@ struct DesktopToolbar: ToolbarContent {
                 }
                 .disabled(picker.disabled)
             }
+            if compact, !clipboard.hidden {
+                Button("Clipboard...", systemImage: "doc.on.clipboard") { showingClipboard = true }
+                    .disabled(clipboard.disabled)
+            }
         } label: {
             Label("Desktop Options", systemImage: "ellipsis.circle")
         }
@@ -65,6 +74,16 @@ struct DesktopToolbar: ToolbarContent {
         // A Menu has no on-open hook (its content appears when the toolbar is built), so the list is a view of its own
         // that asks for the Mac's surfaces each time it opens. Compact width shows the popover as a sheet.
         .popover(isPresented: compact ? $showingSurfaces : .constant(false)) { DesktopSurfacePicker(model: model) }
+        .popover(isPresented: compact ? $showingClipboard : .constant(false)) { DesktopClipboardPopover(model: model) }
+    }
+
+    /// The iPad's own Clipboard item (UI-SPEC U-02); the popover hangs from it.
+    private var clipboardButton: some View {
+        Button("Clipboard", systemImage: "doc.on.clipboard") { showingClipboard = true }
+            .disabled(clipboard.disabled)
+            .help("Clipboard")
+            .accessibilityIdentifier("desktop.clipboard")
+            .popover(isPresented: compact ? .constant(false) : $showingClipboard) { DesktopClipboardPopover(model: model) }
     }
 
     /// The iPad's own Show item: the surface name, middle-truncated on one line.
