@@ -172,6 +172,35 @@ struct DesktopUnlockTests {
         #expect(!leaked)
     }
 
+    // MARK: Status lines (the rules themselves are PorttyKit UnlockPresentationTests)
+
+    @Test func theSheetLineFollowsTheMacAndTheConnection() async throws {
+        let (model, _) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(model.unlockLine(at: .now).kind == .help)
+        model.sendUnlock(Self.fake)
+        #expect(model.unlockLine(at: .now).kind == .unlocking)
+        #expect(model.unlockLine(at: .now + .seconds(8)).kind == .couldNotRun)
+        _ = await model.handle(Self.unlock(#"{"state":"failed","failures":2,"waitMs":0,"reason":"","byPortty":false}"#))
+        let wrong = model.unlockLine(at: .now)
+        #expect(wrong.kind == .wrong)
+        #expect(wrong.detail == "If the next try fails, Unlock pauses for 15 minutes.")
+        _ = await model.handle(Self.event("status", #"{"s":"reconnecting"}"#))
+        #expect(model.unlockLine(at: .now).text == "Reconnecting...")
+        #expect(model.unlockLine(at: .now).blocksUnlock)
+    }
+
+    /// The model re-checks the sheet's rule: a countdown or the pause sends nothing, whatever the button did.
+    @Test func aCountdownOrThePauseRefusesTheSend() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        _ = await model.handle(Self.unlock(#"{"state":"rate_limited","failures":1,"waitMs":3000,"reason":"","byPortty":false}"#))
+        model.sendUnlock(Self.fake)
+        _ = await model.handle(Self.unlock(#"{"state":"paused","failures":3,"waitMs":900000,"reason":"","byPortty":false}"#))
+        model.sendUnlock(Self.fake)
+        #expect(posted.unlocks.isEmpty)
+    }
+
     // MARK: Presentation and unlock
 
     @Test func sheetAutoPresentsOncePerLockEpisode() async throws {

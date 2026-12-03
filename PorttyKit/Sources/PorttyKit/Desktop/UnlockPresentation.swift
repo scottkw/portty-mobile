@@ -42,3 +42,35 @@ public struct UnlockStatus: Sendable, Equatable {
         self.byPortty = byPortty
     }
 }
+
+/// What the Unlock This Mac sheet says under the field, one state at a time.
+public struct UnlockLine: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        case help, reconnecting, accessibility, unlocking, retrying, couldNotRun, wrong, rateLimited, paused, capsLock
+        case unmappable
+    }
+
+    public let kind: Kind
+    public let text: String
+    /// A second line: the 15-minute pause warning, or the countdown under a wrong try.
+    public var detail: String? = nil
+    /// Unlock is disabled: unlocking, retrying, reconnecting, Accessibility, a countdown or the pause.
+    public var blocksUnlock = false
+    /// Failed, refused and could-not-run lines (VoiceOver hears them as alerts).
+    public var isAlert = false
+    /// What VoiceOver hears once when the line changes; it holds no ticking number, so a countdown is not re-read.
+    public var announcement: String { text }
+}
+
+/// The Mac unlock panel's rules (DesktopUnlockPanel.tsx at v2.0.1). Pure: time comes in as `now`.
+public enum UnlockPresentation {
+    /// NO_ANSWER_MS (DesktopUnlockPanel.tsx line 23).
+    public static let noAnswer: Duration = .milliseconds(8000)
+
+    public static func line(
+        status: UnlockStatus?, statusAt: ContinuousClock.Instant?, sentAt: ContinuousClock.Instant?, reconnecting: Bool,
+        now: ContinuousClock.Instant
+    ) -> UnlockLine {
+        UnlockLine(kind: .help, text: "")
+    }
+}

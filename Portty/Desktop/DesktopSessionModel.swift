@@ -455,6 +455,12 @@ final class DesktopSessionModel {
         unlockSentAt = .now
     }
 
+    /// The sheet's line under the field at `now` (the Mac panel's rules, UnlockPresentation).
+    func unlockLine(at now: ContinuousClock.Instant) -> UnlockLine {
+        UnlockPresentation.line(
+            status: unlockStatus, statusAt: unlockStatusAt, sentAt: unlockSentAt, reconnecting: status.isReconnecting, now: now)
+    }
+
     private func presentUnlockOnce() {
         guard isLocked, canUnlock, !unlockAutoPresented, !isFinal else { return }
         unlockAutoPresented = true
