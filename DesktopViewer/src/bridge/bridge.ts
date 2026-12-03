@@ -6,10 +6,13 @@
  *   {v:1,t:"check"} (reply: a CheckVerdict)  {v:1,t:"beforeRedial"} (reply: "go" or "stop")
  *   {v:1,t:"event",e,d}: status {s}, picture {on}, needsPlay {} (play() was refused), state {s} (the Mac's state),
  *   quality {slow}, control {heldAtMac} (someone at the Mac holds the input lease), localNetwork {blocked} (the media
- *   path looks blocked, or cleared), probe {secure,rtc,h264,frames} (only after init with debug)
+ *   path looks blocked, or cleared), sound {on,refused,unavailable} (unmute played, was refused, or there is no
+ *   sound to play), rights {control,clipboard,surface,unlock,audio} (each hello's rights and caps),
+ *   probe {secure,rtc,h264,frames} (only after init with debug)
  * Native to page, window.porttyBridge.receive(json):
  *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}  {v:1,t:"cmd",c:"play"}
  *   {v:1,t:"cmd",c:"wake",reason:"external"}  {v:1,t:"cmd",c:"suspend"}  {v:1,t:"cmd",c:"resume"}
+ *   {v:1,t:"cmd",c:"unmute"}  {v:1,t:"cmd",c:"mute"}
  *
  * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
  * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;
@@ -38,6 +41,12 @@ export type PageMessage =
   | { t: 'event'; e: 'quality'; d: { slow: boolean } }
   | { t: 'event'; e: 'control'; d: { heldAtMac: boolean } }
   | { t: 'event'; e: 'localNetwork'; d: { blocked: boolean } }
+  | { t: 'event'; e: 'sound'; d: { on: boolean; refused: boolean; unavailable: boolean } }
+  | {
+      t: 'event'
+      e: 'rights'
+      d: { control: boolean; clipboard: boolean; surface: boolean; unlock: boolean; audio: boolean }
+    }
   | { t: 'event'; e: 'probe'; d: Probe }
 
 /** Sends one message to native and resolves with native's reply. */

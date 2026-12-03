@@ -113,8 +113,10 @@ describe('page (main.ts) with a fake native', () => {
     await import('../../main')
     const msgs = () => raw.map((s) => JSON.parse(s) as Record<string, unknown>)
 
-    expect(msgs()[0]).toEqual({ v: 1, t: 'ready' })
-    expect(msgs()[1]).toEqual({ v: 1, t: 'signal.open', n: 1 })
+    // Events (the starting sound off) may sit between; the protocol messages keep this order.
+    const protocol = msgs().filter((m) => m.t !== 'event')
+    expect(protocol[0]).toEqual({ v: 1, t: 'ready' })
+    expect(protocol[1]).toEqual({ v: 1, t: 'signal.open', n: 1 })
 
     const receive = window.porttyBridge!.receive
     receive(signal('opened', 1))

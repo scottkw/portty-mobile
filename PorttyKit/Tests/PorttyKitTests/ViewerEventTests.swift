@@ -51,6 +51,14 @@ struct ViewerEventTests {
         #expect(try ViewerEvent.decode(name: "control", json: #"{"heldAtMac":false}"#) == .control(heldAtMac: false))
     }
 
+    @Test func soundAndRights() throws {
+        #expect(try ViewerEvent.decode(name: "sound", json: #"{"on":false,"refused":true,"unavailable":false}"#)
+            == .sound(on: false, refused: true, unavailable: false))
+        #expect(try ViewerEvent.decode(
+            name: "rights", json: #"{"control":true,"clipboard":false,"surface":true,"unlock":false,"audio":true}"#)
+            == .rights(DesktopRights(control: true, clipboard: false, surface: true, unlock: false, audio: true)))
+    }
+
     @Test func unknownNameIsIgnoredNotRejected() throws {
         #expect(try ViewerEvent.decode(name: "preview", json: #"{"x":1}"#) == .unknown("preview"))
     }
@@ -69,6 +77,8 @@ struct ViewerEventTests {
         ("quality", #"{"slow":1}"#),
         ("localNetwork", "{}"),
         ("control", #"{"heldAtMac":"yes"}"#),
+        ("sound", #"{"on":true}"#),
+        ("rights", #"{"control":1,"clipboard":false,"surface":false,"unlock":false,"audio":false}"#),
     ])
     func malformed(name: String, json: String) {
         #expect(throws: ViewerBridgeError.malformed) { try ViewerEvent.decode(name: name, json: json) }

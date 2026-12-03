@@ -6,6 +6,7 @@
 import { createDesktopClient, type DesktopClient } from './upstream/desktopClient'
 import { LOCAL_NETWORK_MS, realClock, watchLocalNetwork } from './upstream/peerDesktop'
 import { createStage } from './stage/stage'
+import { createChrome } from './stage/chrome'
 import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
 
 const post = nativePost(window)
@@ -14,6 +15,7 @@ const inbox = createInbox()
 window.porttyBridge = { receive: inbox.receive }
 
 const stage = createStage(document, (on) => fire({ t: 'event', e: 'picture', d: { on } }))
+const chrome = createChrome(document, stage.video, fire)
 
 let pc: RTCPeerConnection | null = null
 // The transport generation runs across clients, so a stopped client's late messages never match the current one.
@@ -23,6 +25,8 @@ let stopWatch = () => {}
 
 /** A new client: stop() is final, so every resume builds one (RESEARCH Pattern 6). The client owns redial and wake. */
 function startClient() {
+  // Every connection starts muted (CONTEXT D-18).
+  chrome.remute()
   const c = createDesktopClient({
     transport: () => bridgeTransport(post, ++n, inbox),
     check: () => askCheck(post),
@@ -32,6 +36,8 @@ function startClient() {
     // (the Mac app's ICE heuristic: answer applied, ICE still new after 10 s or failed before checking).
     createPeerConnection: () => {
       stopWatch()
+      // Muted before this connection's first play.
+      chrome.remute()
       const p = (pc = new RTCPeerConnection({ iceServers: [] }))
       const localNetwork = (blocked: boolean) => {
         if (c === client) fire({ t: 'event', e: 'localNetwork', d: { blocked } })
@@ -53,7 +59,18 @@ function startClient() {
   c.on('status', (s) => {
     if (c !== client) return
     if (s.kind !== 'streaming') stage.lose()
+    if (s.kind === 'connecting' || s.kind === 'reconnecting') chrome.remute()
     fire({ t: 'event', e: 'status', d: { s: s.kind } })
+  })
+  // The hello's rights, then its caps (same hello, in this order): native gets both as one rights event.
+  let rights = { control: false, clipboard: false, surface: false }
+  c.on('rights', (r) => {
+    if (c === client) rights = r
+  })
+  c.on('caps', (caps) => {
+    if (c !== client) return
+    chrome.setAudio(caps.audio)
+    fire({ t: 'event', e: 'rights', d: { ...rights, unlock: caps.unlock, audio: caps.audio } })
   })
   // The Mac's state message (already reduced to its enum by the client), for native's stage cards.
   c.on('state', (m) => {
@@ -72,6 +89,8 @@ function startClient() {
 }
 
 inbox.onCommand('play', () => stage.play(() => {}))
+inbox.onCommand('unmute', () => chrome.unmute())
+inbox.onCommand('mute', () => chrome.mute())
 // Native's foreground and network signals; the page keeps its own visibilitychange, pageshow and online sources.
 inbox.onCommand('wake', () => client?.wake('external'))
 // Background: stop the client, which closes the peer connection, so the Mac's encoder stops.

@@ -68,6 +68,23 @@ public struct ViewerProbe: Decodable, Sendable, Equatable {
     }
 }
 
+/// What each hello grants this viewer: its rights and its caps (a missing field is false).
+public struct DesktopRights: Sendable, Equatable {
+    public let control: Bool
+    public let clipboard: Bool
+    public let surface: Bool
+    public let unlock: Bool
+    public let audio: Bool
+
+    public init(control: Bool, clipboard: Bool, surface: Bool, unlock: Bool, audio: Bool) {
+        self.control = control
+        self.clipboard = clipboard
+        self.surface = surface
+        self.unlock = unlock
+        self.audio = audio
+    }
+}
+
 /// A page event (`ViewerInbound.event(name:json:)`), typed. Only these cases drive native state (T-03-08).
 public enum ViewerEvent: Sendable, Equatable {
     case status(DesktopPageStatus)
@@ -83,6 +100,11 @@ public enum ViewerEvent: Sendable, Equatable {
     case localNetwork(blocked: Bool)
     /// Someone at the Mac holds the input lease (true), or nobody there does (false).
     case control(heldAtMac: Bool)
+    /// Unmute played (on), or sound is off: after a mute or a new connection, WebKit refused the play, or there is no
+    /// sound to play.
+    case sound(on: Bool, refused: Bool, unavailable: Bool)
+    /// The hello's rights and caps, once per connection.
+    case rights(DesktopRights)
     case probe(ViewerProbe)
     /// An event name this build does not handle. Ignored; its payload is never kept or logged.
     case unknown(String)
@@ -103,6 +125,13 @@ public enum ViewerEvent: Sendable, Equatable {
             return .localNetwork(blocked: try bool(fields["blocked"]))
         case "control":
             return .control(heldAtMac: try bool(fields["heldAtMac"]))
+        case "sound":
+            return .sound(
+                on: try bool(fields["on"]), refused: try bool(fields["refused"]), unavailable: try bool(fields["unavailable"]))
+        case "rights":
+            return .rights(DesktopRights(
+                control: try bool(fields["control"]), clipboard: try bool(fields["clipboard"]),
+                surface: try bool(fields["surface"]), unlock: try bool(fields["unlock"]), audio: try bool(fields["audio"])))
         case "needsPlay":
             return .needsPlay
         case "state":

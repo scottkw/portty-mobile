@@ -8,11 +8,11 @@ struct DesktopScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
     // Made on first appear, not in init: SwiftUI re-runs init whenever the list above refreshes.
     @State private var model: DesktopSessionModel?
     /// Network changes wake the page while the screen is visible.
     @State private var pathMonitor: PathMonitor?
-    @State private var toast: String?
     @State private var warnedWarm = false
 
     /// The one way a desktop connection is built, so the live test runs the screen's own path.
@@ -73,12 +73,12 @@ struct DesktopScreen: View {
             .padding(.horizontal, 16)
         }
         .overlay(alignment: .bottom) {
-            if let toast {
-                TerminalToast(text: toast).padding(.bottom, 16).transition(.opacity)
+            if let toast = model?.toast {
+                TerminalToast(text: toast.text).padding(.bottom, 16).transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: presentation)
-        .animation(.easeOut(duration: 0.2), value: toast)
+        .animation(.easeOut(duration: 0.2), value: model?.toast)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
@@ -94,6 +94,9 @@ struct DesktopScreen: View {
                             .accessibilityIdentifier("desktop.status")
                     }
                 }
+            }
+            if let model {
+                DesktopToolbar(model: model, compact: sizeClass != .regular)
             }
         }
         .onAppear {
@@ -132,10 +135,10 @@ struct DesktopScreen: View {
             try? await Task.sleep(until: since + .seconds(20), clock: .continuous)
             if !Task.isCancelled, model?.reconnectingSince == since { model?.stillTrying = true }
         }
-        .task(id: toast) {
-            guard toast != nil else { return }
-            try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { toast = nil }
+        .task(id: model?.toast?.id) {
+            guard let toast = model?.toast else { return }
+            try? await Task.sleep(for: .seconds(toast.seconds))
+            if !Task.isCancelled { model?.clearToast(toast.id) }
         }
         .task {
             checkThermal()
@@ -156,11 +159,11 @@ struct DesktopScreen: View {
 
     /// Once per visit (RESEARCH Pitfall 13).
     private func checkThermal() {
-        guard !warnedWarm else { return }
+        guard !warnedWarm, let model else { return }
         switch ProcessInfo.processInfo.thermalState {
         case .serious, .critical:
             warnedWarm = true
-            toast = "This device is getting warm. The picture may slow down."
+            model.showToast("This device is getting warm. The picture may slow down.", seconds: 5)
         default:
             break
         }

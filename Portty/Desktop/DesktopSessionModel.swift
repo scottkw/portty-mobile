@@ -4,6 +4,13 @@ import OSLog
 import PorttyKit
 import SwiftUI
 
+/// A toast over the stage (UI-SPEC Toasts). `id` restarts the timer when the same text shows again.
+struct DesktopToast: Equatable {
+    let id: Int
+    let text: String
+    let seconds: Double
+}
+
 /// One desktop connection: the bundled page runs the viewer and the reconnect machine, and this model carries its
 /// signalling over native code (DesktopSignalRelay mints the capability and opens /desktop/ws with the Origin). No
 /// message this model sends to the page carries a capability or a URL (CONTEXT D-06).
@@ -43,6 +50,12 @@ final class DesktopSessionModel {
     /// The latest signalling open reached the Mac, so a missing picture is a media-path problem, not an unreachable Mac.
     private(set) var macAnswered = false
 
+    /// Unmute played on this connection. Never stored: every connection starts muted (CONTEXT D-18).
+    private(set) var soundOn = false
+    /// The latest hello's rights and caps; nil until the first hello.
+    private(set) var rights: DesktopRights?
+    private(set) var toast: DesktopToast?
+
     /// Signalling works but no picture gets through: the combined No picture card (RESEARCH Pattern 7).
     var noPicture: Bool { !hasPicture && (localNetworkBlocked || (status == .unreachable && macAnswered)) }
 
@@ -61,6 +74,11 @@ final class DesktopSessionModel {
     /// Dismissed during this slow episode: stays hidden until the Mac reports a recovery.
     @ObservationIgnored private var slowDismissed = false
     @ObservationIgnored private var openedGeneration: Int?
+    @ObservationIgnored private var toastCount = 0
+    /// The sound hint shows once per screen visit (one model per visit).
+    @ObservationIgnored private var soundHintShown = false
+
+    static let soundHint = "Sound is off. Tap Unmute to hear this Mac."
 
     private static let log = Logger(subsystem: "app.portty.mobile", category: "desktop")
 
@@ -186,6 +204,20 @@ final class DesktopSessionModel {
             hasPicture = on
             // A picture proves the path; the watcher of the connection that blocked never clears on its own.
             if on { localNetworkBlocked = false }
+            if on, !soundHintShown, !soundOn, rights?.audio == true {
+                soundHintShown = true
+                showToast(Self.soundHint, seconds: 3)
+            }
+        case .sound(let on, let refused, let unavailable):
+            soundOn = on && status == .live
+            if soundOn, toast?.text == Self.soundHint { toast = nil }
+            if refused {
+                showToast("Couldn't turn sound on. Tap Unmute to try again.")
+            } else if unavailable {
+                showToast("Sound isn't available from this Mac right now.")
+            }
+        case .rights(let rights):
+            self.rights = rights
         case .quality(let slow):
             if slow {
                 slowConnection = !slowDismissed
@@ -207,6 +239,20 @@ final class DesktopSessionModel {
         case .unknown:
             break
         }
+    }
+
+    /// The Sound button: the page answers with a sound event (CONTEXT D-12).
+    func toggleSound() {
+        post(ViewerOutbound.command(name: soundOn ? "mute" : "unmute", json: "{}").encode())
+    }
+
+    func showToast(_ text: String, seconds: Double = 1.5) {
+        toastCount += 1
+        toast = DesktopToast(id: toastCount, text: text, seconds: seconds)
+    }
+
+    func clearToast(_ id: Int) {
+        if toast?.id == id { toast = nil }
     }
 
     /// Hides the Slow connection banner until the next slow episode after a recovery (D-24).
@@ -291,6 +337,8 @@ final class DesktopSessionModel {
     }
 
     private func setStatus(_ new: Status) {
+        // The page mutes on every new connection; the glyph follows at once.
+        if new != .live { soundOn = false }
         if new.isReconnecting, !status.isReconnecting { reconnectingSince = .now }
         if !new.isReconnecting {
             reconnectingSince = nil
