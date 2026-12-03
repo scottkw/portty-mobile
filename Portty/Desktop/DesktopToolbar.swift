@@ -4,8 +4,8 @@ import SwiftUI
 /// The desktop screen's trailing toolbar (UI-SPEC Desktop screen layout, CONTEXT D-12): native owns the chrome and the
 /// page only carries out its commands.
 /// - Compact (iPhone): Sound, Keyboard toggle, Desktop Options (with Show... inside).
-/// - Compact (iPhone) also puts Clipboard... inside Desktop Options.
-/// - Regular (iPad): Show, Send Keys (plan 03-14), Clipboard, Sound, Keyboard toggle, Desktop Options.
+/// - Compact (iPhone) also puts Send Keys and Clipboard... inside Desktop Options.
+/// - Regular (iPad): Show, Send Keys, Clipboard, Sound, Keyboard toggle, Desktop Options.
 struct DesktopToolbar: ToolbarContent {
     let model: DesktopSessionModel
     let compact: Bool
@@ -17,6 +17,7 @@ struct DesktopToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if !compact, !picker.hidden { showButton }
+            if !compact, model.sendKeys != nil { sendKeysMenu }
             if !compact, !clipboard.hidden { clipboardButton }
             soundButton
             // View Only hides the keyboard toggle (CONTEXT D-20).
@@ -86,6 +87,9 @@ struct DesktopToolbar: ToolbarContent {
                 }
                 .disabled(picker.disabled)
             }
+            if compact, model.sendKeys != nil {
+                Menu { DesktopSendKeysItems(model: model) } label: { Label("Send Keys", systemImage: "command") }
+            }
             if compact, !clipboard.hidden {
                 Button("Clipboard...", systemImage: "doc.on.clipboard") { showingClipboard = true }
                     .disabled(clipboard.disabled)
@@ -103,6 +107,13 @@ struct DesktopToolbar: ToolbarContent {
         // that asks for the Mac's surfaces each time it opens. Compact width shows the popover as a sheet.
         .popover(isPresented: compact ? $showingSurfaces : .constant(false)) { DesktopSurfacePicker(model: model) }
         .popover(isPresented: compact ? $showingClipboard : .constant(false)) { DesktopClipboardPopover(model: model) }
+    }
+
+    /// The iPad's own Send Keys item (UI-SPEC U-02).
+    private var sendKeysMenu: some View {
+        Menu { DesktopSendKeysItems(model: model) } label: { Label("Send Keys", systemImage: "command") }
+            .help("Send Keys")
+            .accessibilityIdentifier("desktop.sendKeys")
     }
 
     /// The iPad's own Clipboard item (UI-SPEC U-02); the popover hangs from it.
@@ -136,6 +147,28 @@ struct DesktopToolbar: ToolbarContent {
 
     private func touchBinding(_ mode: DesktopTouchMode) -> Binding<Bool> {
         Binding(get: { model.touchMode == mode }, set: { if $0 { model.setTouchMode(mode) } })
+    }
+}
+
+/// The Send Keys items, for the iPad toolbar menu and the iPhone Desktop Options submenu (the key row builds the same
+/// items in UIKit, DesktopKeyRow.sendKeysMenu). Lock Screen... only opens the Lock This Mac alert.
+struct DesktopSendKeysItems: View {
+    let model: DesktopSessionModel
+
+    var body: some View {
+        let state = model.sendKeys
+        Group {
+            ForEach(SendKeysChord.allCases.filter { $0 != .lockScreen }, id: \.self) { chord in
+                Button(chord.title) { model.sendKeys(chord) }
+            }
+            Divider()
+            Button { model.sendKeys(.lockScreen) } label: {
+                Text(SendKeysChord.lockScreen.title)
+                if let subtitle = SendKeysChord.lockScreen.subtitle { Text(subtitle) }
+            }
+        }
+        .disabled(state?.enabled != true)
+        if let caption = state?.caption { Text(caption) }
     }
 }
 

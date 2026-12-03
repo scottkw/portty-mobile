@@ -110,6 +110,12 @@ struct DesktopScreen: View {
                     showingClipboard: $showingClipboard)
             }
         }
+        .alert(DesktopSessionModel.lockAlert.title, isPresented: lockBinding) {
+            Button(DesktopSessionModel.lockAlert.confirm) { model?.confirmLock() }
+            Button(DesktopSessionModel.lockAlert.cancel, role: .cancel) {}
+        } message: {
+            Text(DesktopSessionModel.lockAlert.message)
+        }
         .onAppear {
             if model == nil { model = Self.makeModel(host: host, directory: directory) }
             let model = model
@@ -163,6 +169,11 @@ struct DesktopScreen: View {
                 checkThermal()
             }
         }
+    }
+
+    /// The Lock This Mac alert; Don't Lock only closes it.
+    private var lockBinding: Binding<Bool> {
+        Binding(get: { model?.confirmingLock ?? false }, set: { model?.confirmingLock = $0 })
     }
 
     private func perform(_ action: DesktopPresentation.Action) {

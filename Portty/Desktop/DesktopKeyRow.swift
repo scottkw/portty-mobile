@@ -80,6 +80,11 @@ final class DesktopKeyRow: UIInputView {
             keys.append((key, button))
         }
         sendKeysButton.accessibilityIdentifier = "desktop.keyrow.sendKeys"
+        // Built on each open, so the items follow the current availability.
+        sendKeysButton.menu = UIMenu(children: [
+            UIDeferredMenuElement.uncached { [weak input] completion in completion(Self.sendKeysMenu(input?.model)) },
+        ])
+        sendKeysButton.showsMenuAsPrimaryAction = true
         stack.addArrangedSubview(sendKeysButton)
         hideButton.addTarget(self, action: #selector(hideKeyboard), for: .touchUpInside)
         // The toolbar's keyboard toggle has the same label; UI tests tell them apart by this.
@@ -121,7 +126,25 @@ final class DesktopKeyRow: UIInputView {
     }
 
     /// The Send Keys key's menu items, built each time it opens from the model's current state.
-    static func sendKeysMenu(_ model: DesktopSessionModel?) -> [UIMenuElement] { [] }
+    static func sendKeysMenu(_ model: DesktopSessionModel?) -> [UIMenuElement] {
+        guard let model, let state = model.sendKeys else { return [] }
+        func action(_ chord: SendKeysChord) -> UIAction {
+            let item = UIAction(title: chord.title, attributes: state.enabled ? [] : .disabled) { [weak model] _ in
+                model?.sendKeys(chord)
+            }
+            item.subtitle = chord.subtitle
+            return item
+        }
+        var sections: [UIMenuElement] = [
+            UIMenu(options: .displayInline, children: SendKeysChord.allCases.filter { $0 != .lockScreen }.map(action)),
+            // Inline menus draw the divider before Lock Screen....
+            UIMenu(options: .displayInline, children: [action(.lockScreen)]),
+        ]
+        if let caption = state.caption {
+            sections.append(UIMenu(options: .displayInline, children: [UIAction(title: caption, attributes: .disabled) { _ in }]))
+        }
+        return sections
+    }
 
     @objc private func keyTapped(_ sender: KeyButton) {
         guard let key = keys.first(where: { $0.1 === sender })?.0 else { return }

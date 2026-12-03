@@ -371,7 +371,13 @@ final class DesktopSessionModel {
     }
 
     /// The Send Keys menus (key row, iPad toolbar, iPhone Desktop Options); nil hides them (View Only, no control right).
-    var sendKeys: SendKeysAvailability? { nil }
+    var sendKeys: SendKeysAvailability? {
+        let item = availability(.sendKeys)
+        guard !item.hidden, mode == .control else { return nil }
+        // Locked or Reconnecting greys everything (the Mac's barAvailability); a window share too, with its caption.
+        let windowShare = surface?.kind == .window
+        return SendKeysAvailability(enabled: !item.disabled && !windowShare, caption: windowShare ? Self.windowShareCaption : nil)
+    }
 
     static let windowShareCaption = "Not available in a window share. Show a display to use these."
 
@@ -381,10 +387,17 @@ final class DesktopSessionModel {
         confirm: "Lock Screen", cancel: "Don't Lock")
 
     /// A Send Keys item: the chord at once, except Lock Screen..., which asks first.
-    func sendKeys(_ chord: SendKeysChord) {}
+    func sendKeys(_ chord: SendKeysChord) {
+        guard sendKeys?.enabled == true else { return }
+        if chord == .lockScreen { confirmingLock = true } else { sendInput("chord", ["codes": chord.codes]) }
+    }
 
-    /// The Lock This Mac alert's Lock Screen button.
-    func confirmLock() {}
+    /// The Lock This Mac alert's Lock Screen button. A window share never sends it, even from an alert already up.
+    func confirmLock() {
+        confirmingLock = false
+        guard sendKeys?.enabled == true else { return }
+        sendInput("chord", ["codes": SendKeysChord.lockScreen.codes])
+    }
 
     /// Keys only in Control; the page's own gate also drops them while locked or not streaming.
     private func sendInput(_ name: String, _ fields: [String: Any]) {
