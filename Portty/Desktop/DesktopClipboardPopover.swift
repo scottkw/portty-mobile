@@ -10,6 +10,7 @@ struct DesktopClipboardPopover: View {
 
     static let caption =
         "Cmd+C and Cmd+V on the Mac use the Mac's own clipboard. Use these to move text between this device and the Mac."
+    static let viewOnlyCaption = "Turn on Control to paste to the Mac."
 
     var body: some View {
         let busy = model.clipTransfer != nil || model.availability(.clipboard).disabled
@@ -19,6 +20,20 @@ struct DesktopClipboardPopover: View {
                 .buttonStyle(.bordered)
                 .disabled(busy)
                 .accessibilityIdentifier("desktop.clipboard.copy")
+            HStack {
+                Text("Paste to Mac")
+                Spacer()
+                // The system control, standalone: iOS hands over the text on this tap with no Allow Paste prompt
+                // (RESEARCH Pitfall 9). Its label is the system's own "Paste". The closure may run off the main actor.
+                PasteButton(payloadType: String.self) { @Sendable strings in
+                    Task { @MainActor in model.pasteToMac(strings.first ?? "") }
+                }
+                .disabled(busy || model.mode != .control)
+                .accessibilityIdentifier("desktop.clipboard.paste")
+            }
+            if model.mode != .control {
+                Text(Self.viewOnlyCaption).font(.footnote).foregroundStyle(.secondary)
+            }
             Text(Self.caption).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)

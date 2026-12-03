@@ -120,7 +120,7 @@ final class DesktopChecklistUITests: XCTestCase {
     }
 
     /// Opens the Clipboard popover and reads its controls, then closes it. Taps neither action: Copy from Mac would read
-    /// the real Mac's clipboard and Paste to Mac would write it. D3b left the screen in View Only.
+    /// the real Mac's clipboard and Paste to Mac would write it. D3b left the screen in View Only, so Paste is disabled.
     func testD3c_ClipboardPopover() {
         activate()
         XCTAssertTrue(app.staticTexts["desktop.status"].waitForExistence(timeout: 5), "desktop screen not open")
@@ -133,13 +133,17 @@ final class DesktopChecklistUITests: XCTestCase {
         let copy = app.buttons["desktop.clipboard.copy"]
         let opened = copy.waitForExistence(timeout: 5) && element(labelContains: "Clipboard").exists
         let copyEnabled = opened && copy.isEnabled
+        // The system paste control may not carry the identifier; its label is the system's "Paste".
+        let paste = app.buttons["desktop.clipboard.paste"].exists
+            ? app.buttons["desktop.clipboard.paste"] : app.buttons.matching(NSPredicate(format: "label == %@", "Paste")).firstMatch
+        let pasteViewOnly = paste.exists && !paste.isEnabled && element(labelContains: "Turn on Control to paste").exists
         // Close without acting: the popover's own dismiss region, never the stage.
         let dismiss = app.otherElements["PopoverDismissRegion"]
         if dismiss.exists { dismiss.tap() } else { app.staticTexts["desktop.status"].tap() }
         let closed = XCTWaiter().wait(
             for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: copy)], timeout: 3) == .completed
-        let ok = opened && copyEnabled && closed
-        let detail = "popover \(opened ? "opened" : "did not open"), Copy from Mac \(copyEnabled ? "enabled" : "missing or disabled"), \(closed ? "closed" : "still open")"
+        let ok = opened && copyEnabled && pasteViewOnly && closed
+        let detail = "popover \(opened ? "opened" : "did not open"), Copy from Mac \(copyEnabled ? "enabled" : "missing or disabled"), Paste \(pasteViewOnly ? "disabled in View Only with its caption" : "not as expected (exists \(paste.exists), enabled \(paste.exists && paste.isEnabled))"), \(closed ? "closed" : "still open")"
         report("D3c", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }

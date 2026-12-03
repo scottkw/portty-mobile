@@ -103,6 +103,7 @@ inbox.onCommand('mode', (m) => chrome.setMode(m.mode))
 inbox.onCommand('surfaces', () => chrome.surfaces())
 inbox.onCommand('select', (m) => chrome.select(m.kind, m.id))
 inbox.onCommand('copyFromMac', () => chrome.copyFromMac())
+inbox.onCommand('pasteToMac', (m) => chrome.pasteToMac(m.text))
 // Native's foreground and network signals; the page keeps its own visibilitychange, pageshow and online sources.
 inbox.onCommand('wake', () => client?.wake('external'))
 // Background: stop the client, which closes the peer connection, so the Mac's encoder stops.

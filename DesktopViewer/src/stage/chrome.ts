@@ -36,6 +36,8 @@ export interface Chrome {
   select(kind: unknown, id: unknown): void
   /** Copy from Mac (an explicit tap only, CONTEXT D-19): answers one clip event; the text rides only in `copied`. */
   copyFromMac(): void
+  /** Paste to Mac: the client chunks it within the Mac's limits. Refused in View Only (CONTEXT D-20). */
+  pasteToMac(text: unknown): void
 }
 
 export function createChrome(
@@ -150,5 +152,9 @@ export function createChrome(
       if ((kind === 'display' || kind === 'window') && Number.isInteger(id)) client()?.selectSurface(kind, id as number)
     },
     copyFromMac: () => transfer('copy', (c) => c.copyFromMac()),
+    pasteToMac: (text) => {
+      if (viewOnly || typeof text !== 'string') return clip('paste', 'failed')
+      transfer('paste', (c) => c.pasteToMac(text))
+    },
   }
 }

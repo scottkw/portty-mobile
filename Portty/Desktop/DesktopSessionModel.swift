@@ -389,15 +389,38 @@ final class DesktopSessionModel {
         }
     }
 
+    /// Paste to Mac, from the system paste control only: iOS hands over the text on the user's tap (CONTEXT D-19).
+    /// Empty or over the Mac's 1 MiB limit sends nothing; the page chunks the rest (16 KiB, 20 s).
+    func pasteToMac(_ text: String) {
+        let clipboard = availability(.clipboard)
+        guard clipTransfer == nil, !clipboard.hidden, !clipboard.disabled, mode == .control else { return }
+        let bytes = text.utf8.count
+        if bytes == 0 || bytes > Self.clipMaxBytes {
+            let toast = Self.clipToast(.paste, bytes == 0 ? .empty : .tooLarge)
+            return showToast(toast.text, seconds: toast.seconds)
+        }
+        beginClip(.paste, progress: "Sending to the Mac...")
+        // A one-string dictionary always serializes.
+        let json = try! JSONSerialization.data(withJSONObject: ["text": text])
+        post(ViewerOutbound.command(name: "pasteToMac", json: String(decoding: json, as: UTF8.self)).encode())
+    }
+
+    /// The Mac's limit on clipboard text (CLIP_MAX_BYTES in the forked client).
+    static let clipMaxBytes = 1 << 20
+
     /// Each outcome's toast (UI-SPEC Toasts): 3 s, failures and the longer notes 5 s.
     static func clipToast(_ op: DesktopClipOp, _ outcome: DesktopClipOutcome) -> (text: String, seconds: Double) {
-        switch outcome {
-        case .copied: ("Copied from Mac", 3)
-        case .empty: ("The Mac's clipboard has no text", 3)
-        case .hidden: ("The Mac's clipboard holds a hidden item, such as a password. It wasn't copied.", 5)
-        case .approval: ("Waiting for approval at the Mac. macOS is asking before Portty reads its clipboard.", 5)
-        case .tooLarge: ("The Mac's clipboard text is too large to copy (limit 1 MB).", 5)
-        case .sent, .failed: ("Couldn't copy from the Mac. Try again.", 5)
+        switch (op, outcome) {
+        case (.copy, .copied): ("Copied from Mac", 3)
+        case (.copy, .empty): ("The Mac's clipboard has no text", 3)
+        case (.copy, .hidden): ("The Mac's clipboard holds a hidden item, such as a password. It wasn't copied.", 5)
+        case (.copy, .approval): ("Waiting for approval at the Mac. macOS is asking before Portty reads its clipboard.", 5)
+        case (.copy, .tooLarge): ("The Mac's clipboard text is too large to copy (limit 1 MB).", 5)
+        case (.copy, _): ("Couldn't copy from the Mac. Try again.", 5)
+        case (.paste, .sent): ("Sent to the Mac's clipboard. Tap Cmd, then type v to paste it there.", 5)
+        case (.paste, .empty): ("Your clipboard has no text", 3)
+        case (.paste, .tooLarge): ("Your clipboard text is too large to send (limit 1 MB).", 5)
+        case (.paste, _): ("Couldn't send to the Mac. Try again.", 5)
         }
     }
 
