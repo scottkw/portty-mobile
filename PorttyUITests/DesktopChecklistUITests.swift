@@ -1,0 +1,151 @@
+import UIKit
+import XCTest
+
+/// Phase 3 desktop checklist rows the Simulator can cover, run only by scripts/desktop-ui-sim.sh against this Mac.
+/// The script supplies the Mac's name at runtime; each row prints one `PORTTY-UI|device|row|result|detail` line with
+/// no name in it. Methods run in name order and share the app's state on purpose.
+///
+/// SAFETY: no tap, drag, swipe, pinch or typeText on "desktop.stage" or the web view. The test Mac is the developer's
+/// own Mac, so any input there acts on their real desktop. Later rows may touch the stage only after switching the
+/// screen to View Only. No screenshots either: they would hold the real Mac's screen.
+@MainActor
+final class DesktopChecklistUITests: XCTestCase {
+    let app = XCUIApplication()
+
+    override func setUp() {
+        continueAfterFailure = false
+        Self.skipQuiescence()
+    }
+
+    /// The live video keeps the app from reporting "animations complete", so every action would wait 60 s
+    /// (same workaround as DeviceChecklistUITests). The rows wait for what they need explicitly.
+    private static func skipQuiescence() {
+        guard let cls = NSClassFromString("XCUIApplicationProcess") else { return }
+        for name in ["shouldSkipPreEventQuiescence", "shouldSkipPostEventQuiescence"] {
+            guard let method = class_getInstanceMethod(cls, NSSelectorFromString(name)) else { continue }
+            let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+            method_setImplementation(method, imp_implementationWithBlock(yes))
+        }
+    }
+
+    func testD1_DesktopRowFirst() {
+        launch(reset: true)
+        addTypedMac(mac)
+        let row = desktopRow()
+        let shown = row.waitForExistence(timeout: 20)
+        if !shown { print(app.debugDescription) }
+        // First cell of the Mac's section: no list cell sits between the Mac's header and the Desktop row.
+        let header = app.staticTexts[mac]
+        let first = shown && header.exists && !app.collectionViews.cells.allElementsBoundByIndex.contains {
+            $0.frame.minY >= header.frame.maxY && $0.frame.maxY <= row.frame.minY + 1 && !$0.frame.contains(row.frame)
+        }
+        let detail = shown ? (first ? "Desktop row is the first row under the Mac" : "Desktop row is not first") : "no Desktop row within 20 s"
+        report("D1", first ? "pass" : "fail", detail)
+        XCTAssertTrue(first, detail)
+    }
+
+    func testD2_DesktopOnlyCopy() {
+        activate()
+        XCTAssertTrue(desktopRow().waitForExistence(timeout: 20), "no Desktop row")
+        if app.staticTexts["Ready"].exists {
+            report("D2", "skip", "Mac shares sessions; covered by DesktopRowPresentationTests")
+            return
+        }
+        let label = app.staticTexts["No shared sessions"].exists
+        let explanation = app.staticTexts["No sessions are shared from this Mac. Share a session in Portty on the Mac, then pull down to refresh."].exists
+        let oldCopy = app.staticTexts["Nothing shared"].exists
+        let ok = label && explanation && !oldCopy
+        let detail = "desktop-only Mac: label \(label ? "No shared sessions" : "missing"), explanation \(explanation ? "shown" : "missing")\(oldCopy ? ", Phase 2 Nothing shared copy still shown" : "")"
+        report("D2", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    func testD3_OpensLive() {
+        activate()
+        let row = desktopRow()
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "no Desktop row")
+        row.tap()  // the host list row, never the stage
+        let status = app.staticTexts["desktop.status"]
+        let opened = status.waitForExistence(timeout: 5)
+        let connectingFirst = opened && (status.label == "Desktop · Connecting..." || element(labelContains: "Connecting to ").exists)
+        let start = Date()
+        var live = false
+        while opened, Date().timeIntervalSince(start) < 30 {
+            if status.label == "Desktop · Live" { live = true; break }
+            usleep(250_000)
+        }
+        let seconds = Int(Date().timeIntervalSince(start).rounded())
+        let ok = connectingFirst && live
+        let detail = !opened ? "desktop screen did not open"
+            : "opened into \(connectingFirst ? "Connecting" : "\"\(status.label)\""), \(live ? "Live after \(seconds) s" : "not Live after 30 s (last \"\(status.label)\")")"
+        report("D3", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    func testD4_BackToMacs() {
+        activate()
+        let back = app.navigationBars.buttons["BackButton"].exists
+            ? app.navigationBars.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy: 0)
+        tapWhenReady(back)
+        let macs = app.navigationBars["Macs"].waitForExistence(timeout: 5)
+        report("D4", macs ? "pass" : "fail", macs ? "Back returns to Macs" : "Macs list not shown after Back")
+        XCTAssertTrue(macs, "Macs list not shown after Back")
+    }
+
+    // MARK: Helpers
+
+    private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+
+    private var mac: String { env("PORTTY_UI_MAC") }
+
+    private var displayName: String { String(mac.split(separator: ".").first ?? "") }
+
+    private func desktopRow() -> XCUIElement {
+        app.buttons["Desktop, \(displayName)"]
+    }
+
+    private func report(_ row: String, _ result: String, _ detail: String) {
+        print("PORTTY-UI|\(device)|\(row)|\(result)|\(detail)")
+    }
+
+    private func env(_ key: String) -> String {
+        ProcessInfo.processInfo.environment[key] ?? ""
+    }
+
+    private func launch(reset: Bool) {
+        app.launchArguments = reset ? ["-uitest-reset"] : []
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Macs"].waitForExistence(timeout: 15))
+    }
+
+    /// Attach to the running app, or start it with its cache (never a reset) if an earlier row failed and quit.
+    private func activate() {
+        if app.state == .notRunning {
+            launch(reset: false)
+        } else {
+            app.activate()
+        }
+    }
+
+    private func element(labelContains text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 10) {
+        // The hierarchy helps a failed run; the script redacts names from the log.
+        if !element.waitForExistence(timeout: timeout) { print(app.debugDescription) }
+        XCTAssertTrue(element.exists, "\(element) missing")
+        element.tap()
+    }
+
+    private func addTypedMac(_ name: String) {
+        XCTAssertFalse(name.isEmpty, "the script passed no name")
+        app.navigationBars["Macs"].buttons["Add Mac"].tap()
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Type a Mac name")).firstMatch)
+        let field = app.textFields.firstMatch
+        tapWhenReady(field)
+        field.typeText(name)
+        app.collectionViews.buttons["Add Mac"].tap()
+        XCTAssertTrue(app.navigationBars["Macs"].waitForExistence(timeout: 5))
+    }
+}
