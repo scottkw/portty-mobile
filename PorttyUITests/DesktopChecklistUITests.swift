@@ -40,7 +40,7 @@ final class DesktopChecklistUITests: XCTestCase {
         addTypedMac(mac)
         let row = desktopRow()
         let shown = row.waitForExistence(timeout: 20)
-        if !shown { print(app.debugDescription) }
+        if !shown { dumpIdentifiers() }
         // First cell of the Mac's section: no list cell sits between the Mac's header and the Desktop row.
         let header = app.staticTexts[mac]
         let first = shown && header.exists && !app.collectionViews.cells.allElementsBoundByIndex.contains {
@@ -530,7 +530,7 @@ final class DesktopChecklistUITests: XCTestCase {
         _ = menuButton(titles[0]).waitForExistence(timeout: 5)
         let items = titles.map { menuButton($0) }
         let listed = items.allSatisfy(\.exists)
-        if !listed { print(app.debugDescription) }  // the script redacts names from the log
+        if !listed { dumpIdentifiers() }
         let subtitle = element(labelContains: "Ctrl+Cmd+Q").exists
         let caption = element(labelContains: "Not available in a window share. Show a display to use these.").exists
         // Read every item's state while the menu is still open.
@@ -763,9 +763,15 @@ final class DesktopChecklistUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// Identifiers only, for a failed run: they are app-chosen strings such as desktop.status and never hold a Mac
+    /// display or window name, which the full hierarchy would (IN-02).
+    private func dumpIdentifiers() {
+        let ids = app.descendants(matching: .any).allElementsBoundByIndex.map(\.identifier).filter { !$0.isEmpty }
+        print("visible identifiers: \(ids.joined(separator: ", "))")
+    }
+
     private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 10) {
-        // The hierarchy helps a failed run; the script redacts names from the log.
-        if !element.waitForExistence(timeout: timeout) { print(app.debugDescription) }
+        if !element.waitForExistence(timeout: timeout) { dumpIdentifiers() }
         XCTAssertTrue(element.exists, "\(element) missing")
         element.tap()
     }

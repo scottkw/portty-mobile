@@ -24,7 +24,9 @@ cleanup() { [ -n "$NEW_REPORT" ] && rm -f "$NEW_REPORT"; rm -rf "$TMP"; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-MAC=$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')
+# -e and // empty: a missing or null name is empty, never the word "null" (IN-05).
+MAC=$(tailscale status --json | jq -er '.Self.DNSName // empty | rtrimstr(".")') || MAC=""
+[ -n "$MAC" ] || { echo "Tailscale has no DNS name for this Mac" >&2; exit 1; }
 redact() { # same rules as desktop-ui-sim.sh
   sed -l -E -e "s/$MAC/<this-mac>/g" -e "s/${MAC%%.*}/<this-mac>/g" \
     -e 's/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.ts\.net/<magicdns>/g' -e 's/100\.[0-9]+\.[0-9]+\.[0-9]+/<tailnet-ip>/g'

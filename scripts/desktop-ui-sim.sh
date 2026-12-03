@@ -34,7 +34,8 @@ trap 'exit 130' INT TERM
 mkdir -p "$OUT" "$SHOTS"
 rm -rf "$OUT/desktop-rpc" && mkdir -p "$RPC"  # an older run kept its answers there
 
-MAC=$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')
+# -e and // empty: a missing or null name is empty, never the word "null" (IN-05).
+MAC=$(tailscale status --json | jq -er '.Self.DNSName // empty | rtrimstr(".")') || MAC=""
 [ -n "$MAC" ] || { echo "this Mac is not on the tailnet" >&2; exit 1; }
 
 redact() {
