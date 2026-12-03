@@ -442,4 +442,143 @@ struct DesktopChromeTests {
         #expect(model.toast?.text == "Copied from Mac")
         await model.stop()
     }
+
+    /// The paste commands the model sent: each one's text.
+    private static func pastes(_ posted: Posted) -> [String] {
+        posted.all.compactMap { json in
+            let fields = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+            return fields?["c"] as? String == "pasteToMac" ? fields?["text"] as? String : nil
+        }
+    }
+
+    @Test func pasteToMacSendsTheTextAndSaysSo() async throws {
+        let (model, posted) = try Self.model()
+        await Self.live(model)
+        #expect(model.mode == .control)
+        model.pasteToMac("to the \"Mac\"\n")
+        #expect(Self.pastes(posted) == ["to the \"Mac\"\n"])
+        #expect(model.clipTransfer == .paste)
+        // One transfer at a time: neither a second paste nor a copy goes out meanwhile.
+        model.pasteToMac("again")
+        model.copyFromMac()
+        #expect(Self.pastes(posted).count == 1)
+        #expect(!posted.commands.contains("copyFromMac"))
+
+        _ = await model.handle(Self.clip("paste", "sent"))
+        #expect(model.clipTransfer == nil)
+        #expect(model.toast?.text == "Sent to the Mac's clipboard. Tap Cmd, then type v to paste it there.")
+        #expect(model.toast?.seconds == 5)
+    }
+
+    @Test func anEmptyOrTooLargeDeviceClipboardSendsNothing() async throws {
+        let (model, posted) = try Self.model()
+        await Self.live(model)
+        model.pasteToMac("")
+        #expect(model.toast?.text == "Your clipboard has no text")
+        #expect(model.toast?.seconds == 3)
+        model.pasteToMac(String(repeating: "a", count: (1 << 20) + 1))
+        #expect(model.toast?.text == "Your clipboard text is too large to send (limit 1 MB).")
+        #expect(model.toast?.seconds == 5)
+        #expect(Self.pastes(posted).isEmpty)
+        #expect(model.clipTransfer == nil)
+    }
+
+    @Test(arguments: [
+        ("empty", "Your clipboard has no text", 3.0),
+        ("tooLarge", "Your clipboard text is too large to send (limit 1 MB).", 5.0),
+        ("failed", "Couldn't send to the Mac. Try again.", 5.0),
+        ("hidden", "Couldn't send to the Mac. Try again.", 5.0),
+    ])
+    func eachPasteOutcomeHasItsToast(outcome: String, text: String, seconds: Double) async throws {
+        let (model, _) = try Self.model()
+        await Self.live(model)
+        model.pasteToMac("to the Mac")
+        _ = await model.handle(Self.clip("paste", outcome))
+        #expect(model.toast?.text == text)
+        #expect(model.toast?.seconds == seconds)
+    }
+
+    @Test func viewOnlyRefusesPasteWithItsCaption() async throws {
+        let (model, posted) = try Self.model()
+        await Self.live(model)
+        model.setMode(.view)
+        model.pasteToMac("to the Mac")
+        #expect(Self.pastes(posted).isEmpty)
+        #expect(model.clipTransfer == nil)
+        #expect(DesktopClipboardPopover.viewOnlyCaption == "Turn on Control to paste to the Mac.")
+        // Copy from Mac stays available in View Only: it sends nothing to the Mac's input.
+        model.copyFromMac()
+        #expect(posted.commands.last == "copyFromMac")
+    }
+
+    @Test func aSlowPasteShowsProgressUntilTheOutcome() async throws {
+        let (model, _) = try Self.model()
+        model.clipSlowAfter = .milliseconds(10)
+        await Self.live(model)
+        model.pasteToMac("to the Mac")
+        #expect(await wait { model.toast?.text == "Sending to the Mac..." })
+        _ = await model.handle(Self.clip("paste", "failed"))
+        #expect(model.toast?.text == "Couldn't send to the Mac. Try again.")
+    }
+
+    /// The desktop's only pasteboard hook is the writer; a spy on it sees nothing on open, foreground, reconnect or a new
+    /// hello. The model has no read path: the system paste control hands it text only on the user's tap.
+    @Test func nothingTouchesThePasteboardOnItsOwn() async throws {
+        let (model, posted) = try Self.model()
+        var written: [String] = []
+        model.writePasteboard = { written.append($0) }
+        await Self.live(model)
+        model.scene(.background)
+        model.scene(.active)
+        _ = await model.handle(Self.status("reconnecting"))
+        _ = await model.handle(Self.status("streaming"))
+        await Self.live(model)
+        model.tryAgain()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(written.isEmpty)
+        #expect(!posted.commands.contains("copyFromMac"))
+        #expect(Self.pastes(posted).isEmpty)
+    }
+
+    /// The real page against a fake Mac: Paste to Mac sends one clip_put carrying the text, and the Mac's ok is the
+    /// sent toast.
+    @Test func scriptedPasteToMacSendsTheTextInAClipPut() async throws {
+        let text = "To the Mac \u{2014} \u{2713}"
+        let received = Received()
+        let script = MacScript(
+            probe: MacProbe(sessions: [], desktopAlways: true), sessionCaps: [:], desktopCap: "SCRIPTED-DESKTOP-CAP-c11c",
+            terminal: [],
+            desktop: [
+                .expectClient("hello", { DesktopSliceTests.frameType($0) == "hello" }),
+                .server(.text(try DesktopSliceTests.fixtureFrame("hello-server"))),
+                .expectClient("offer", { message in
+                    received.append("offer")
+                    return DesktopSliceTests.frameType(message) == "offer"
+                }),
+                .expectClient("clip_put", { message in
+                    guard case .text(let frame) = message else { return false }
+                    received.append(frame)
+                    return DesktopSliceTests.frameType(message) == "clip_put"
+                }),
+                .server(.text(#"{"type":"clip_result","xid":"x1","outcome":"ok"}"#)),
+            ])
+        let model = DesktopSessionModel(host: try MacHost("mac.example.invalid"), backend: ScriptedMacBackend(script: script))
+        let host = ViewerWebHost(model: model)
+        let window = try DesktopSliceTests.show(host)
+        defer {
+            host.tearDown()
+            window.isHidden = true
+        }
+
+        #expect(await wait { model.mode == .control && received.all == ["offer"] })
+        model.pasteToMac(text)
+        #expect(await wait { model.toast?.text == "Sent to the Mac's clipboard. Tap Cmd, then type v to paste it there." })
+        let put = try #require(received.all.last.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] })
+        #expect(put["xid"] as? String == "x1")
+        #expect(put["seq"] as? Int == 0)
+        #expect(put["total"] as? Int == 1)
+        #expect(put["len"] as? Int == text.utf8.count)
+        #expect(put["text"] as? String == text)
+        await model.stop()
+    }
 }

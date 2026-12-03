@@ -339,4 +339,51 @@ describe('chrome: clipboard', () => {
     receive(cmd('copyFromMac'))
     expect(clips()).toEqual([{ op: 'copy', outcome: 'failed' }])
   })
+
+  it('pasteToMac in Control hands the text to the client and posts each outcome under its native name', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const { receive, client } = await loadPage()
+    receive(cmd('mode', { mode: 'control' }))
+    const cases: [Upstream.ClipOutcome, string][] = [
+      ['ok', 'sent'],
+      ['empty', 'empty'],
+      ['too_large', 'tooLarge'],
+      ['failed', 'failed'],
+      ['forbidden', 'failed'],
+      ['busy', 'failed'],
+    ]
+    for (const [outcome, name] of cases) {
+      client.pasteToMac.mockResolvedValueOnce({ outcome })
+      receive(cmd('pasteToMac', { text: 'to the Mac' }))
+      await settle()
+      expect(clips().at(-1)).toEqual({ op: 'paste', outcome: name })
+    }
+    expect(client.pasteToMac.mock.calls).toEqual(cases.map(() => ['to the Mac']))
+  })
+
+  it('pasteToMac is refused in View Only and for a non-string, without reaching the client', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const { receive, client } = await loadPage()
+    receive(cmd('pasteToMac', { text: 'to the Mac' }))
+    expect(clips()).toEqual([{ op: 'paste', outcome: 'failed' }])
+    receive(cmd('mode', { mode: 'control' }))
+    receive(cmd('pasteToMac', { text: 42 }))
+    receive(cmd('pasteToMac', {}))
+    expect(clips().length).toBe(3)
+    expect(client.pasteToMac).not.toHaveBeenCalled()
+  })
+
+  it('a paste while a copy runs is refused: one transfer at a time', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const { receive, client } = await loadPage()
+    receive(cmd('mode', { mode: 'control' }))
+    let finish: (r: Upstream.ClipResult) => void = () => {}
+    client.copyFromMac.mockReturnValueOnce(new Promise<Upstream.ClipResult>((r) => (finish = r)))
+    receive(cmd('copyFromMac'))
+    receive(cmd('pasteToMac', { text: 'to the Mac' }))
+    expect(client.pasteToMac).not.toHaveBeenCalled()
+    finish({ outcome: 'ok', text: 'x' })
+    await settle()
+    expect(clips()).toEqual([{ op: 'copy', outcome: 'copied', text: 'x' }])
+  })
 })
