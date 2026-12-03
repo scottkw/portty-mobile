@@ -68,7 +68,13 @@ final class DiagnosticsModel {
         DiagnosticsRow(id: .S7, title: "Touch input in the desktop page (manual)"),
         DiagnosticsRow(id: .S8, title: "Native /desktop/ws hello"),
         DiagnosticsRow(id: .E, title: "Probe error shape (manual, repeatable)"),
-    ]
+    ].filter { !DiagnosticsModel.releaseHidden.contains($0.id) }
+    #if DEBUG
+    private static let releaseHidden: Set<RowID> = []
+    #else
+    /// S3d, S6 and S7 load a Mac page in a web view: Phase 1 spike rows, superseded by the bundled viewer (DESK-13).
+    private static let releaseHidden: Set<RowID> = [.S3d, .S6, .S7]
+    #endif
     /// Row E's target host; empty means the main host field. Never written to results.
     var errorTarget = ""
     var errorScenario = ErrorScenario.nothingShared
@@ -491,8 +497,9 @@ final class DiagnosticsModel {
         set(.E, .pass, "\(errorShapes.count) recorded")
     }
 
-    // MARK: Pages that carry a capability (S6 viewer, S7, S3d)
+    // MARK: Pages that carry a capability (S6 viewer, S7, S3d): Debug builds only (DESK-13)
 
+    #if DEBUG
     /// https://FQDN:7444/desktop/?cap=CAP. The URL goes straight to DesktopWebView: never logged, never shown.
     func desktopPageURL() async throws -> URL {
         let macHost = try pageHost()
@@ -513,6 +520,7 @@ final class DiagnosticsModel {
         if isScripted { throw RowFailure("scripted host has no web pages") }
         do { return try MacHost(host) } catch { throw RowFailure("invalid host") }
     }
+    #endif
 
     // MARK: Descriptions
 

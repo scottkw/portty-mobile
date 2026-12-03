@@ -3,7 +3,10 @@ import SwiftUI
 import UIKit
 
 private enum DiagnosticsSheet: String, Identifiable {
-    case terminal, desktop, webTerminal
+    case terminal
+    #if DEBUG
+    case desktop, webTerminal
+    #endif
     var id: String { rawValue }
 }
 
@@ -62,6 +65,7 @@ struct DiagnosticsView: View {
             switch sheet {
             case .terminal:
                 TerminalSpikeView(model: model)
+            #if DEBUG
             case .desktop:
                 PageSheet(
                     model: model, title: "Desktop page", load: { try await model.desktopPageURL() },
@@ -70,6 +74,7 @@ struct DiagnosticsView: View {
                 PageSheet(
                     model: model, title: "Mac web terminal", load: { try await model.webTerminalURL() },
                     questions: [("Mac web terminal works", .S3d)])
+            #endif
             }
         }
     }
@@ -80,10 +85,12 @@ struct DiagnosticsView: View {
             switch id {
             case .S4:
                 Button("Open") { sheet = .terminal }
+            #if DEBUG
             case .S3d:
                 Button("Open") { sheet = .webTerminal }
             case .S7:
                 Button("Open") { sheet = .desktop }
+            #endif
             case .S5:
                 Menu("Answer") {
                     ForEach(localNetworkAnswers, id: \.self) { answer in
@@ -92,9 +99,11 @@ struct DiagnosticsView: View {
                 }
             case .E:
                 EmptyView()
+            #if DEBUG
             case .S6:
                 Button("Viewer") { sheet = .desktop }
                 Button("Run") { Task { await model.run(id) } }.disabled(model.isRunning)
+            #endif
             default:
                 Button("Run") { Task { await model.run(id) } }.disabled(model.isRunning)
             }
@@ -143,6 +152,7 @@ private struct ErrorShapeSection: View {
     }
 }
 
+#if DEBUG
 /// A sheet that mints a fresh capability, loads the Mac's page in a web view and asks the human what they saw.
 /// The URL lives only in this view's state: dismissing the sheet drops the web view and the capability with it.
 private struct PageSheet: View {
@@ -192,4 +202,5 @@ private struct PageSheet: View {
         }
     }
 }
+#endif
 #endif

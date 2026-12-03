@@ -130,6 +130,8 @@ struct DiagnosticsModelTests {
 
     // MARK: Desktop rows (S5, S6, S7, S3d, S8)
 
+    // S3d, S6 and S7 exist in Debug builds only (03-07, DESK-13); hosted tests build Debug.
+    #if DEBUG
     @Test func scriptedRunAllPassesDesktopRows() async {
         let model = DiagnosticsModel.scripted()
         await model.runAll()
@@ -146,6 +148,7 @@ struct DiagnosticsModelTests {
             #expect(row(model, id).detail == "manual")
         }
     }
+    #endif
 
     @Test func serverHelloWithWrongVersionFailsS8() async {
         let hello = #"{"type":"hello","v":2,"viewer":"0123456789abcdef","caps":{"video":1}}"#
@@ -165,6 +168,7 @@ struct DiagnosticsModelTests {
         #expect(s8.detail.contains("hello timeout"))
     }
 
+    #if DEBUG
     @Test func humanAnswersLandInTheResultsJSON() async throws {
         let model = DiagnosticsModel.scripted()
         model.setHuman(.S5, "Prompt at S3")
@@ -186,6 +190,7 @@ struct DiagnosticsModelTests {
         #expect(human("S3d") == "Yes")
         #expect(human("S4") == "Yes")
     }
+    #endif
 
     // MARK: Row E (error shapes, plan 02-06)
 

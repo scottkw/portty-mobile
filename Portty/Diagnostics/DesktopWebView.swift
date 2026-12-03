@@ -1,8 +1,9 @@
-#if DIAGNOSTICS
+#if DEBUG
 import SwiftUI
 import WebKit
 
-/// The Mac-served desktop (S6, S7) or web terminal (S3d) page. The only file that uses a web view (boundary gate).
+/// The Mac-served desktop (S6, S7) or web terminal (S3d) page: Phase 1 spike tooling, Debug builds only (DESK-13).
+/// The only file that loads a URL into a web view (boundary gate); no Release (TestFlight, App Store) build has it.
 /// The URL carries a capability: it is never logged or displayed, and dismissing the sheet drops it with the view.
 struct DesktopWebView: UIViewRepresentable {
     let url: URL

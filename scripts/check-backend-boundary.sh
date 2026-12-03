@@ -2,11 +2,22 @@
 # Backend boundary gate. Exits 1 and lists file:line for each violation, prints "BOUNDARY OK" otherwise.
 #   - URLSession / Network framework types only in Portty/Backend/LiveMacBackend.swift (the Macs) and
 #     Portty/Backend/LiveTailscaleDirectory.swift (api.tailscale.com)
-#   - WKWebView only in Portty/Diagnostics/DesktopWebView.swift and Portty/Desktop/ViewerWebView.swift (bundled viewer)
+#   - WKWebView only in Portty/Diagnostics/DesktopWebView.swift (Debug-only spike tooling) and
+#     Portty/Desktop/ViewerWebView.swift (bundled viewer)
 #   - PorttyKit/Sources imports no UIKit, SwiftUI, WebKit or Network
 #   - no MagicDNS name in any .swift under Portty/ or PorttyKit/Sources/ (the host is a runtime setting).
 #     One exemption: my-mac.tailnet.ts.net, the non-routable example name in the approved UI-SPEC copy.
 #     Only that exact name passes; a longer name ending in it (a.my-mac.tailnet.ts.net) still fails.
+# No Release build can load a Mac page or a file into a web view (DESK-13, CONTEXT D-09):
+#   (a) a web view load of a URL request or file URL (.load(URLRequest, .load(request, loadFileURL) only in
+#       Portty/Diagnostics/DesktopWebView.swift
+#   (b) that file's first line is `#if DEBUG` and its last non-empty line `#endif`
+#   (c) every other line under Portty/ naming DesktopWebView lies inside an `#if DEBUG` block
+#   (d) the Mac page path (/desktop/?cap=, path "/desktop/") and the Mac page URL builders (desktopPageURL,
+#       webTerminalURL) appear only inside `#if DEBUG` blocks under Portty/Diagnostics/
+#   (e) Portty/Desktop/ViewerWebView.swift loads the bundled page: it has loadHTMLString( and PorttyViewer, and no .load(
+#   (f) no Release build configuration in Portty.xcodeproj/project.pbxproj lists DEBUG in
+#       SWIFT_ACTIVE_COMPILATION_CONDITIONS (read only)
 # Comments count as matches on purpose: the rule is about the whole file.
 # Usage: scripts/check-backend-boundary.sh [--root DIR]
 set -euo pipefail
@@ -49,6 +60,57 @@ scan "networking outside $LIVE and $TAILSCALE" '\b(URLSession|NWConnection|NWPro
 [ -d "$ROOT/PorttyKit/Sources" ] && scan "UI, WebKit or Network import in PorttyKit/Sources" '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+(UIKit|SwiftUI|WebKit|Network)\b' "" PorttyKit/Sources
 # [.] instead of \. so awk -v doesn't rewrite the escapes.
 IGNORE='(^|[^A-Za-z0-9.-])my-mac[.]tailnet[.]ts[.]net' scan "MagicDNS name in source" '[A-Za-z0-9-][.]ts[.]net' "" "${DIRS[@]}"
+
+fail() { # fail <label> <hits>
+  [ -n "$2" ] || return 0
+  echo "BOUNDARY VIOLATION: $1" >&2
+  printf '%s\n' "$2" >&2
+  FAIL=1
+}
+# outside_debug <ERE> <file>...: file:line for each matching line that no open `#if DEBUG` branch encloses.
+outside_debug() {
+  local re=$1
+  shift
+  [ $# -gt 0 ] || return 0
+  (cd "$ROOT" && awk -v re="$re" '
+    FNR == 1 { d = 0 }
+    /^[[:space:]]*#if[[:space:]]/ { d++; s[d] = ($2 == "DEBUG" && (NF == 2 || $3 ~ /^\/\//)) ? 1 : 0; next }
+    /^[[:space:]]*#(elseif|else)([[:space:]]|$)/ { s[d] = 0; next }
+    /^[[:space:]]*#endif([[:space:]]|$)/ { d--; next }
+    $0 ~ re { ok = 0; for (k = 1; k <= d; k++) if (s[k]) ok = 1; if (!ok) print FILENAME ":" FNR ": " $0 }' "$@")
+}
+
+# (a)
+scan "web view request or file load outside $DESKTOP_WEB" '\.load\((URLRequest|request)|loadFileURL' "$DESKTOP_WEB" "${DIRS[@]}"
+# (b)
+if [ -f "$ROOT/$DESKTOP_WEB" ]; then
+  [ "$(head -1 "$ROOT/$DESKTOP_WEB")" = "#if DEBUG" ] && [ "$(grep -v '^[[:space:]]*$' "$ROOT/$DESKTOP_WEB" | tail -1)" = "#endif" ] ||
+    fail "$DESKTOP_WEB is not wholly inside #if DEBUG ... #endif" "$DESKTOP_WEB"
+fi
+if [ -d "$ROOT/Portty" ]; then
+  # (c)
+  REFS=()
+  while IFS= read -r f; do [ "$f" = "$DESKTOP_WEB" ] || REFS+=("$f"); done < <(cd "$ROOT" && grep -rlE --include='*.swift' '\bDesktopWebView\b' Portty || true)
+  [ ${#REFS[@]} -eq 0 ] || fail "DesktopWebView named outside #if DEBUG" "$(outside_debug 'DesktopWebView' "${REFS[@]}")"
+  # (d)
+  PAGE='desktop/[?]cap=|path: *"/desktop/"|desktopPageURL|webTerminalURL'
+  fail "Mac page path or URL builder outside Portty/Diagnostics" \
+    "$(cd "$ROOT" && grep -rnE --include='*.swift' "$PAGE" Portty | grep -v '^Portty/Diagnostics/' || true)"
+  DIAG=()
+  while IFS= read -r f; do DIAG+=("$f"); done < <(cd "$ROOT" && grep -rlE --include='*.swift' "$PAGE" Portty/Diagnostics 2>/dev/null || true)
+  [ ${#DIAG[@]} -eq 0 ] || fail "Mac page path or URL builder outside #if DEBUG" "$(outside_debug "$PAGE" "${DIAG[@]}")"
+fi
+# (e)
+if [ -f "$ROOT/$VIEWER_WEB" ]; then
+  grep -q 'loadHTMLString(' "$ROOT/$VIEWER_WEB" && grep -q 'PorttyViewer' "$ROOT/$VIEWER_WEB" ||
+    fail "$VIEWER_WEB does not load the bundled PorttyViewer string" "$VIEWER_WEB"
+  fail "$VIEWER_WEB loads something other than the bundled string" "$(grep -n '\.load(' "$ROOT/$VIEWER_WEB" | sed "s|^|$VIEWER_WEB:|" || true)"
+fi
+# (f)
+PBX="Portty.xcodeproj/project.pbxproj"
+[ -f "$ROOT/$PBX" ] && fail "DEBUG in a Release build configuration" "$(awk -v f="$PBX" '
+  /\/\* Release \*\/ = \{/ { rel = 1 } /\/\* Debug \*\/ = \{/ { rel = 0 }
+  rel && /SWIFT_ACTIVE_COMPILATION_CONDITIONS/ && /(^|[^A-Za-z_])DEBUG([^A-Za-z_]|$)/ { print f ":" NR ": " $0 }' "$ROOT/$PBX")"
 
 [ "$FAIL" -eq 0 ] || exit 1
 echo "BOUNDARY OK"
