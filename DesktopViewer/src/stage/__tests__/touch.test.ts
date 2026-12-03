@@ -701,16 +701,13 @@ describe('zoom', () => {
     expect(video.style.transition).toBe('')
   })
 
-  it('a stage point maps to the picture through the zoomed rect, so a zoomed click lands on the right Mac point', async () => {
+  it('picture fractions map to the stage point through the zoomed rect', async () => {
     const { createZoom } = await import('../zoom')
     const v = document.createElement('video')
     for (const [k, val] of Object.entries({ clientWidth: 400, clientHeight: 400, videoWidth: 400, videoHeight: 400 }))
       Object.defineProperty(v, k, { value: val })
     const z = createZoom(v, () => {}, window)
-    expect(z.toPicture(200, 200)).toEqual({ x: 0.5, y: 0.5 })
     z.pinch(2, 200, 200)
-    expect(z.toPicture(200, 200)).toEqual({ x: 0.5, y: 0.5 })
-    expect(z.toPicture(0, 0)).toEqual({ x: 0.25, y: 0.25 })
     expect(z.toStage(0.25, 0.25)).toEqual({ x: 0, y: 0 })
   })
 })

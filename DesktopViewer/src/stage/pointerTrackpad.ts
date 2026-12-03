@@ -33,13 +33,14 @@ export const realClock: TrackpadClock = {
 }
 
 /** Listens on `el` for finger pointers and drives createTrackpad with the TouchLike snapshots it expects. A finger that
- * lands while `skip()` (a Pencil is touching) is ignored. */
+ * lands while `skip()` (a Pencil is touching) is ignored. Nothing detaches it: the page lives exactly as long as its web
+ * view, and ViewerWebHost.tearDown() loads a blank page. */
 export function attachPointerTrackpad(
   el: HTMLElement,
   onIntent: (i: FingerIntent) => void,
   clock: TrackpadClock = realClock,
   skip: () => boolean = () => false,
-): () => void {
+): void {
   const down = new Map<number, TouchPoint>()
 
   // The two-finger tap uses upstream's own test (distance change and centroid travel within tapMovePx, first lift within
@@ -143,14 +144,6 @@ export function attachPointerTrackpad(
   el.addEventListener('pointermove', onMove)
   el.addEventListener('pointerup', onUp)
   el.addEventListener('pointercancel', onCancel)
-  return () => {
-    pad.cancel()
-    clearTap()
-    el.removeEventListener('pointerdown', onDown)
-    el.removeEventListener('pointermove', onMove)
-    el.removeEventListener('pointerup', onUp)
-    el.removeEventListener('pointercancel', onCancel)
-  }
 }
 
 /** A tap before the Mac's first pointer report waits this long for it, then is dropped (upstream CURSOR_WAIT_MS). */
@@ -295,7 +288,6 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
         return
       }
       case 'tap':
-        return withCursor((c) => click(c, 0, i.at))
       case 'doubleTap':
         return withCursor((c) => click(c, 0, i.at))
       case 'longPress':

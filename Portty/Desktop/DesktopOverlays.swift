@@ -327,7 +327,6 @@ struct DesktopNoticeBanner: View {
     }
 }
 
-/// The banner slot: Back online or the reconnect banner, over the stage, never dimming it.
 /// The zoom HUD (UI-SPEC Toasts): a glass capsule, top centre 8 pt below the nav bar, while the zoom changes.
 struct DesktopZoomHUDView: View {
     let text: String
@@ -343,6 +342,7 @@ struct DesktopZoomHUDView: View {
     }
 }
 
+/// The banner slot: Back online or the reconnect banner, over the stage, never dimming it.
 struct DesktopBanner: View {
     let banner: DesktopPresentation.Banner
 

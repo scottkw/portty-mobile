@@ -32,9 +32,6 @@ export interface Zoom {
   follow(nx: number, ny: number): void
   /** The letterbox rect at 1x. */
   rect1x(): VideoRect
-  /** A stage point to picture fractions (0..1, a letterbox point clamped to the edge), through the rect as zoomed and
-   * panned on screen (desktop zoomedRect). */
-  toPicture(x: number, y: number): { x: number; y: number }
   /** Picture fractions to the stage point where they are drawn now. */
   toStage(nx: number, ny: number): { x: number; y: number }
 }
@@ -114,12 +111,6 @@ export function createZoom(video: HTMLVideoElement, post: (scale: number, fit: b
       if (next !== z) apply(next)
     },
     rect1x,
-    toPicture(x, y) {
-      const r = zoomedRect(rect1x(), z)
-      if (r.width <= 0 || r.height <= 0) return { x: 0, y: 0 }
-      const unit = (v: number) => Math.min(1, Math.max(0, v))
-      return { x: unit((x - r.x) / r.width), y: unit((y - r.y) / r.height) }
-    },
     toStage: (nx, ny) => pointerToStage(nx, ny, zoomedRect(rect1x(), z)),
   }
 }

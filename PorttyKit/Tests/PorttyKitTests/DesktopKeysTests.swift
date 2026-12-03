@@ -8,17 +8,17 @@ struct DesktopModifierStateTests {
     @Test func armCtrlThenConsumeYieldsCtrlAndLeavesNothingArmed() {
         var state = DesktopModifierState()
         state.toggle(.ctrl)
-        #expect(state.ctrl)
+        #expect(state.armed.contains(.ctrl))
         #expect(state.consume() == .ctrl)
         #expect(state == DesktopModifierState())
-        #expect(!state.ctrl)
+        #expect(!state.armed.contains(.ctrl))
     }
 
     @Test func severalCanBeArmedAtOnce() {
         var state = DesktopModifierState()
         state.toggle(.cmd)
         state.toggle(.ctrl)
-        #expect(state.ctrl && state.cmd && !state.opt)
+        #expect(state.armed == [.ctrl, .cmd])
         #expect(state.consume() == [.ctrl, .cmd])
     }
 
@@ -26,7 +26,7 @@ struct DesktopModifierStateTests {
         var state = DesktopModifierState()
         state.toggle(.opt)
         state.toggle(.opt)
-        #expect(!state.opt)
+        #expect(!state.armed.contains(.opt))
         #expect(state.consume().isEmpty)
     }
 

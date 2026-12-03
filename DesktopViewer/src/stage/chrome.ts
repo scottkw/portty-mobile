@@ -2,7 +2,7 @@
  * The page side of the native chrome (CONTEXT D-12): native owns every button and sends small commands; this file
  * carries them out on the stage and answers with events.
  *
- * Sound never outlives a connection (CONTEXT D-18, RESEARCH Pitfall 8): main.ts calls remute() for every new client,
+ * Sound never outlives a connection (CONTEXT D-18, RESEARCH Pitfall 8): main.ts calls mute() for every new client,
  * every connecting or reconnecting status and every new peer connection. The Mac viewer's "drop the sound and try once
  * more" path is not used, because the sound is already off before any play.
  */
@@ -20,9 +20,8 @@ const CLIP_OUTCOMES: Record<ClipOp, Partial<Record<ClipOutcome, string>>> = {
 }
 
 export interface Chrome {
-  /** Mutes and tells native. */
-  remute(): void
   unmute(): void
+  /** Mutes and tells native. */
   mute(): void
   /** The hello offered sound (caps.audio). */
   setAudio(offered: boolean): void
@@ -122,7 +121,6 @@ export function createChrome(
   )
 
   return {
-    remute: mute,
     unmute,
     mute,
     setAudio: (offered) => {

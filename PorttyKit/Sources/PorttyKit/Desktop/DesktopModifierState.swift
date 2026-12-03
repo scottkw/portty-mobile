@@ -23,10 +23,6 @@ public struct DesktopModifierState: Sendable, Equatable {
 
     public init() {}
 
-    public var ctrl: Bool { armed.contains(.ctrl) }
-    public var opt: Bool { armed.contains(.opt) }
-    public var cmd: Bool { armed.contains(.cmd) }
-
     /// The first tap arms, the next disarms; there is no lock mode.
     public mutating func toggle(_ modifier: DesktopModifiers) {
         armed.formSymmetricDifference(modifier)

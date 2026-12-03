@@ -57,7 +57,7 @@ const gateChanged = () => {
 /** A new client: stop() is final, so every resume builds one (RESEARCH Pattern 6). The client owns redial and wake. */
 function startClient() {
   // Every connection starts muted and in View Only, until native answers its hello with the mode (CONTEXT D-18, D-20).
-  chrome.remute()
+  chrome.mute()
   chrome.setMode('view')
   chrome.setLocked(false)
   live = false
@@ -72,7 +72,7 @@ function startClient() {
     createPeerConnection: () => {
       stopWatch()
       // Muted before this connection's first play.
-      chrome.remute()
+      chrome.mute()
       const p = (pc = new RTCPeerConnection({ iceServers: [] }))
       const localNetwork = (blocked: boolean) => {
         if (c === client) fire({ t: 'event', e: 'localNetwork', d: { blocked } })
@@ -94,7 +94,7 @@ function startClient() {
   c.on('status', (s) => {
     if (c !== client) return
     if (s.kind !== 'streaming') stage.lose()
-    if (s.kind === 'connecting' || s.kind === 'reconnecting') chrome.remute()
+    if (s.kind === 'connecting' || s.kind === 'reconnecting') chrome.mute()
     live = s.kind === 'streaming'
     gateChanged()
     fire({ t: 'event', e: 'status', d: { s: s.kind } })

@@ -107,7 +107,6 @@ interface Finger {
 export interface PenDirect {
   /** A pen is touching the stage: finger pointers are ignored meanwhile (WebKit's palm rejection does the same). */
   penDown(): boolean
-  detach(): void
 }
 
 /** Pencil in both modes, and one finger while `direct()` (Desktop Options > Touch > Direct Touch). */
@@ -222,12 +221,5 @@ export function attachPenDirect(
   el.addEventListener('pointercancel', onCancel)
   return {
     penDown: () => pen !== null,
-    detach() {
-      dropFinger()
-      el.removeEventListener('pointerdown', onDown)
-      el.removeEventListener('pointermove', onMove)
-      el.removeEventListener('pointerup', onUp)
-      el.removeEventListener('pointercancel', onCancel)
-    },
   }
 }
