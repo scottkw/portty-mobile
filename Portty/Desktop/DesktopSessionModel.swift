@@ -143,8 +143,8 @@ final class DesktopSessionModel {
         case .signalOpened(let n):
             openedGeneration = n
             macAnswered = true
-        case .signalClosed(let n, _) where n != openedGeneration:
-            // Closed without opening: the open itself failed.
+        case .signalClosed(let n, _) where n > (openedGeneration ?? 0):
+            // A newer generation closed without opening: the open itself failed. Older generations' closes say nothing.
             macAnswered = false
         default:
             break
@@ -282,6 +282,7 @@ final class DesktopSessionModel {
         heldAtMac = false
         localNetworkBlocked = false
         macAnswered = false
+        openedGeneration = nil
     }
 
     private var isFinal: Bool {
