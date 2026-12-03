@@ -42,3 +42,34 @@ changes.
 
 `webSocketTransport`, `defaultDesktopWsUrl` and `defaultGuestWsUrl` stay in the source, unused; the build
 tree-shakes them out (`scripts/viewer-bundle.sh check` rejects `new WebSocket` in the bundle).
+
+## Ported tests
+
+The Mac's own suites from `frontend/src/lib/__tests__/` at v2.0.1, copied into `__tests__/` with
+`git -C ~/dev/portty show v2.0.1:frontend/src/lib/__tests__/<file>`. No forked source was changed to make them pass.
+
+| File | sha256 as copied | Local changes |
+|------|------------------|---------------|
+| desktopClient.test.ts | dc7a3850e852db7317616383a015f99b5863ef533806e3deacba40664c816ace | T1, T2 |
+| desktopClient.guest.test.ts | 821f6e17634e9d96ecb5e47677da6c109c8009650a8df2c2296b1de7b9e8c7e8 | T1, T2, T3, T4 |
+| desktopInput.test.ts | 5e926f153a8ab380e34742acfdce1ba2acf7691b43d364528c3aa01fb69c3b8e | T1 |
+| pasteGuard.test.ts | 03cec385e021621797977c144a385dea9926cf21c43dbc7f851d077a59602335 | T5 |
+| peerDesktop.test.ts | 28c355080dcc8960825f8cd102ecb20dd878265a2c6229d59ea9cd5d194ef2cd | T4 |
+
+- **T1. Fixture paths.** Each fixture read from the Mac repo's `internal/desktop/testdata/` now reads
+  `'../../../../PorttyKit/Tests/PorttyKitTests/Fixtures/mac-v2.0.1/<file>'` (same `resolve(__dirname, ...)` call). The vendored
+  `input-v1.jsonl`, `signal-v1.jsonl` and `signal-guest-v1.jsonl` are byte-identical to the Mac's v2.0.1 testdata.
+  Comments that name the Mac's fixture folder stay as they were.
+- **T2. Tests of the deleted check functions removed** (local change 2): the `fetchCheck` describe (8 tests) and its
+  import in `desktopClient.test.ts`; the `fetchGuestCheck` `it.each` (6 tests) and its import in
+  `desktopClient.guest.test.ts`.
+- **T3. The default-transport test asserts the fork's default** (local change 1). "opens the guest socket by default on
+  a guest page and the own-account socket elsewhere" becomes "opens no socket by default on a guest page or elsewhere:
+  the transport must be injected": the same loop with the same `WebSocket` stub now expects no socket at all.
+- **T4. Example host names.** Two made-up tailnet names (the guest test's unused `location.host`, and the
+  `desktopTabLabel` host, where only the first label counts) become `mac.example.invalid` and
+  `office-air.example.invalid`, so the repo holds no tailnet names.
+- **T5. pasteGuard without xterm.** The suite imported `@xterm/xterm` and `../../components/TerminalPanel.tsx?raw`;
+  the viewer has neither, and adding xterm would be a new dependency. A bare textarea stands in for xterm's helper
+  textarea in the two guard tests (the bug, and the guard leaving the textarea empty, minus the check that xterm still
+  sends the paste once). "keeps bracketed paste" (xterm behaviour) and the TerminalPanel wiring test are left out.
