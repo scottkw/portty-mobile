@@ -9,6 +9,8 @@ interface FakeClient {
   start: ReturnType<typeof vi.fn>
   stop: ReturnType<typeof vi.fn>
   wake: ReturnType<typeof vi.fn>
+  requestSurfaces: ReturnType<typeof vi.fn>
+  selectSurface: ReturnType<typeof vi.fn>
 }
 const made = vi.hoisted(() => [] as FakeClient[])
 vi.mock('../../upstream/desktopClient', () => ({
@@ -21,6 +23,8 @@ vi.mock('../../upstream/desktopClient', () => ({
       start: vi.fn(),
       stop: vi.fn(),
       wake: vi.fn(),
+      requestSurfaces: vi.fn(),
+      selectSurface: vi.fn(),
     }
     made.push(c)
     return {
@@ -177,5 +181,92 @@ describe('chrome: sound', () => {
     expect(video.muted).toBe(true)
     expect(sounds().at(-1)?.on).toBe(false)
     expect(events('rights')).toEqual([{ control: true, clipboard: true, surface: true, unlock: true, audio: true }])
+  })
+})
+
+describe('chrome: View Only and Control', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('starts in View Only; Control lets input through; View Only blocks it and says so at most once per 10 s', async () => {
+    vi.useFakeTimers()
+    const { createChrome } = await import('../chrome')
+    const posted: unknown[] = []
+    const chrome = createChrome(document, document.createElement('video'), (m) => posted.push(m), () => null)
+    const blocked = () => posted.filter((m) => (m as { e?: string }).e === 'inputBlocked')
+
+    expect(chrome.allowInput()).toBe(false)
+    chrome.setMode('control')
+    expect(chrome.allowInput()).toBe(true)
+    expect(blocked().length).toBe(1)
+
+    chrome.setMode('view')
+    expect(chrome.allowInput()).toBe(false)
+    expect(chrome.allowInput()).toBe(false)
+    vi.advanceTimersByTime(9_000)
+    expect(chrome.allowInput()).toBe(false)
+    expect(blocked()).toEqual([
+      { t: 'event', e: 'inputBlocked', d: { reason: 'viewOnly' } },
+      { t: 'event', e: 'inputBlocked', d: { reason: 'viewOnly' } },
+    ])
+    vi.advanceTimersByTime(1_000)
+    chrome.allowInput()
+    expect(blocked().length).toBe(3)
+
+    // Anything but control is View Only.
+    chrome.setMode('control')
+    chrome.setMode('bogus')
+    expect(chrome.allowInput()).toBe(false)
+  })
+})
+
+describe('chrome: Show menu', () => {
+  const list: Upstream.DesktopSurfacesMsg = {
+    displays: [{ id: 1, name: 'Main Display', w: 1470, h: 956, main: true }],
+    windows: [{ id: 4242, app: 'Terminal', title: 'zsh', name: 'Terminal — zsh' }],
+  }
+
+  it('surfaces answers with the list, or surfacesFailed when the client gives up (its 5 s timeout)', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const { receive, client } = await loadPage()
+    client.requestSurfaces.mockResolvedValueOnce(list)
+    receive(cmd('surfaces'))
+    await settle()
+    expect(events('surfaces')).toEqual([
+      { displays: [{ id: 1, name: 'Main Display' }], windows: [{ id: 4242, name: 'Terminal — zsh' }] },
+    ])
+
+    client.requestSurfaces.mockRejectedValueOnce(new Error('timeout'))
+    receive(cmd('surfaces'))
+    await settle()
+    expect(events('surfacesFailed')).toEqual([{}])
+
+    // No client (suspended): failed at once.
+    receive(cmd('suspend'))
+    receive(cmd('surfaces'))
+    await settle()
+    expect(events('surfacesFailed').length).toBe(2)
+  })
+
+  it('select passes a valid pick to the client and drops anything else', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const { receive, client } = await loadPage()
+    receive(cmd('select', { kind: 'window', id: 4242 }))
+    receive(cmd('select', { kind: 'tab', id: 1 }))
+    receive(cmd('select', { kind: 'display', id: '1' }))
+    receive(cmd('select', { kind: 'display', id: 1.5 }))
+    expect(client.selectSurface.mock.calls).toEqual([['window', 4242]])
+  })
+
+  it("forwards the Mac's surface and selectFailed, and nothing from a stopped client", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const { receive, client } = await loadPage()
+    client.emit('surface', { e: 2, kind: 'window', id: 4242, name: 'Terminal — zsh', w: 800, h: 600, reason: '' })
+    client.emit('selectFailed', { code: 'not_found' })
+    expect(events('surface')).toEqual([{ kind: 'window', id: 4242, name: 'Terminal — zsh', reason: '' }])
+    expect(events('selectFailed')).toEqual([{}])
+
+    receive(cmd('suspend'))
+    client.emit('selectFailed', { code: '' })
+    expect(events('selectFailed').length).toBe(1)
   })
 })

@@ -123,4 +123,167 @@ struct DesktopChromeTests {
         #expect(model.toast?.text == "Sound isn't available from this Mac right now.")
         #expect(model.toast?.seconds == 1.5)
     }
+
+    // MARK: View Only and Control, Show menu
+
+    /// The mode commands the model sent, in order.
+    private static func modes(_ posted: Posted) -> [String] {
+        posted.all.compactMap { json in
+            let fields = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+            return fields?["c"] as? String == "mode" ? fields?["mode"] as? String : nil
+        }
+    }
+
+    private static func surface(_ kind: String, _ id: Int, _ name: String, reason: String = "") -> String {
+        event("surface", #"{"kind":"\#(kind)","id":\#(id),"name":"\#(name)","reason":"\#(reason)"}"#)
+    }
+
+    private static let list = event(
+        "surfaces", #"{"displays":[{"id":1,"name":"Main Display"},{"id":2,"name":"Display 2"}],"windows":[]}"#)
+
+    @Test func withoutTheControlRightViewOnlyIsForcedAndControlIsDisabled() async throws {
+        let (model, posted) = try Self.model()
+        await Self.live(model, rights: Self.rights(control: false))
+        #expect(model.mode == .view)
+        #expect(Self.modes(posted) == ["view"])
+        #expect(model.controlUnavailableReason == "This Mac allows viewing only")
+        model.setMode(.control)
+        #expect(model.mode == .view)
+        #expect(Self.modes(posted) == ["view"])
+        #expect(DesktopChromeTests.word(model) == "Live · View Only")
+    }
+
+    @Test func controlIsTheDefaultAndTheChoiceIsNotRemembered() async throws {
+        let (model, posted) = try Self.model()
+        await Self.live(model)
+        #expect(model.mode == .control)
+        #expect(model.controlUnavailableReason == nil)
+        #expect(Self.modes(posted) == ["control"])
+        #expect(DesktopChromeTests.word(model) == "Live")
+
+        model.setMode(.view)
+        #expect(model.mode == .view)
+        #expect(Self.modes(posted) == ["control", "view"])
+
+        // An in-page reconnect is the same visit and connection choice: the next hello keeps View Only.
+        _ = await model.handle(Self.status("reconnecting"))
+        await Self.live(model)
+        #expect(model.mode == .view)
+
+        // A new connection (back from background) starts at the default again.
+        model.scene(.background)
+        model.scene(.active)
+        await Self.live(model)
+        #expect(model.mode == .control)
+        #expect(Self.modes(posted).last == "control")
+    }
+
+    @Test func viewOnlyBlockedInputShowsItsToast() async throws {
+        let (model, _) = try Self.model()
+        await Self.live(model)
+        _ = await model.handle(Self.event("inputBlocked", #"{"reason":"viewOnly"}"#))
+        #expect(model.toast?.text == "View Only. Switch to Control in Desktop Options to click and type.")
+    }
+
+    @Test func showMenuIsHiddenWithoutTheSurfaceRight() async throws {
+        let (model, _) = try Self.model()
+        await Self.live(model, rights: Self.rights(surface: false))
+        #expect(model.availability(.picker).hidden)
+        let (granted, _) = try Self.model()
+        await Self.live(granted)
+        #expect(!granted.availability(.picker).hidden)
+        #expect(!granted.availability(.picker).disabled)
+    }
+
+    @Test func showMenuLoadsThenListsOrFails() async throws {
+        let (model, posted) = try Self.model()
+        await Self.live(model)
+        model.requestSurfaces()
+        #expect(model.surfaceList == .loading)
+        #expect(posted.commands.last == "surfaces")
+        _ = await model.handle(Self.list)
+        #expect(model.surfaceList == .ready(DesktopSurfaceList(
+            displays: [.init(id: 1, name: "Main Display"), .init(id: 2, name: "Display 2")], windows: [])))
+
+        // Each opening asks again and shows Loading... until the answer.
+        model.requestSurfaces()
+        #expect(model.surfaceList == .loading)
+        _ = await model.handle(Self.event("surfacesFailed", "{}"))
+        #expect(model.surfaceList == .failed)
+    }
+
+    @Test func pickingASurfaceKeepsThePreviousOneUntilTheMacConfirms() async throws {
+        let (model, posted) = try Self.model()
+        await Self.live(model)
+        _ = await model.handle(Self.surface("display", 1, "Main Display"))
+        #expect(model.toast?.text != "Showing the main display")
+
+        model.select(.window, id: 4242, name: "Terminal")
+        #expect(posted.all.last?.contains(#""c":"select""#) == true)
+        #expect(posted.all.last?.contains(#""kind":"window""#) == true)
+        #expect(posted.all.last?.contains(#""id":4242"#) == true)
+        #expect(model.surface?.id == 1)
+        #expect(model.availability(.picker).reason == "Switching...")
+        // One pick at a time.
+        let sent = posted.all.count
+        model.select(.display, id: 2, name: "Display 2")
+        #expect(posted.all.count == sent)
+
+        _ = await model.handle(Self.surface("window", 4242, "Terminal"))
+        #expect(model.surface?.id == 4242)
+        #expect(!model.availability(.picker).disabled)
+        #expect(model.toast?.text == "Showing Terminal")
+
+        model.select(.display, id: 1, name: "Main Display")
+        _ = await model.handle(Self.surface("display", 1, "Main Display"))
+        #expect(model.toast?.text == "Showing the main display")
+    }
+
+    @Test func aRefusedOrUnansweredPickKeepsThePreviousSurface() async throws {
+        let (model, _) = try Self.model()
+        model.switchTimeout = .milliseconds(50)
+        await Self.live(model)
+        _ = await model.handle(Self.surface("display", 1, "Main Display"))
+
+        model.select(.window, id: 4242, name: "Terminal")
+        _ = await model.handle(Self.event("selectFailed", "{}"))
+        #expect(model.toast?.text == "Couldn't switch to Terminal. Still showing Main Display.")
+        #expect(model.toast?.seconds == 5)
+        #expect(model.surface?.id == 1)
+        #expect(!model.availability(.picker).disabled)
+
+        model.select(.display, id: 2, name: "Display 2")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.toast?.text == "Couldn't switch to Display 2. Still showing Main Display.")
+        #expect(!model.availability(.picker).disabled)
+    }
+
+    @Test func aWindowOrDisplayThatGoesAwaySaysSo() async throws {
+        let (model, _) = try Self.model()
+        await Self.live(model)
+        _ = await model.handle(Self.surface("window", 4242, "Terminal"))
+        _ = await model.handle(Self.surface("display", 1, "Main Display", reason: "window_closed"))
+        #expect(model.toast?.text == "The shared window closed. Showing the main display.")
+        #expect(model.toast?.seconds == 5)
+        _ = await model.handle(Self.surface("display", 1, "Main Display", reason: "display_gone"))
+        #expect(model.toast?.text == "The shared display disconnected. Showing the main display.")
+    }
+
+    @Test func showLabelFallsBackWhenThereIsNoName() async throws {
+        let (model, _) = try Self.model()
+        #expect(model.showLabel == "Shared screen")
+        await Self.live(model)
+        _ = await model.handle(Self.surface("window", 7, "\\u0007"))
+        #expect(model.showLabel == "Shared screen")
+        _ = await model.handle(Self.surface("window", 8, "Notes"))
+        #expect(model.showLabel == "Notes")
+        model.select(.display, id: 1, name: "Main Display")
+        #expect(model.showLabel == "Switching...")
+    }
+
+    private static func word(_ model: DesktopSessionModel) -> String {
+        DesktopPresentation.make(
+            status: model.status, hasPicture: model.hasPicture, stillTrying: false, backOnline: false, macName: "studio",
+            viewOnly: model.mode == .view).statusWord
+    }
 }

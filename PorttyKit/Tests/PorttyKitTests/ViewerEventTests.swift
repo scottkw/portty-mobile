@@ -59,6 +59,26 @@ struct ViewerEventTests {
             == .rights(DesktopRights(control: true, clipboard: false, surface: true, unlock: false, audio: true)))
     }
 
+    @Test func surfacesAreDecodedWithCleanedNames() throws {
+        let json = #"{"displays":[{"id":1,"name":"Main Display","w":1470,"h":956,"main":true}],"windows":[{"id":4242,"name":"Terminal\u0007 \u2014  zsh"}]}"#
+        #expect(try ViewerEvent.decode(name: "surfaces", json: json) == .surfaces(DesktopSurfaceList(
+            displays: [.init(id: 1, name: "Main Display")], windows: [.init(id: 4242, name: "Terminal \u{2014} zsh")])))
+        #expect(try ViewerEvent.decode(name: "surfaces", json: #"{"displays":[],"windows":[]}"#)
+            == .surfaces(DesktopSurfaceList(displays: [], windows: [])))
+        #expect(try ViewerEvent.decode(name: "surfacesFailed", json: "{}") == .surfacesFailed)
+    }
+
+    @Test func surfaceSelectFailedAndInputBlocked() throws {
+        #expect(try ViewerEvent.decode(name: "surface", json: #"{"kind":"window","id":4242,"name":"Terminal","reason":""}"#)
+            == .surface(DesktopSurface(kind: .window, id: 4242, name: "Terminal", reason: .none)))
+        #expect(try ViewerEvent.decode(name: "surface", json: #"{"kind":"display","id":1,"name":"Main Display","reason":"window_closed"}"#)
+            == .surface(DesktopSurface(kind: .display, id: 1, name: "Main Display", reason: .windowClosed)))
+        #expect(try ViewerEvent.decode(name: "surface", json: #"{"kind":"display","id":1,"name":"","reason":"display_gone"}"#)
+            == .surface(DesktopSurface(kind: .display, id: 1, name: "", reason: .displayGone)))
+        #expect(try ViewerEvent.decode(name: "selectFailed", json: "{}") == .selectFailed)
+        #expect(try ViewerEvent.decode(name: "inputBlocked", json: #"{"reason":"viewOnly"}"#) == .inputBlocked(reason: "viewOnly"))
+    }
+
     @Test func unknownNameIsIgnoredNotRejected() throws {
         #expect(try ViewerEvent.decode(name: "preview", json: #"{"x":1}"#) == .unknown("preview"))
     }
@@ -78,6 +98,12 @@ struct ViewerEventTests {
         ("localNetwork", "{}"),
         ("control", #"{"heldAtMac":"yes"}"#),
         ("sound", #"{"on":true}"#),
+        ("surfaces", #"{"displays":[{"id":"1","name":"x"}],"windows":[]}"#),
+        ("surfaces", #"{"displays":[{"id":1.5,"name":"x"}],"windows":[]}"#),
+        ("surfaces", #"{"displays":[]}"#),
+        ("surface", #"{"kind":"tab","id":1,"name":"x","reason":""}"#),
+        ("surface", #"{"kind":"display","id":1,"name":3,"reason":""}"#),
+        ("inputBlocked", "{}"),
         ("rights", #"{"control":1,"clipboard":false,"surface":false,"unlock":false,"audio":false}"#),
     ])
     func malformed(name: String, json: String) {
