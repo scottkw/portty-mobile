@@ -21,9 +21,12 @@ struct DesktopSessionModelTests {
     private static func status(_ s: String) -> String { #"{"v":1,"t":"event","e":"status","d":{"s":"\#(s)"}}"# }
     private static func picture(_ on: Bool) -> String { #"{"v":1,"t":"event","e":"picture","d":{"on":\#(on)}}"# }
 
+    private static func event(_ e: String, _ d: String) -> String { #"{"v":1,"t":"event","e":"\#(e)","d":\#(d)}"# }
+
     private static func present(_ model: DesktopSessionModel) -> DesktopPresentation {
         .make(status: model.status, hasPicture: model.hasPicture, stillTrying: model.stillTrying,
-              backOnline: model.backOnline, macName: "studio", macState: model.macState)
+              backOnline: model.backOnline, macName: "studio", macState: model.macState, noPicture: model.noPicture,
+              slow: model.slowConnection, heldAtMac: model.heldAtMac)
     }
 
     /// The commands the model sent to the page, by name.
@@ -206,8 +209,9 @@ struct DesktopSessionModelTests {
         _ = await model.handle(#"{"v":1,"t":"signal.open","n":2}"#)
         #expect(await wait { posted.contains { $0.contains(#""k":"opened""#) } })
         #expect(backend.desktopOpenCount == 3)
+        // Off a final state Try Again is the Can't reach / No picture card's: a wake, never a second resume.
         model.tryAgain()
-        #expect(Self.commands(posted) == ["suspend", "resume"])
+        #expect(Self.commands(posted) == ["suspend", "resume", "wake"])
         await model.stop()
     }
 
@@ -336,5 +340,122 @@ struct DesktopSessionModelTests {
         #expect(DesktopPresentation.reconnecting.body == "The picture comes back when the Mac answers.")
         #expect(DesktopPresentation.stillTrying.title == "Still trying.")
         #expect(DesktopPresentation.stillTrying.body == "Check that Tailscale is on and the Mac is awake.")
+    }
+
+    // MARK: Slow and blocked connections (DESK-11)
+
+    @Test func slowBannerHidesOnRecoveryAndADismissHoldsUntilTheNextEpisode() async throws {
+        let (model, _) = try Self.model()
+        func quality(_ slow: Bool) async { _ = await model.handle(Self.event("quality", #"{"slow":\#(slow)}"#)) }
+        _ = await model.handle(Self.status("streaming"))
+        _ = await model.handle(Self.picture(true))
+
+        await quality(true)
+        #expect(Self.present(model).notices == [.slowConnection])
+        await quality(false)
+        #expect(Self.present(model).notices.isEmpty)
+
+        await quality(true)
+        model.dismissSlow()
+        #expect(Self.present(model).notices.isEmpty)
+        // Still the same slow episode: the dismiss holds.
+        await quality(true)
+        #expect(Self.present(model).notices.isEmpty)
+        // A recovery, then a new slow episode, shows it again.
+        await quality(false)
+        await quality(true)
+        #expect(Self.present(model).notices == [.slowConnection])
+        // The banner never covers the picture with a card.
+        #expect(Self.present(model).stageCard == nil)
+    }
+
+    @Test func blockedMediaPathShowsNoPictureUntilAPictureArrives() async throws {
+        let (model, _) = try Self.model()
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        _ = await model.handle(Self.event("localNetwork", #"{"blocked":true}"#))
+
+        let card = try #require(Self.present(model).stageCard)
+        #expect(card.title == "No picture from studio")
+        #expect(card.body == "Portty reached the Mac, but the picture can't get through. Check each of these, then try again:")
+        #expect(card.steps == [
+            "1. Tailscale is connected on this device.",
+            "2. Local Network is on for Portty: Settings > Privacy & Security > Local Network.",
+            "3. Your tailnet allows UDP port 7444 between this device and the Mac.",
+            "4. The Mac's firewall allows Portty.",
+        ])
+        #expect(card.actions == [.tryAgain, .openSettings])
+        #expect(card.icon == "exclamationmark.triangle.fill")
+        #expect(!Self.present(model).showsConnectingCard)
+
+        model.tryAgain()
+        #expect(Self.commands(posted) == ["wake"])
+        #expect(posted.last?.contains(#""reason":"external""#) == true)
+
+        _ = await model.handle(Self.status("streaming"))
+        _ = await model.handle(Self.picture(true))
+        #expect(Self.present(model).stageCard == nil)
+        // The blocked watcher never clears itself: a later lost picture is Reconnecting, not No picture.
+        _ = await model.handle(Self.picture(false))
+        #expect(Self.present(model).stageCard == nil)
+    }
+
+    @Test func unreachableWithSignallingDownShowsCantReach() async throws {
+        let (model, _) = try Self.model(openFailures: [.unreachable(.timeout)])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        _ = await model.handle(#"{"v":1,"t":"signal.open","n":1}"#)
+        #expect(await wait { posted.contains { $0.contains(#""k":"close""#) } })
+        _ = await model.handle(Self.status("reconnecting"))
+        _ = await model.handle(Self.status("unreachable"))
+
+        let card = try #require(Self.present(model).stageCard)
+        #expect(card.title == "Can't reach studio")
+        #expect(card.body == "Check that it's awake and Tailscale is on. Portty keeps trying.")
+        #expect(card.icon == "wifi.exclamationmark")
+        #expect(card.actions == [.tryAgain])
+        // The card replaces the banner.
+        #expect(Self.present(model).banner == nil)
+        #expect(Self.present(model).statusWord == "Can't reach")
+
+        posted.removeAll()
+        model.tryAgain()
+        #expect(Self.commands(posted) == ["wake"])
+        await model.stop()
+    }
+
+    @Test func unreachableAfterTheMacAnsweredShowsNoPicture() async throws {
+        let (model, _) = try Self.model()
+        _ = await model.handle(#"{"v":1,"t":"signal.open","n":1}"#)
+        #expect(await wait { model.macAnswered })
+        _ = await model.handle(Self.status("unreachable"))
+        #expect(Self.present(model).stageCard?.title == "No picture from studio")
+        #expect(Self.present(model).stageCard?.actions == [.tryAgain, .openSettings])
+        await model.stop()
+    }
+
+    @Test func bannersStackAtMostTwoAndReconnectingHidesTheOthers() async throws {
+        let (model, _) = try Self.model()
+        _ = await model.handle(Self.status("streaming"))
+        _ = await model.handle(Self.picture(true))
+        _ = await model.handle(Self.event("quality", #"{"slow":true}"#))
+        _ = await model.handle(Self.event("control", #"{"heldAtMac":true}"#))
+        #expect(Self.present(model).banner == nil)
+        #expect(Self.present(model).notices == [.slowConnection, .someoneUsing])
+
+        _ = await model.handle(Self.picture(false))
+        _ = await model.handle(Self.status("reconnecting"))
+        #expect(Self.present(model).banner == DesktopPresentation.reconnecting)
+        #expect(Self.present(model).notices.isEmpty)
+
+        // Back online plus both notices: two banners in all, in stacking order.
+        _ = await model.handle(Self.status("streaming"))
+        _ = await model.handle(Self.picture(true))
+        #expect(Self.present(model).banner == DesktopPresentation.backOnline)
+        #expect(Self.present(model).notices == [.slowConnection])
+
+        model.backOnline = false
+        _ = await model.handle(Self.event("control", #"{"heldAtMac":false}"#))
+        #expect(Self.present(model).notices == [.slowConnection])
     }
 }

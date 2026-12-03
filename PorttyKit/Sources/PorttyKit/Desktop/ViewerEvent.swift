@@ -77,6 +77,12 @@ public enum ViewerEvent: Sendable, Equatable {
     case needsPlay
     /// The Mac's state message; plan 03-10 consumes `locked`.
     case state(DesktopMacState)
+    /// The Mac put this viewer below its quality floor (true) or took it off again (false).
+    case quality(slow: Bool)
+    /// The page's media-path watcher: ICE stuck after the answer (true), or ICE got going (false).
+    case localNetwork(blocked: Bool)
+    /// Someone at the Mac holds the input lease (true), or nobody there does (false).
+    case control(heldAtMac: Bool)
     case probe(ViewerProbe)
     /// An event name this build does not handle. Ignored; its payload is never kept or logged.
     case unknown(String)
@@ -90,9 +96,13 @@ public enum ViewerEvent: Sendable, Equatable {
             guard let kind = fields["s"] as? String else { throw .malformed }
             return .status(DesktopPageStatus(kind: kind))
         case "picture":
-            // JSONSerialization turns 0 and 1 into NSNumbers too: only a JSON boolean passes.
-            guard let on = fields["on"] as? NSNumber, CFGetTypeID(on) == CFBooleanGetTypeID() else { throw .malformed }
-            return .picture(on.boolValue)
+            return .picture(try bool(fields["on"]))
+        case "quality":
+            return .quality(slow: try bool(fields["slow"]))
+        case "localNetwork":
+            return .localNetwork(blocked: try bool(fields["blocked"]))
+        case "control":
+            return .control(heldAtMac: try bool(fields["heldAtMac"]))
         case "needsPlay":
             return .needsPlay
         case "state":
@@ -104,5 +114,11 @@ public enum ViewerEvent: Sendable, Equatable {
         default:
             return .unknown(name)
         }
+    }
+
+    /// JSONSerialization turns 0 and 1 into NSNumbers too: only a JSON boolean passes.
+    private static func bool(_ value: Any?) throws(ViewerBridgeError) -> Bool {
+        guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { throw .malformed }
+        return n.boolValue
     }
 }

@@ -34,6 +34,17 @@ final class DesktopSessionModel {
     var stillTrying = false
     /// Set on recovery from reconnecting; the screen clears it after 1.5 s.
     var backOnline = false
+    /// The Mac reports this viewer is below its quality floor, and the user has not dismissed the banner (D-24).
+    private(set) var slowConnection = false
+    /// Someone at the Mac holds the input lease (physical input).
+    private(set) var heldAtMac = false
+    /// The page's watcher says the media path looks blocked (ICE stuck after the answer, D-25).
+    private(set) var localNetworkBlocked = false
+    /// The latest signalling open reached the Mac, so a missing picture is a media-path problem, not an unreachable Mac.
+    private(set) var macAnswered = false
+
+    /// Signalling works but no picture gets through: the combined No picture card (RESEARCH Pattern 7).
+    var noPicture: Bool { !hasPicture && (localNetworkBlocked || (status == .unreachable && macAnswered)) }
 
     let host: MacHost
 
@@ -47,6 +58,9 @@ final class DesktopSessionModel {
     @ObservationIgnored private var generation: Int?
     /// The page was suspended for the background; the next active phase resumes it.
     @ObservationIgnored private var suspended = false
+    /// Dismissed during this slow episode: stays hidden until the Mac reports a recovery.
+    @ObservationIgnored private var slowDismissed = false
+    @ObservationIgnored private var openedGeneration: Int?
 
     private static let log = Logger(subsystem: "app.portty.mobile", category: "desktop")
 
@@ -125,6 +139,16 @@ final class DesktopSessionModel {
 
     private func forward(_ event: ViewerOutbound) {
         post(event.encode())
+        switch event {
+        case .signalOpened(let n):
+            openedGeneration = n
+            macAnswered = true
+        case .signalClosed(let n, _) where n != openedGeneration:
+            // Closed without opening: the open itself failed.
+            macAnswered = false
+        default:
+            break
+        }
         // The page ends its own loop on 4401 and 4410 but retries 4429; a final close stops it either way.
         if case .signalClosed(_, let code) = event,
            let final = DesktopOpenVerdict.final(forClose: DesktopClose(code: code, reason: "")) {
@@ -160,6 +184,19 @@ final class DesktopSessionModel {
             }
         case .picture(let on):
             hasPicture = on
+            // A picture proves the path; the watcher of the connection that blocked never clears on its own.
+            if on { localNetworkBlocked = false }
+        case .quality(let slow):
+            if slow {
+                slowConnection = !slowDismissed
+            } else {
+                slowConnection = false
+                slowDismissed = false
+            }
+        case .localNetwork(let blocked):
+            localNetworkBlocked = blocked
+        case .control(let held):
+            heldAtMac = held
         case .state(let state):
             macState = state
         case .needsPlay:
@@ -172,10 +209,18 @@ final class DesktopSessionModel {
         }
     }
 
+    /// Hides the Slow connection banner until the next slow episode after a recovery (D-24).
+    func dismissSlow() {
+        slowConnection = false
+        slowDismissed = true
+    }
+
     /// Try Again on a final state: one new connection attempt from a fresh page client (UI-SPEC Final states).
+    /// On the Can't reach and No picture cards: an immediate redial; the page keeps retrying regardless.
     func tryAgain() {
-        guard isFinal else { return }
+        guard isFinal else { return wake(.foreground) }
         macState = nil
+        resetNotices()
         setStatus(.connecting)
         post(ViewerOutbound.command(name: "resume", json: "{}").encode())
     }
@@ -185,6 +230,7 @@ final class DesktopSessionModel {
         guard !isFinal else { return }
         hasPicture = false
         backOnline = false
+        resetNotices()
         setStatus(.final(final))
         post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
     }
@@ -207,6 +253,7 @@ final class DesktopSessionModel {
             hasPicture = false
             backOnline = false
             macState = nil
+            resetNotices()
             setStatus(.connecting)
         case .active:
             if suspended {
@@ -224,7 +271,17 @@ final class DesktopSessionModel {
     func contentProcessTerminated() {
         hasPicture = false
         backOnline = false
+        resetNotices()
         if !isFinal { setStatus(.reconnecting) }
+    }
+
+    /// A fresh page client starts with no notices.
+    private func resetNotices() {
+        slowConnection = false
+        slowDismissed = false
+        heldAtMac = false
+        localNetworkBlocked = false
+        macAnswered = false
     }
 
     private var isFinal: Bool {

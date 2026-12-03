@@ -80,7 +80,8 @@ describe('bridgeTransport', () => {
   })
 })
 
-class FakePC {
+// An EventTarget: the page watches each peer connection for a blocked media path.
+class FakePC extends EventTarget {
   ontrack: unknown = null
   onconnectionstatechange: unknown = null
   onicegatheringstatechange: unknown = null

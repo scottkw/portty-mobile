@@ -44,8 +44,15 @@ struct ViewerEventTests {
         #expect(try ViewerEvent.decode(name: "state", json: #"{"s":"\#(kind)"}"#) == .state(expected))
     }
 
+    @Test func qualityLocalNetworkAndControl() throws {
+        #expect(try ViewerEvent.decode(name: "quality", json: #"{"slow":true}"#) == .quality(slow: true))
+        #expect(try ViewerEvent.decode(name: "quality", json: #"{"slow":false}"#) == .quality(slow: false))
+        #expect(try ViewerEvent.decode(name: "localNetwork", json: #"{"blocked":true}"#) == .localNetwork(blocked: true))
+        #expect(try ViewerEvent.decode(name: "control", json: #"{"heldAtMac":false}"#) == .control(heldAtMac: false))
+    }
+
     @Test func unknownNameIsIgnoredNotRejected() throws {
-        #expect(try ViewerEvent.decode(name: "quality", json: #"{"slow":true}"#) == .unknown("quality"))
+        #expect(try ViewerEvent.decode(name: "preview", json: #"{"x":1}"#) == .unknown("preview"))
     }
 
     @Test(arguments: [
@@ -59,6 +66,9 @@ struct ViewerEventTests {
         ("status", "[]"),
         ("state", "{}"),
         ("state", #"{"s":true}"#),
+        ("quality", #"{"slow":1}"#),
+        ("localNetwork", "{}"),
+        ("control", #"{"heldAtMac":"yes"}"#),
     ])
     func malformed(name: String, json: String) {
         #expect(throws: ViewerBridgeError.malformed) { try ViewerEvent.decode(name: name, json: json) }

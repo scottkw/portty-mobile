@@ -4,6 +4,7 @@
  * check and beforeRedial, and sends wake, suspend and resume.
  */
 import { createDesktopClient, type DesktopClient } from './upstream/desktopClient'
+import { LOCAL_NETWORK_MS, realClock, watchLocalNetwork } from './upstream/peerDesktop'
 import { createStage } from './stage/stage'
 import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
 
@@ -18,6 +19,7 @@ let pc: RTCPeerConnection | null = null
 // The transport generation runs across clients, so a stopped client's late messages never match the current one.
 let n = 0
 let client: DesktopClient | null = null
+let stopWatch = () => {}
 
 /** A new client: stop() is final, so every resume builds one (RESEARCH Pattern 6). The client owns redial and wake. */
 function startClient() {
@@ -26,8 +28,22 @@ function startClient() {
     check: () => askCheck(post),
     beforeRedial: () => askBeforeRedial(post),
     guest: false,
-    // Kept so the debug probe can read this connection's stats.
-    createPeerConnection: () => (pc = new RTCPeerConnection({ iceServers: [] })),
+    // Kept so the debug probe can read this connection's stats. Each one is watched for a blocked media path
+    // (the Mac app's ICE heuristic: answer applied, ICE still new after 10 s or failed before checking).
+    createPeerConnection: () => {
+      stopWatch()
+      const p = (pc = new RTCPeerConnection({ iceServers: [] }))
+      const localNetwork = (blocked: boolean) => {
+        if (c === client) fire({ t: 'event', e: 'localNetwork', d: { blocked } })
+      }
+      stopWatch = watchLocalNetwork(p, {
+        clock: realClock,
+        timeoutMs: LOCAL_NETWORK_MS,
+        onBlocked: () => localNetwork(true),
+        onClear: () => localNetwork(false),
+      })
+      return p
+    },
   })
   client = c
   c.on('track', (stream) => {
@@ -43,6 +59,15 @@ function startClient() {
   c.on('state', (m) => {
     if (c === client) fire({ t: 'event', e: 'state', d: { s: m.state } })
   })
+  // The Mac put this viewer below its quality floor, or took it off again.
+  c.on('quality', (q) => {
+    if (c === client) fire({ t: 'event', e: 'quality', d: { slow: q.slow } })
+  })
+  // Someone at the Mac holds the input lease (the Mac's iPhone viewer counts physical and owner).
+  c.on('lease', (l) => {
+    if (c === client)
+      fire({ t: 'event', e: 'control', d: { heldAtMac: l.state === 'physical' || l.state === 'owner' } })
+  })
   c.start()
 }
 
@@ -53,6 +78,7 @@ inbox.onCommand('wake', () => client?.wake('external'))
 inbox.onCommand('suspend', () => {
   client?.stop()
   client = null
+  stopWatch()
   stage.lose()
 })
 inbox.onCommand('resume', () => {

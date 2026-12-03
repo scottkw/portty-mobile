@@ -7,7 +7,13 @@ struct DesktopPresentation: Equatable {
     typealias StatusRole = TerminalPresentation.StatusRole
     typealias Banner = TerminalPresentation.Banner
 
-    enum Action: Equatable { case tryAgain, backToMacs }
+    enum Action: Equatable { case tryAgain, backToMacs, openSettings }
+
+    /// Banners under the connection banner, in stacking order (UI-SPEC Banners).
+    enum Notice: Equatable {
+        case slowConnection
+        case someoneUsing
+    }
 
     /// A final state: replaces the stage, keeps the nav title and back button (UI-SPEC Final states).
     struct FinalContent: Equatable {
@@ -19,18 +25,22 @@ struct DesktopPresentation: Equatable {
         let secondary: Action?
     }
 
-    /// A Mac state shown instead of a picture (UI-SPEC Stage cards); no buttons.
+    /// A card shown instead of a picture (UI-SPEC Stage cards). Mac states have no buttons.
     struct StageCard: Equatable {
         let icon: String
         let role: StatusRole
         let title: String
         let body: String
+        var steps: [String] = []
+        var actions: [Action] = []
     }
 
     /// Line 2 of the principal title is "Desktop · {statusWord}".
     let statusWord: String
     let dotRole: StatusRole
     let banner: Banner?
+    /// At most two banners show in all, and Reconnecting hides these.
+    let notices: [Notice]
     let showsConnectingCard: Bool
     let connectingText: String
     let finalContent: FinalContent?
@@ -44,7 +54,7 @@ struct DesktopPresentation: Equatable {
 
     static func make(
         status: DesktopSessionModel.Status, hasPicture: Bool, stillTrying: Bool, backOnline: Bool, macName: String,
-        macState: DesktopMacState? = nil
+        macState: DesktopMacState? = nil, noPicture: Bool = false, slow: Bool = false, heldAtMac: Bool = false
     ) -> DesktopPresentation {
         var word: String
         var role: StatusRole
@@ -64,18 +74,50 @@ struct DesktopPresentation: Equatable {
             (word, role) = ("Reconnecting...", .attention)
             banner = stillTrying ? Self.stillTrying : Self.reconnecting
         case .unreachable:
-            // shortcut: plan 03-09 replaces this banner with the Can't reach and No picture cards.
+            // The Can't reach or No picture card replaces the banner.
             (word, role) = ("Can't reach", .attention)
-            banner = Self.stillTrying
         case .final(let state):
             let content = finalContent(state, macName: macName)
             (word, role, final) = (content.word, content.final.role, content.final)
         }
-        let stage = final == nil ? macState.flatMap(stageCard) : nil
+        // Can't reach outranks a Mac state from the last connection; a Mac state explains a missing picture better.
+        let stage: StageCard? = if final != nil {
+            nil
+        } else if status == .unreachable, !noPicture {
+            cantReach(macName)
+        } else {
+            macState.flatMap(stageCard) ?? (noPicture ? Self.noPicture(macName) : nil)
+        }
         if stage != nil { card = false }
+        var notices: [Notice] = []
+        if !status.isReconnecting, final == nil {
+            if slow { notices.append(.slowConnection) }
+            if heldAtMac { notices.append(.someoneUsing) }
+        }
         return DesktopPresentation(
-            statusWord: word, dotRole: role, banner: banner, showsConnectingCard: card,
-            connectingText: "Connecting to \(macName)...", finalContent: final, stageCard: stage)
+            statusWord: word, dotRole: role, banner: banner, notices: Array(notices.prefix(banner == nil ? 2 : 1)),
+            showsConnectingCard: card, connectingText: "Connecting to \(macName)...", finalContent: final,
+            stageCard: stage)
+    }
+
+    private static func cantReach(_ macName: String) -> StageCard {
+        StageCard(
+            icon: "wifi.exclamationmark", role: .attention, title: "Can't reach \(macName)",
+            body: "Check that it's awake and Tailscale is on. Portty keeps trying.", actions: [.tryAgain])
+    }
+
+    /// One combined card: iOS cannot tell a Local Network denial from other media-path failures (D-25).
+    private static func noPicture(_ macName: String) -> StageCard {
+        StageCard(
+            icon: "exclamationmark.triangle.fill", role: .attention, title: "No picture from \(macName)",
+            body: "Portty reached the Mac, but the picture can't get through. Check each of these, then try again:",
+            steps: [
+                "1. Tailscale is connected on this device.",
+                "2. Local Network is on for Portty: Settings > Privacy & Security > Local Network.",
+                "3. Your tailnet allows UDP port 7444 between this device and the Mac.",
+                "4. The Mac's firewall allows Portty.",
+            ],
+            actions: [.tryAgain, .openSettings])
     }
 
     private static func finalContent(_ state: DesktopFinalState, macName: String) -> (word: String, final: FinalContent) {
@@ -147,24 +189,79 @@ struct ConnectingCard: View {
     }
 }
 
-/// A Mac state over the black stage (UI-SPEC Stage cards): icon in its role, title, body.
+/// A card over the black stage (UI-SPEC Stage cards): icon in its role, title, body, then any steps and buttons.
 struct DesktopStageCardView: View {
     let card: DesktopPresentation.StageCard
+    var perform: (DesktopPresentation.Action) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: card.icon)
-                .font(.system(size: 28))
-                .foregroundStyle(card.role.color)
-                .accessibilityHidden(true)
-            Text(card.title).font(.headline)
-            Text(card.body).font(.body).foregroundStyle(.secondary)
+            VStack(spacing: 12) {
+                Image(systemName: card.icon)
+                    .font(.system(size: 28))
+                    .foregroundStyle(card.role.color)
+                    .accessibilityHidden(true)
+                Text(card.title).font(.headline)
+                Text(card.body).font(.body).foregroundStyle(.secondary)
+                if !card.steps.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(card.steps, id: \.self) { Text($0) }
+                    }
+                    .font(.footnote)
+                    .multilineTextAlignment(.leading)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            ForEach(Array(card.actions.enumerated()), id: \.offset) { index, action in
+                if index == 0 {
+                    Button(action.title) { perform(action) }.buttonStyle(.borderedProminent)
+                } else {
+                    Button(action.title) { perform(action) }.buttonStyle(.bordered)
+                }
+            }
         }
         .multilineTextAlignment(.center)
         .padding(24)
         .frame(maxWidth: 400)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
         .padding(.horizontal, 16)
+    }
+}
+
+/// Slow connection (dismissable) and Someone is using this Mac (informational), below the connection banner.
+struct DesktopNoticeBanner: View {
+    let notice: DesktopPresentation.Notice
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            switch notice {
+            case .slowConnection:
+                content(
+                    icon: "tortoise.fill", role: .attention, title: "Slow connection",
+                    body: "The picture may freeze. Move closer to Wi-Fi, check the Mac's network, or pause big downloads.")
+                Button("Dismiss", systemImage: "xmark", action: dismiss)
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+            case .someoneUsing:
+                content(
+                    icon: "hand.raised.fill", role: .neutral, title: "Someone is using this Mac",
+                    body: "Your clicks and typing wait until they stop.")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: Capsule())
+    }
+
+    private func content(icon: String, role: DesktopPresentation.StatusRole, title: String, body: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: icon).foregroundStyle(role.color).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(body).font(.body).foregroundStyle(.secondary)
+            }
+        }
         .accessibilityElement(children: .combine)
     }
 }
@@ -187,6 +284,7 @@ extension DesktopPresentation.Action {
         switch self {
         case .tryAgain: "Try Again"
         case .backToMacs: "Back to Macs"
+        case .openSettings: "Open Settings"
         }
     }
 }

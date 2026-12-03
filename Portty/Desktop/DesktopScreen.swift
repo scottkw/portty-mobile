@@ -24,7 +24,8 @@ struct DesktopScreen: View {
         DesktopPresentation.make(
             status: model?.status ?? .connecting, hasPicture: model?.hasPicture ?? false,
             stillTrying: model?.stillTrying ?? false, backOnline: model?.backOnline ?? false, macName: host.displayName,
-            macState: model?.macState)
+            macState: model?.macState, noPicture: model?.noPicture ?? false, slow: model?.slowConnection ?? false,
+            heldAtMac: model?.heldAtMac ?? false)
     }
 
     private var transition: AnyTransition {
@@ -51,26 +52,25 @@ struct DesktopScreen: View {
             if let card = presentation.stageCard {
                 // A frozen last frame is dimmed under the card (UI-SPEC colour rules).
                 if model?.hasPicture == true { Color.black.opacity(0.5).ignoresSafeArea() }
-                DesktopStageCardView(card: card)
+                DesktopStageCardView(card: card, perform: perform)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
             }
             // Over the stage, not instead of it: the web view stays so Try Again can resume the page.
             if let final = presentation.finalContent {
-                DesktopFinalView(content: final) { action in
-                    switch action {
-                    case .tryAgain: model?.tryAgain()
-                    case .backToMacs: dismiss()
-                    }
-                }
+                DesktopFinalView(content: final, perform: perform)
             }
         }
         .overlay(alignment: .top) {
-            if let banner = presentation.banner {
-                DesktopBanner(banner: banner)
-                    .padding(.top, 8)
-                    .padding(.horizontal, 16)
-                    .transition(transition)
+            VStack(spacing: 8) {
+                if let banner = presentation.banner {
+                    DesktopBanner(banner: banner).transition(transition)
+                }
+                ForEach(presentation.notices, id: \.self) { notice in
+                    DesktopNoticeBanner(notice: notice) { model?.dismissSlow() }.transition(transition)
+                }
             }
+            .padding(.top, 8)
+            .padding(.horizontal, 16)
         }
         .overlay(alignment: .bottom) {
             if let toast {
@@ -142,6 +142,15 @@ struct DesktopScreen: View {
             for await _ in NotificationCenter.default.notifications(named: ProcessInfo.thermalStateDidChangeNotification) {
                 checkThermal()
             }
+        }
+    }
+
+    private func perform(_ action: DesktopPresentation.Action) {
+        switch action {
+        case .tryAgain: model?.tryAgain()
+        case .backToMacs: dismiss()
+        // The app's own Settings page: iOS offers no link to the Local Network pane.
+        case .openSettings: UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
         }
     }
 

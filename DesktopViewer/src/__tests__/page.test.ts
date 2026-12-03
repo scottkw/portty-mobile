@@ -25,7 +25,15 @@ vi.mock('../upstream/desktopClient', async (importOriginal) => {
   }
 })
 
-class FakePC {
+// Every peer connection the page makes; an EventTarget, because the media-path watcher listens on it.
+const pcs = vi.hoisted(() => [] as { iceConnectionState: string; dispatchEvent(e: Event): boolean }[])
+class FakePC extends EventTarget {
+  constructor() {
+    super()
+    pcs.push(this)
+  }
+  signalingState = 'have-local-offer'
+  iceConnectionState = 'new'
   ontrack: unknown = null
   onconnectionstatechange: unknown = null
   onicegatheringstatechange: unknown = null
@@ -72,6 +80,7 @@ const ofType = (t: string) => msgs().filter((m) => m.t === t)
 async function loadPage() {
   vi.resetModules()
   made.length = 0
+  pcs.length = 0
   raw = []
   vi.stubGlobal('RTCPeerConnection', FakePC)
   window.webkit = {
@@ -129,6 +138,34 @@ describe('page lifecycle commands', () => {
     receive(cmd('suspend'))
     onState({ state: 'streaming', viewers: 1, locked: false })
     expect(states().length).toBe(1)
+  })
+
+  it('forwards quality, the lease holder and a blocked media path, and nothing from a stopped client', async () => {
+    const receive = await loadPage()
+    const handler = <T>(e: string) => made[0].on.mock.calls.find(([n]) => n === e)![1] as (v: T) => void
+    handler<{ slow: boolean }>('quality')({ slow: true })
+    handler<Upstream.DesktopLeaseMsg>('lease')({ state: 'physical', name: '' })
+    handler<Upstream.DesktopLeaseMsg>('lease')({ state: 'free', name: '' })
+
+    // After the Mac's hello the page makes a peer connection; ICE failing before it ever checked is a blocked path.
+    receive(signal('opened', 1))
+    receive(signal('frame', 1, { text: helloServer }))
+    await vi.waitFor(() => expect(pcs.length).toBeGreaterThan(0))
+    const pc = pcs.at(-1)!
+    pc.iceConnectionState = 'failed'
+    pc.dispatchEvent(new Event('iceconnectionstatechange'))
+
+    const events = () => ofType('event').filter((m) => ['quality', 'control', 'localNetwork'].includes(m.e as string))
+    expect(events().map((m) => [m.e, m.d])).toEqual([
+      ['quality', { slow: true }],
+      ['control', { heldAtMac: true }],
+      ['control', { heldAtMac: false }],
+      ['localNetwork', { blocked: true }],
+    ])
+
+    receive(cmd('suspend'))
+    handler<{ slow: boolean }>('quality')({ slow: false })
+    expect(events().length).toBe(4)
   })
 
   it("wake forwards 'external' to the running client", async () => {
