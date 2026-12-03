@@ -50,4 +50,49 @@ struct DesktopTouchTests {
         _ = await model.handle(Self.blocked("someday"))
         #expect(model.toast == nil)
     }
+
+    private static func zoom(_ scale: Double, fit: Bool = false) -> String {
+        event("zoom", #"{"scale":\#(scale),"fit":\#(fit)}"#)
+    }
+
+    /// The HUD shows the scale to one decimal while pinching and "Fit" after a fit; each zoom event restarts its 1 s.
+    @Test func zoomEventsDriveTheHUD() async throws {
+        let model = try Self.model()
+        #expect(model.zoomHUD == nil)
+        _ = await model.handle(Self.zoom(2.46))
+        let pinching = try #require(model.zoomHUD)
+        #expect(pinching.text == "2.5×")
+        #expect(model.zoomScale == 2.46)
+        _ = await model.handle(Self.zoom(1, fit: true))
+        let fitted = try #require(model.zoomHUD)
+        #expect(fitted.text == "Fit")
+        #expect(fitted.id != pinching.id)
+        #expect(DesktopSessionModel.zoomHUDSeconds == 1)
+        // A stale timer (the earlier event's) does not hide the newer HUD.
+        model.clearZoomHUD(pinching.id)
+        #expect(model.zoomHUD == fitted)
+        model.clearZoomHUD(fitted.id)
+        #expect(model.zoomHUD == nil)
+    }
+
+    @Test func fitToScreenSendsFitAndItsSubtitleShowsTheZoom() async throws {
+        var posted: [String] = []
+        let model = try Self.model()
+        model.post = { posted.append($0) }
+        #expect(DesktopToolbar.fitSubtitle(model.zoomScale) == "Zoom 1×")
+        _ = await model.handle(Self.zoom(2.5))
+        #expect(DesktopToolbar.fitSubtitle(model.zoomScale) == "Zoom 2.5×")
+        model.fitToScreen()
+        let fields = try #require(try JSONSerialization.jsonObject(with: Data(try #require(posted.last).utf8)) as? [String: Any])
+        #expect(fields["t"] as? String == "cmd")
+        #expect(fields["c"] as? String == "fit")
+    }
+
+    /// A reloaded page (content process crash) starts at Fit again.
+    @Test func aReloadedPageIsAtFit() async throws {
+        let model = try Self.model()
+        _ = await model.handle(Self.zoom(3))
+        model.contentProcessTerminated()
+        #expect(model.zoomScale == 1)
+    }
 }

@@ -346,3 +346,120 @@ describe('touch: the input gate', () => {
     expect(client.wire.slice(1).map((s) => JSON.parse(s).t)).toEqual(['btn', 'btn'])
   })
 })
+
+describe('zoom', () => {
+  const zooms = () => events('zoom') as { scale: number; fit: boolean }[]
+  /** Two fingers 100 px apart around (cx, cy), spread to `spread` px apart, still down. */
+  const pinchTo = (spread: number, cx = 200, cy = 200) => {
+    ptr('pointerdown', 1, cx - 50, cy)
+    ptr('pointerdown', 2, cx + 50, cy)
+    ptr('pointermove', 1, cx - spread / 2, cy)
+    ptr('pointermove', 2, cx + spread / 2, cy)
+  }
+  const lift = () => {
+    ptr('pointerup', 1, 0, 0)
+    ptr('pointerup', 2, 0, 0)
+  }
+  const twoTap = () => {
+    ptr('pointerdown', 1, 100, 100)
+    ptr('pointerdown', 2, 200, 100)
+    vi.advanceTimersByTime(50)
+    ptr('pointerup', 1, 100, 100)
+    ptr('pointerup', 2, 200, 100)
+  }
+
+  it('a pinch zooms anchored at its centre, clamped to 1x..5x, sends nothing to the Mac and works in View Only', async () => {
+    await loadPage({ mode: 'view' })
+    pinchTo(200)
+    // zoomAround(FIT, 2, 200, 200) on the 400 x 400 stage: the centre stays put.
+    expect(video.style.transform).toBe('translate(-200px, -200px) scale(2)')
+    expect(zooms().at(-1)).toEqual({ scale: 2, fit: false })
+    pinchTo(700)
+    lift()
+    expect(zooms().at(-1)).toEqual({ scale: 5, fit: false })
+    expect(client.wire).toEqual([])
+    expect(events('inputBlocked')).toEqual([])
+
+    pinchTo(20)
+    lift()
+    expect(zooms().at(-1)).toEqual({ scale: 1, fit: false })
+    expect(video.style.transform).toBe('')
+  })
+
+  it('moves and scrolls are divided by the zoom; a click ripples where the Mac pointer is drawn', async () => {
+    await loadPage()
+    pinchTo(200)
+    lift()
+    vi.advanceTimersByTime(1000)
+    client.wire.length = 0
+    ptr('pointerdown', 1, 100, 100)
+    vi.advanceTimersByTime(100)
+    ptr('pointermove', 1, 120, 100)
+    ptr('pointerup', 1, 120, 100)
+    expect(client.wire).toEqual([JSON.stringify({ t: 'rmove', dx: 0.025, dy: 0, e: 1 })])
+    client.wire.length = 0
+
+    // The pointer (0.6, 0.5) is at stage (240, 200) at 1x, drawn at (280, 200) at 2x around the centre.
+    client.emit('cursor', { x: 0.6, y: 0.5, e: 1 })
+    vi.advanceTimersByTime(1000)
+    tap()
+    vi.advanceTimersByTime(300)
+    const el = document.querySelector<HTMLElement>('.ripple')!
+    expect([el.style.left, el.style.top]).toEqual(['280px', '200px'])
+  })
+
+  it('zoomed in trackpad mode, the view pans to keep the Mac pointer 32 px inside the edge', async () => {
+    await loadPage()
+    pinchTo(200)
+    lift()
+    // (0.95, 0.5) is stage x 380 at 1x, drawn at 560 at 2x: the view pans so it sits at 368.
+    client.emit('cursor', { x: 0.95, y: 0.5, e: 1 })
+    expect(video.style.transform).toBe('translate(-392px, -200px) scale(2)')
+    expect(zooms().at(-1)).toEqual({ scale: 2, fit: false })
+  })
+
+  it('a two-finger double-tap and the fit command animate to Fit over 200 ms and post zoom fit', async () => {
+    await loadPage()
+    pinchTo(300)
+    lift()
+    vi.advanceTimersByTime(1000)
+    twoTap()
+    vi.advanceTimersByTime(200)
+    twoTap()
+    expect(zooms().at(-1)).toEqual({ scale: 1, fit: true })
+    expect(video.style.transform).toBe('')
+    expect(video.style.transition).toContain('200ms')
+    vi.advanceTimersByTime(200)
+    expect(video.style.transition).toBe('')
+
+    pinchTo(300)
+    lift()
+    receive(cmd('fit'))
+    expect(zooms().at(-1)).toEqual({ scale: 1, fit: true })
+    expect(video.style.transform).toBe('')
+  })
+
+  it('under Reduce Motion the fit is instant', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(prefers-reduced-motion: reduce)' }))
+    await loadPage()
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(prefers-reduced-motion: reduce)' }))
+    pinchTo(300)
+    lift()
+    receive(cmd('fit'))
+    expect(video.style.transform).toBe('')
+    expect(video.style.transition).toBe('')
+  })
+
+  it('a stage point maps to the picture through the zoomed rect, so a zoomed click lands on the right Mac point', async () => {
+    const { createZoom } = await import('../zoom')
+    const v = document.createElement('video')
+    for (const [k, val] of Object.entries({ clientWidth: 400, clientHeight: 400, videoWidth: 400, videoHeight: 400 }))
+      Object.defineProperty(v, k, { value: val })
+    const z = createZoom(v, () => {}, window)
+    expect(z.toPicture(200, 200)).toEqual({ x: 0.5, y: 0.5 })
+    z.pinch(2, 200, 200)
+    expect(z.toPicture(200, 200)).toEqual({ x: 0.5, y: 0.5 })
+    expect(z.toPicture(0, 0)).toEqual({ x: 0.25, y: 0.25 })
+    expect(z.toStage(0.25, 0.25)).toEqual({ x: 0, y: 0 })
+  })
+})

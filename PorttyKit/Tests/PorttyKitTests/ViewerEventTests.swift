@@ -78,6 +78,10 @@ struct ViewerEventTests {
         #expect(try ViewerEvent.decode(name: "selectFailed", json: "{}") == .selectFailed)
         #expect(try ViewerEvent.decode(name: "inputBlocked", json: #"{"reason":"viewOnly"}"#) == .inputBlocked(reason: "viewOnly"))
         #expect(try ViewerEvent.decode(name: "inputBlocked", json: #"{"reason":"locked"}"#) == .inputBlocked(reason: "locked"))
+        #expect(try ViewerEvent.decode(name: "zoom", json: #"{"scale":2.5,"fit":false}"#) == .zoom(scale: 2.5, fit: false))
+        #expect(try ViewerEvent.decode(name: "zoom", json: #"{"scale":1,"fit":true}"#) == .zoom(scale: 1, fit: true))
+        // Outside the page's 1x..5x is clamped.
+        #expect(try ViewerEvent.decode(name: "zoom", json: #"{"scale":40,"fit":false}"#) == .zoom(scale: 5, fit: false))
     }
 
     @Test func clipKeepsTextOnlyForACopiedCopy() throws {
@@ -121,6 +125,8 @@ struct ViewerEventTests {
         ("surface", #"{"kind":"tab","id":1,"name":"x","reason":""}"#),
         ("surface", #"{"kind":"display","id":1,"name":3,"reason":""}"#),
         ("inputBlocked", "{}"),
+        ("zoom", #"{"scale":"2","fit":false}"#),
+        ("zoom", #"{"scale":2,"fit":0}"#),
         ("clip", #"{"op":"cut","outcome":"copied"}"#),
         ("clip", #"{"op":"copy"}"#),
         ("rights", #"{"control":1,"clipboard":false,"surface":false,"unlock":false,"audio":false}"#),
