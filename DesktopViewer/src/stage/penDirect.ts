@@ -117,7 +117,7 @@ export function attachPenDirect(
   direct: () => boolean,
   clock: TrackpadClock,
 ): PenDirect {
-  const pen: number | null = null // the touching pen's pointerId (plan 03-13 Task 2)
+  let pen: { id: number; x: number; y: number } | null = null // the touching pen and its last point
   const fingers = new Set<number>()
   let finger: Finger | null = null
 
@@ -130,6 +130,13 @@ export function attachPenDirect(
   }
 
   const onDown = (e: PointerEvent) => {
+    if (e.pointerType === 'pen') {
+      e.preventDefault()
+      dropFinger()
+      pen = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      abs.down(e.clientX, e.clientY, clock.now())
+      return
+    }
     if (e.pointerType !== 'touch' || pen !== null) return
     fingers.add(e.pointerId)
     if (fingers.size !== 1 || !direct()) return dropFinger()
@@ -154,6 +161,17 @@ export function attachPenDirect(
   }
 
   const onMove = (e: PointerEvent) => {
+    if (e.pointerType === 'pen') {
+      if (pen?.id === e.pointerId) {
+        pen.x = e.clientX
+        pen.y = e.clientY
+        abs.move(e.clientX, e.clientY)
+      } else if (pen === null && e.buttons === 0) {
+        // Hover arrives only on hardware and WebKit builds that deliver it: its arrival is the feature check.
+        abs.move(e.clientX, e.clientY)
+      }
+      return
+    }
     if (!finger || e.pointerId !== finger.id) return
     finger.x = e.clientX
     finger.y = e.clientY
@@ -168,6 +186,12 @@ export function attachPenDirect(
   }
 
   const onUp = (e: PointerEvent) => {
+    if (e.pointerType === 'pen') {
+      if (pen?.id !== e.pointerId) return
+      pen = null
+      abs.up(e.clientX, e.clientY, clock.now())
+      return
+    }
     fingers.delete(e.pointerId)
     if (!finger || e.pointerId !== finger.id) return
     const f = finger
@@ -179,7 +203,15 @@ export function attachPenDirect(
     else if (f.state === 'dragging') abs.up(e.clientX, e.clientY, now)
   }
 
-  const onCancel = () => {
+  const onCancel = (e: PointerEvent) => {
+    if (e.pointerType === 'pen') {
+      if (pen?.id !== e.pointerId) return
+      // A cancel's point is not the stroke's: let go where the pen last was.
+      const { x, y } = pen
+      pen = null
+      abs.up(x, y, clock.now())
+      return
+    }
     fingers.clear()
     dropFinger()
   }
