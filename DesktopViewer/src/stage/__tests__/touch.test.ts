@@ -77,10 +77,21 @@ let receive: (json: string) => void
 /** Advances the fake clock to an absolute performance.now() value. */
 const at = (ms: number) => vi.advanceTimersByTime(ms - performance.now())
 
-const ptr = (type: string, id: number, x: number, y: number, pointerType = 'touch') =>
+const ptr = (type: string, id: number, x: number, y: number, pointerType = 'touch', buttons = 0) =>
   video.dispatchEvent(
-    new PointerEvent(type, { pointerId: id, pointerType, clientX: x, clientY: y, bubbles: true, cancelable: true }),
+    new PointerEvent(type, {
+      pointerId: id,
+      pointerType,
+      buttons,
+      clientX: x,
+      clientY: y,
+      bubbles: true,
+      cancelable: true,
+    }),
   )
+/** The Pencil (pointerId 7): the tip is buttons 1 while it touches; hover moves are buttons 0. */
+const pen = (type: string, x: number, y: number, buttons = type === 'pointerup' ? 0 : 1) =>
+  ptr(type, 7, x, y, 'pen', buttons)
 const tap = (x = 200, y = 150, id = 1) => {
   ptr('pointerdown', id, x, y)
   vi.advanceTimersByTime(50)
@@ -247,11 +258,8 @@ describe('touch: trackpad input', () => {
     expect(client.wire).toEqual([])
   })
 
-  it('a pen pointer (and a mouse) produces nothing here', async () => {
+  it('a mouse produces nothing here', async () => {
     await loadPage()
-    ptr('pointerdown', 7, 100, 100, 'pen')
-    ptr('pointermove', 7, 150, 150, 'pen')
-    ptr('pointerup', 7, 150, 150, 'pen')
     ptr('pointerdown', 8, 100, 100, 'mouse')
     ptr('pointerup', 8, 100, 100, 'mouse')
     vi.advanceTimersByTime(1000)
@@ -519,6 +527,72 @@ describe('touch: direct mode', () => {
     expect(client.wire).toEqual([])
     vi.advanceTimersByTime(300)
     expect(sent()[0]).toMatchObject({ t: 'btn', x: 0.5, y: 0.25 })
+  })
+})
+
+describe('touch: Apple Pencil', () => {
+  const sent = () => client.wire.map((s) => JSON.parse(s) as Record<string, unknown>)
+
+  for (const mode of ['trackpad', 'direct'] as const) {
+    it(`in ${mode} mode the tip presses where it lands, drags with the heartbeat and releases on lift`, async () => {
+      await loadPage()
+      receive(cmd('touchMode', { mode }))
+      client.wire.length = 0
+      at(1000)
+      pen('pointerdown', 100, 300)
+      expect(client.wire).toEqual([vector('btn-left-down', { x: 0.25, y: 0.75, ts: 1000 })])
+      const el = document.querySelector<HTMLElement>('.ripple')!
+      expect([el.style.left, el.style.top]).toEqual(['100px', '300px'])
+      pen('pointermove', 120, 300)
+      expect(client.wire[1]).toBe(JSON.stringify({ t: 'move', x: 0.3, y: 0.75, e: 1 }))
+      vi.advanceTimersByTime(1000)
+      expect(client.wire[2]).toBe(vector('hb'))
+      pen('pointerup', 140, 320)
+      expect(sent()[3]).toMatchObject({ t: 'btn', b: 0, d: false, x: 0.35, y: 0.8 })
+      client.wire.length = 0
+      vi.advanceTimersByTime(2000)
+      expect(client.wire).toEqual([])
+    })
+  }
+
+  it('hover (pen moves with no buttons) sends only droppable moves, never a click', async () => {
+    await loadPage()
+    pen('pointermove', 200, 100, 0)
+    pen('pointermove', 100, 200, 0)
+    expect(client.wire).toEqual([vector('move'), JSON.stringify({ t: 'move', x: 0.25, y: 0.5, e: 1 })])
+    expect(ripples()).toBe(0)
+  })
+
+  it('fingers are ignored while the pen touches, and work again after it lifts', async () => {
+    await loadPage()
+    pen('pointerdown', 100, 100)
+    client.wire.length = 0
+    ptr('pointerdown', 1, 200, 200)
+    ptr('pointermove', 1, 240, 200)
+    ptr('pointerup', 1, 240, 200)
+    tap(300, 300, 2)
+    vi.advanceTimersByTime(1000)
+    expect(sent().map((m) => m.t)).toEqual(['hb'])
+    pen('pointerup', 100, 100)
+    client.wire.length = 0
+    tap(300, 300, 3)
+    vi.advanceTimersByTime(300)
+    expect(sent().map((m) => m.t)).toEqual(['btn', 'btn'])
+  })
+
+  it('a pen down in View Only sends nothing and shows the notice; a cancelled stroke lets go of the button', async () => {
+    await loadPage({ mode: 'view' })
+    pen('pointerdown', 100, 100)
+    pen('pointermove', 150, 100)
+    pen('pointerup', 150, 100)
+    expect(client.wire).toEqual([])
+    expect(events('inputBlocked')).toEqual([{ reason: 'viewOnly' }])
+
+    receive(cmd('mode', { mode: 'control' }))
+    pen('pointerdown', 100, 100)
+    client.wire.length = 0
+    pen('pointercancel', 0, 0, 0)
+    expect(sent()).toMatchObject([{ t: 'btn', b: 0, d: false, x: 0.25, y: 0.25 }])
   })
 })
 
