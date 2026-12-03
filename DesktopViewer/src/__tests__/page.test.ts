@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Upstream from '../upstream/desktopClient'
 
 type Wrapped = Upstream.DesktopClient & {
@@ -49,6 +51,15 @@ class FakePC {
 
 const cmd = (c: string, extra: object = {}) => JSON.stringify({ v: 1, t: 'cmd', c, ...extra })
 const signal = (k: string, n: number, extra: object = {}) => JSON.stringify({ v: 1, t: 'signal', k, n, ...extra })
+
+// The Mac's hello as v2.0.1 sends it (vendored fixture).
+const helloServer = JSON.stringify(
+  readFileSync(resolve(import.meta.dirname, '../../../PorttyKit/Tests/PorttyKitTests/Fixtures/mac-v2.0.1/signal-v1.jsonl'), 'utf8')
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .map((l) => JSON.parse(l) as { name: string; wire: object })
+    .find((f) => f.name === 'hello-server')!.wire,
+)
 
 let raw: string[]
 const msgs = () => raw.map((s) => JSON.parse(s) as Record<string, unknown>)
@@ -121,5 +132,72 @@ describe('page lifecycle commands', () => {
     receive(cmd('suspend'))
     onStatus({ kind: 'streaming' })
     expect(statuses().length).toBe(4)
+  })
+})
+
+describe('noNetwork', () => {
+  const spies = {
+    fetch: vi.fn(),
+    xhrOpen: vi.fn(),
+    webSocket: vi.fn(),
+    eventSource: vi.fn(),
+    sendBeacon: vi.fn(),
+  }
+
+  beforeEach(() => {
+    for (const s of Object.values(spies)) s.mockClear()
+  })
+
+  it('makes no request of its own through connect, close, check, beforeRedial, suspend and resume', async () => {
+    const stubs = () => {
+      vi.stubGlobal('fetch', spies.fetch)
+      vi.stubGlobal('WebSocket', spies.webSocket)
+      vi.stubGlobal('EventSource', spies.eventSource)
+      vi.spyOn(XMLHttpRequest.prototype, 'open').mockImplementation(spies.xhrOpen)
+      Object.defineProperty(navigator, 'sendBeacon', { value: spies.sendBeacon, configurable: true })
+    }
+    stubs()
+    const receive = await loadPage()
+
+    // A refused open (close before hello): the client asks check, then redials through beforeRedial.
+    receive(signal('close', 1, { code: 1006 }))
+    await vi.waitFor(() => expect(ofType('check').length).toBe(1))
+    await vi.waitFor(() => expect(ofType('beforeRedial').length).toBe(1), { timeout: 3000 })
+    await vi.waitFor(() => expect(ofType('signal.open').at(-1)).toEqual({ v: 1, t: 'signal.open', n: 2 }))
+
+    // A full opening exchange, relayed frames both ways.
+    receive(signal('opened', 2))
+    await vi.waitFor(() => expect(ofType('signal.send').length).toBe(1))
+    receive(signal('frame', 2, { text: helloServer }))
+    await vi.waitFor(() => expect(ofType('signal.send').length).toBe(2))
+
+    // A close after hello: straight to a redial.
+    receive(signal('close', 2, { code: 1006 }))
+    await vi.waitFor(() => expect(ofType('beforeRedial').length).toBe(2), { timeout: 3000 })
+    await vi.waitFor(() => expect(ofType('signal.open').at(-1)).toEqual({ v: 1, t: 'signal.open', n: 3 }))
+
+    receive(cmd('wake', { reason: 'external' }))
+    receive(cmd('suspend'))
+    receive(cmd('resume'))
+    await vi.waitFor(() => expect(ofType('signal.open').at(-1)?.n).toBeGreaterThan(3))
+
+    for (const [name, spy] of Object.entries(spies)) expect(spy, name).not.toHaveBeenCalled()
+  })
+})
+
+describe('stage', () => {
+  it('is a muted, inline video on the page that reports each picture change once', async () => {
+    const { createStage } = await import('../stage/stage')
+    const pictures: boolean[] = []
+    const stage = createStage(document, (on) => pictures.push(on))
+    expect(stage.video.isConnected).toBe(true)
+    expect(stage.video.muted).toBe(true)
+    for (const a of ['muted', 'autoplay', 'playsinline']) expect(stage.video.hasAttribute(a)).toBe(true)
+
+    stage.video.dispatchEvent(new Event('loadeddata'))
+    stage.video.dispatchEvent(new Event('loadeddata'))
+    stage.lose()
+    stage.lose()
+    expect(pictures).toEqual([true, false])
   })
 })
