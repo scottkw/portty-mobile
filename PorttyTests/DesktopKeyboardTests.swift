@@ -213,4 +213,96 @@ struct DesktopKeyboardTests {
         #expect(row.scrollView.contentSize.width > row.scrollView.bounds.width)
         #expect(row.scrollView.frame.maxX <= row.hideButton.frame.minX)
     }
+
+    // MARK: Send Keys (Task 3)
+
+    private static func chords(_ posted: Posted) -> [[String]] {
+        posted.input.filter { $0["c"] as? String == "chord" }.map { $0["codes"] as? [String] ?? [] }
+    }
+
+    @Test func eachSendKeysItemSendsItsChordAtOnce() async throws {
+        let (model, posted) = try await Self.model()
+        #expect(model.sendKeys == SendKeysAvailability(enabled: true, caption: nil))
+        for chord in SendKeysChord.allCases where chord != .lockScreen { model.sendKeys(chord) }
+        #expect(Self.chords(posted) == [
+            ["MetaLeft", "Tab"], ["MetaLeft", "Space"], ["ControlLeft", "ArrowUp"], ["ControlLeft", "ArrowLeft"],
+            ["ControlLeft", "ArrowRight"],
+        ])
+    }
+
+    @Test func lockScreenSendsNothingUntilTheAlertsLockScreen() async throws {
+        let (model, posted) = try await Self.model()
+        model.sendKeys(.lockScreen)
+        #expect(model.confirmingLock)
+        #expect(posted.input.isEmpty)
+        model.confirmLock()
+        #expect(!model.confirmingLock)
+        #expect(Self.chords(posted) == [["ControlLeft", "MetaLeft", "KeyQ"]])
+        #expect(DesktopSessionModel.lockAlert.title == "Lock This Mac")
+        #expect(DesktopSessionModel.lockAlert.message
+            == "The Mac will lock. To unlock it from here, you'll need the Mac's password.")
+        #expect([DesktopSessionModel.lockAlert.confirm, DesktopSessionModel.lockAlert.cancel] == ["Lock Screen", "Don't Lock"])
+    }
+
+    /// Don't Lock is the alert's cancel: it only closes the alert.
+    @Test func dontLockSendsNothing() async throws {
+        let (model, posted) = try await Self.model()
+        model.sendKeys(.lockScreen)
+        #expect(model.confirmingLock)
+        model.confirmingLock = false
+        #expect(posted.input.isEmpty)
+    }
+
+    @Test func inAWindowShareEveryItemIsDisabledWithTheCaption() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.event("surface", #"{"kind":"window","id":7,"name":"Notes","reason":""}"#))
+        #expect(model.sendKeys == SendKeysAvailability(
+            enabled: false, caption: "Not available in a window share. Show a display to use these."))
+        model.sendKeys(.cmdTab)
+        model.sendKeys(.lockScreen)
+        #expect(!model.confirmingLock)
+        // A window share must not grant more than a window: even a confirm already showing sends nothing.
+        model.confirmLock()
+        #expect(posted.input.isEmpty)
+    }
+
+    @Test(arguments: [
+        #"{"v":1,"t":"event","e":"state","d":{"s":"locked"}}"#,
+        #"{"v":1,"t":"event","e":"status","d":{"s":"reconnecting"}}"#,
+    ])
+    func whileLockedOrReconnectingEveryItemIsDisabled(event: String) async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(event)
+        #expect(model.sendKeys == SendKeysAvailability(enabled: false, caption: nil))
+        model.sendKeys(.missionControl)
+        #expect(posted.input.isEmpty)
+    }
+
+    @Test func viewOnlyHidesSendKeys() async throws {
+        let (model, _) = try await Self.model()
+        model.setMode(.view)
+        #expect(model.sendKeys == nil)
+        let (noControl, _) = try await Self.model(control: false)
+        #expect(noControl.sendKeys == nil)
+    }
+
+    /// The key row's Send Keys key opens its menu on a tap, built from the same chords and availability.
+    @Test func theKeyRowSendKeysMenuFollowsTheModel() async throws {
+        let (model, _) = try await Self.model()
+        let row = DesktopKeyInput(model: model).keyRow
+        #expect(row.sendKeysButton.showsMenuAsPrimaryAction)
+        #expect(row.sendKeysButton.menu != nil)
+        let actions = { (elements: [UIMenuElement]) in
+            elements.flatMap { ($0 as? UIMenu)?.children ?? [$0] }.compactMap { $0 as? UIAction }
+        }
+        let enabled = actions(DesktopKeyRow.sendKeysMenu(model))
+        #expect(enabled.map(\.title) == SendKeysChord.allCases.map(\.title))
+        #expect(enabled.last?.subtitle == "Ctrl+Cmd+Q")
+        #expect(enabled.allSatisfy { !$0.attributes.contains(.disabled) })
+
+        _ = await model.handle(Self.event("surface", #"{"kind":"window","id":7,"name":"Notes","reason":""}"#))
+        let windowShare = actions(DesktopKeyRow.sendKeysMenu(model))
+        #expect(windowShare.allSatisfy { $0.attributes.contains(.disabled) })
+        #expect(windowShare.last?.title == DesktopSessionModel.windowShareCaption)
+    }
 }

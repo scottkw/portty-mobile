@@ -200,3 +200,48 @@ describe('keyInput: armed modifiers', () => {
     expect(client.wire).toEqual([keyMsg('Tab', true, 0), keyMsg('Tab', false, 0)])
   })
 })
+
+describe('keyInput: Send Keys chords', () => {
+  it('Mission Control goes down with a growing mask and up in reverse, as createPhoneInput.chord does', async () => {
+    await loadPage()
+    receive(cmd('chord', { codes: ['ControlLeft', 'ArrowUp'] }))
+    expect(client.wire).toEqual([
+      keyMsg('ControlLeft', true, 2, 'Control'),
+      keyMsg('ArrowUp', true, 2),
+      keyMsg('ArrowUp', false, 2),
+      keyMsg('ControlLeft', false, 0, 'Control'),
+    ])
+  })
+
+  it('Lock Screen sends Ctrl+Cmd+Q with the codes unchanged', async () => {
+    await loadPage()
+    receive(cmd('chord', { codes: ['ControlLeft', 'MetaLeft', 'KeyQ'] }))
+    expect(client.wire).toEqual([
+      keyMsg('ControlLeft', true, 2, 'Control'),
+      vector('key-meta-down', { m: 10, ts: 3000 }),
+      keyMsg('KeyQ', true, 10),
+      keyMsg('KeyQ', false, 10),
+      keyMsg('MetaLeft', false, 2, 'Meta'),
+      keyMsg('ControlLeft', false, 0, 'Control'),
+    ])
+  })
+
+  it('a chord in View Only or on a locked Mac sends nothing', async () => {
+    await loadPage({ mode: 'view' })
+    receive(cmd('chord', { codes: ['MetaLeft', 'Tab'] }))
+    client.emit('state', { state: 'locked', locked: true })
+    receive(cmd('mode', { mode: 'control' }))
+    receive(cmd('chord', { codes: ['MetaLeft', 'Tab'] }))
+    expect(client.wire).toEqual([])
+    expect(blocked()).toEqual(['viewOnly', 'locked'])
+  })
+
+  it('a malformed chord is dropped', async () => {
+    await loadPage()
+    receive(cmd('chord', { codes: [] }))
+    receive(cmd('chord', { codes: 'MetaLeft' }))
+    receive(cmd('chord', { codes: ['MetaLeft', 'Tab', 'Tab', 'Tab', 'Tab'] }))
+    receive(cmd('chord', { codes: ['MetaLeft', 7] }))
+    expect(client.wire).toEqual([])
+  })
+})

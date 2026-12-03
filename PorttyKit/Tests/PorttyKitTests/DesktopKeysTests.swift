@@ -41,3 +41,24 @@ struct DesktopModifierStateTests {
         #expect(DesktopModifiers.cmd.codes == ["MetaLeft"])
     }
 }
+
+/// Send Keys' chords, byte for byte the Mac viewer's (DesktopSendKeysMenu.tsx lines 7-13, v2.0.1).
+@Suite("SendKeysChordTests")
+struct SendKeysChordTests {
+    @Test func theChordsAreTheMacViewerConstants() {
+        #expect(SendKeysChord.cmdTab.codes == ["MetaLeft", "Tab"])
+        #expect(SendKeysChord.cmdSpace.codes == ["MetaLeft", "Space"])
+        #expect(SendKeysChord.missionControl.codes == ["ControlLeft", "ArrowUp"])
+        #expect(SendKeysChord.previousSpace.codes == ["ControlLeft", "ArrowLeft"])
+        #expect(SendKeysChord.nextSpace.codes == ["ControlLeft", "ArrowRight"])
+        #expect(SendKeysChord.lockScreen.codes == ["ControlLeft", "MetaLeft", "KeyQ"])
+    }
+
+    /// UI-SPEC Send Keys menu: this order, Lock Screen... last with its subtitle.
+    @Test func theMenuReadsInUISpecOrder() {
+        #expect(SendKeysChord.allCases.map(\.title) == [
+            "Cmd+Tab", "Cmd+Space", "Mission Control", "Previous Space", "Next Space", "Lock Screen...",
+        ])
+        #expect(SendKeysChord.allCases.map(\.subtitle) == [nil, nil, nil, nil, nil, "Ctrl+Cmd+Q"])
+    }
+}

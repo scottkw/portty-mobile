@@ -120,6 +120,9 @@ final class DesktopKeyRow: UIInputView {
         }
     }
 
+    /// The Send Keys key's menu items, built each time it opens from the model's current state.
+    static func sendKeysMenu(_ model: DesktopSessionModel?) -> [UIMenuElement] { [] }
+
     @objc private func keyTapped(_ sender: KeyButton) {
         guard let key = keys.first(where: { $0.1 === sender })?.0 else { return }
         if let modifier = key.modifier { input?.toggle(modifier) } else if let code = key.code { input?.tap(code) }

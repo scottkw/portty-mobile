@@ -17,6 +17,12 @@ struct DesktopZoomHUD: Equatable {
     let text: String
 }
 
+/// Whether the Send Keys items can be used now, and the window share caption when they cannot for that reason.
+struct SendKeysAvailability: Equatable {
+    let enabled: Bool
+    let caption: String?
+}
+
 /// One desktop connection: the bundled page runs the viewer and the reconnect machine, and this model carries its
 /// signalling over native code (DesktopSignalRelay mints the capability and opens /desktop/ws with the Origin). No
 /// message this model sends to the page carries a capability or a URL (CONTEXT D-06).
@@ -93,6 +99,8 @@ final class DesktopSessionModel {
     private(set) var touchMode: DesktopTouchMode
     /// The soft keyboard is up: the hidden responder (DesktopKeyInput) is first responder, and it keeps this current.
     var keyboardUp = false
+    /// The Lock This Mac alert is showing (Lock Screen... picked from a Send Keys menu).
+    var confirmingLock = false
 
     /// Control when the hello grants it and the user has not chosen View Only; otherwise View Only.
     var mode: DesktopControlMode { rights?.control == true ? (chosenMode ?? .control) : .view }
@@ -361,6 +369,22 @@ final class DesktopSessionModel {
     func sendKey(_ code: String, mods: DesktopModifiers = []) {
         sendInput("key", ["code": code, "mods": mods.codes])
     }
+
+    /// The Send Keys menus (key row, iPad toolbar, iPhone Desktop Options); nil hides them (View Only, no control right).
+    var sendKeys: SendKeysAvailability? { nil }
+
+    static let windowShareCaption = "Not available in a window share. Show a display to use these."
+
+    /// The Lock This Mac alert's copy (UI-SPEC Destructive confirmation).
+    static let lockAlert = (
+        title: "Lock This Mac", message: "The Mac will lock. To unlock it from here, you'll need the Mac's password.",
+        confirm: "Lock Screen", cancel: "Don't Lock")
+
+    /// A Send Keys item: the chord at once, except Lock Screen..., which asks first.
+    func sendKeys(_ chord: SendKeysChord) {}
+
+    /// The Lock This Mac alert's Lock Screen button.
+    func confirmLock() {}
 
     /// Keys only in Control; the page's own gate also drops them while locked or not streaming.
     private func sendInput(_ name: String, _ fields: [String: Any]) {
