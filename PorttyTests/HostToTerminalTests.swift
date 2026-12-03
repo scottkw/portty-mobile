@@ -162,7 +162,10 @@ struct HostToTerminalTests {
         let recorder = SentRecorder()
         let backend = RecordingBackend(inner: ScriptedMacBackend(script: script), recorder: recorder)
         let host = try MacHost("mac.example.invalid")
-        let model = TerminalSessionModel(route: SessionRoute(host: host, sessionID: "s1", sessionName: "build"), backend: backend)
+        // A defaults database of its own: pinchEnded stores 20 pt, and a stored 20 would make the next run's pinch a no-op.
+        let defaults = UserDefaults(suiteName: "HostToTerminalTests.\(UUID().uuidString)")!
+        let model = TerminalSessionModel(
+            route: SessionRoute(host: host, sessionID: "s1", sessionName: "build"), backend: backend, defaults: defaults)
         let run = Task { await model.run() }
         defer { run.cancel() }
         #expect(await wait { model.status == .live })
