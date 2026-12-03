@@ -24,6 +24,11 @@ struct HostRowContent: Equatable {
                 statusLabel: "Ready", symbol: "checkmark.circle.fill", role: .good, explanation: nil, action: nil,
                 desktopFooter: entry.desktopAlways
                     ? nil : "Desktop is off. Turn on Always-available desktop in Portty on the Mac to open its screen.")
+        case .nothingShared where entry.showsDesktopRow:
+            row = HostRowContent(
+                statusLabel: "No shared sessions", symbol: "tray", role: .neutral,
+                explanation: "No sessions are shared from this Mac. Share a session in Portty on the Mac, then pull down to refresh.",
+                action: nil, desktopFooter: nil)
         case .nothingShared where HostStateMapper.isHedged(.nothingShared, seenPortty: entry.seenPortty):
             row = HostRowContent(
                 statusLabel: "Nothing shared, or Portty isn't running", symbol: "tray", role: .neutral,
@@ -65,6 +70,13 @@ struct HostRowContent: Equatable {
     }
 }
 
+extension HostEntry {
+    /// Only a fresh probe counts: while checking, the cached state must not offer the desktop (CONTEXT D-10).
+    var showsDesktopRow: Bool {
+        DesktopRowRule.isVisible(resolvedState: isChecking ? nil : state, desktopAlways: desktopAlways)
+    }
+}
+
 /// One Mac: header with its name and status, then its sessions (Ready) or one explanation row.
 struct HostSectionView: View {
     let entry: HostEntry
@@ -77,8 +89,7 @@ struct HostSectionView: View {
     var body: some View {
         let row = HostRowContent.make(entry: entry)
         Section {
-            // Only a fresh probe counts: while checking, the cached state must not offer the desktop (CONTEXT D-10).
-            if DesktopRowRule.isVisible(resolvedState: entry.isChecking ? nil : entry.state, desktopAlways: entry.desktopAlways) {
+            if entry.showsDesktopRow {
                 NavigationLink(value: DesktopRoute(host: entry.host)) {
                     Label {
                         Text("Desktop")
@@ -87,6 +98,9 @@ struct HostSectionView: View {
                     }
                     .frame(minHeight: 44)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Desktop, \(entry.host.displayName)")
+                .accessibilityAddTraits(.isButton)
                 .removable(entry, from: directory)
             }
             if entry.state == .ready {
