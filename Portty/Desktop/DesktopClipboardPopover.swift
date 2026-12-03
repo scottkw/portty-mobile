@@ -26,7 +26,11 @@ struct DesktopClipboardPopover: View {
                 // The system control, standalone: iOS hands over the text on this tap with no Allow Paste prompt
                 // (RESEARCH Pitfall 9). Its label is the system's own "Paste". The closure may run off the main actor.
                 PasteButton(payloadType: String.self) { @Sendable strings in
-                    Task { @MainActor in model.pasteToMac(strings.first ?? "") }
+                    Task { @MainActor in
+                        model.pasteToMac(strings.first ?? "")
+                        // Refused on the device (empty or too large): nothing runs, so close now; the toast says why.
+                        if model.clipTransfer == nil { dismiss() }
+                    }
                 }
                 .disabled(busy || model.mode != .control)
                 .accessibilityIdentifier("desktop.clipboard.paste")
