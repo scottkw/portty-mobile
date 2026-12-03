@@ -27,7 +27,8 @@ struct DesktopScreen: View {
             status: model?.status ?? .connecting, hasPicture: model?.hasPicture ?? false,
             stillTrying: model?.stillTrying ?? false, backOnline: model?.backOnline ?? false, macName: host.displayName,
             macState: model?.macState, noPicture: model?.noPicture ?? false, slow: model?.slowConnection ?? false,
-            heldAtMac: model?.heldAtMac ?? false, viewOnly: model?.mode == .view)
+            heldAtMac: model?.heldAtMac ?? false, viewOnly: model?.mode == .view, locked: model?.isLocked ?? false,
+            canUnlock: model?.canUnlock ?? false)
     }
 
     private var transition: AnyTransition {
@@ -36,86 +37,7 @@ struct DesktopScreen: View {
 
     var body: some View {
         let presentation = presentation
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let model {
-                // The soft keyboard's hidden responder, behind the stage and never hit. The stage keeps the safe area,
-                // so the keyboard and key row shrink it and the page re-fits the video (the Mac's resolution never changes).
-                DesktopKeyInputHost(model: model).frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true)
-                ViewerWebView(model: model)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(host.displayName) desktop")
-                    .accessibilityValue(presentation.statusWord)
-                    .accessibilityIdentifier("desktop.stage")
-                    .accessibilityAddTraits(.allowsDirectInteraction)
-                    .accessibilityHidden(presentation.finalContent != nil)
-            }
-            if presentation.showsConnectingCard {
-                ConnectingCard(text: presentation.connectingText)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
-            }
-            if let card = presentation.stageCard {
-                // A frozen last frame is dimmed under the card (UI-SPEC colour rules).
-                if model?.hasPicture == true { Color.black.opacity(0.5).ignoresSafeArea() }
-                DesktopStageCardView(card: card, perform: perform)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
-            }
-            // Over the stage, not instead of it: the web view stays so Try Again can resume the page.
-            if let final = presentation.finalContent {
-                DesktopFinalView(content: final, perform: perform)
-            }
-        }
-        .overlay(alignment: .top) {
-            VStack(spacing: 8) {
-                if let hud = model?.zoomHUD {
-                    DesktopZoomHUDView(text: hud.text).transition(.opacity)
-                }
-                if let banner = presentation.banner {
-                    DesktopBanner(banner: banner).transition(transition)
-                }
-                ForEach(presentation.notices, id: \.self) { notice in
-                    DesktopNoticeBanner(notice: notice) { model?.dismissSlow() }.transition(transition)
-                }
-            }
-            .padding(.top, 8)
-            .padding(.horizontal, 16)
-        }
-        .overlay(alignment: .bottom) {
-            if let toast = model?.toast {
-                TerminalToast(text: toast.text).padding(.bottom, 16).transition(.opacity)
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: presentation)
-        .animation(.easeOut(duration: 0.2), value: model?.toast)
-        .animation(.easeOut(duration: 0.2), value: model?.zoomHUD == nil)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarColorScheme(.dark, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(host.displayName).font(.headline).lineLimit(1)
-                    HStack(spacing: 4) {
-                        StatusDot(role: presentation.dotRole)
-                        Text("Desktop · \(presentation.statusWord)")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("desktop.status")
-                    }
-                }
-            }
-            if let model {
-                DesktopToolbar(
-                    model: model, compact: sizeClass != .regular, showingSurfaces: $showingSurfaces,
-                    showingClipboard: $showingClipboard)
-            }
-        }
-        .alert(DesktopSessionModel.lockAlert.title, isPresented: lockBinding) {
-            Button(DesktopSessionModel.lockAlert.confirm) { model?.confirmLock() }
-            Button(DesktopSessionModel.lockAlert.cancel, role: .cancel) {}
-        } message: {
-            Text(DesktopSessionModel.lockAlert.message)
-        }
+        screen(presentation)
         .onAppear {
             if model == nil { model = Self.makeModel(host: host, directory: directory) }
             let model = model
@@ -171,9 +93,111 @@ struct DesktopScreen: View {
         }
     }
 
+    /// The stage, its overlays and the toolbar (split from body so the type checker keeps up).
+    private func screen(_ presentation: DesktopPresentation) -> some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let model {
+                // The soft keyboard's hidden responder, behind the stage and never hit. The stage keeps the safe area,
+                // so the keyboard and key row shrink it and the page re-fits the video (the Mac's resolution never changes).
+                DesktopKeyInputHost(model: model).frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true)
+                ViewerWebView(model: model)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(host.displayName) desktop")
+                    .accessibilityValue(presentation.statusWord)
+                    .accessibilityIdentifier("desktop.stage")
+                    .accessibilityAddTraits(.allowsDirectInteraction)
+                    .accessibilityHidden(presentation.finalContent != nil)
+            }
+            if presentation.showsConnectingCard {
+                ConnectingCard(text: presentation.connectingText)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+            }
+            if let card = presentation.stageCard {
+                // A frozen last frame is dimmed under the card (UI-SPEC colour rules).
+                if model?.hasPicture == true { Color.black.opacity(0.5).ignoresSafeArea() }
+                DesktopStageCardView(card: card, perform: perform)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+            }
+            // Over the stage, not instead of it: the web view stays so Try Again can resume the page.
+            if let final = presentation.finalContent {
+                DesktopFinalView(content: final, perform: perform)
+            }
+        }
+        .overlay(alignment: .top) {
+            VStack(spacing: 8) {
+                if let hud = model?.zoomHUD {
+                    DesktopZoomHUDView(text: hud.text).transition(.opacity)
+                }
+                if let banner = presentation.banner {
+                    DesktopBanner(banner: banner).transition(transition)
+                }
+                ForEach(presentation.notices, id: \.self) { notice in
+                    DesktopNoticeBanner(notice: notice) { model?.dismissSlow() }.transition(transition)
+                }
+            }
+            .padding(.top, 8)
+            .padding(.horizontal, 16)
+        }
+        .overlay(alignment: .bottom) {
+            // The lock card sits 24 pt above the safe area, which the keyboard and key row raise; a toast goes above it.
+            VStack(spacing: 8) {
+                if let toast = model?.toast {
+                    TerminalToast(text: toast.text).transition(.opacity)
+                }
+                if let lock = presentation.lockCard {
+                    DesktopLockCard(card: lock) { model?.showingUnlock = true }.transition(.opacity)
+                }
+            }
+            .padding(.bottom, presentation.lockCard == nil ? 16 : 24)
+        }
+        .animation(.easeOut(duration: 0.2), value: presentation)
+        .animation(.easeOut(duration: 0.2), value: model?.toast)
+        .animation(.easeOut(duration: 0.2), value: model?.zoomHUD == nil)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 0) {
+                    Text(host.displayName).font(.headline).lineLimit(1)
+                    HStack(spacing: 4) {
+                        StatusDot(role: presentation.dotRole)
+                        Text("Desktop · \(presentation.statusWord)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("desktop.status")
+                    }
+                }
+            }
+            if let model {
+                DesktopToolbar(
+                    model: model, compact: sizeClass != .regular, showingSurfaces: $showingSurfaces,
+                    showingClipboard: $showingClipboard)
+            }
+        }
+        .alert(DesktopSessionModel.lockAlert.title, isPresented: lockBinding) {
+            Button(DesktopSessionModel.lockAlert.confirm) { model?.confirmLock() }
+            Button(DesktopSessionModel.lockAlert.cancel, role: .cancel) {}
+        } message: {
+            Text(DesktopSessionModel.lockAlert.message)
+        }
+        .sheet(isPresented: unlockBinding) {
+            if let model { DesktopUnlockSheet(model: model) }
+        }
+        .onChange(of: model?.isLocked ?? false) { _, locked in
+            announce(locked ? "Mac locked" : "Mac unlocked")
+        }
+    }
+
     /// The Lock This Mac alert; Don't Lock only closes it.
     private var lockBinding: Binding<Bool> {
         Binding(get: { model?.confirmingLock ?? false }, set: { model?.confirmingLock = $0 })
+    }
+
+    /// The Unlock This Mac sheet; a swipe down or Don't Unlock only closes it.
+    private var unlockBinding: Binding<Bool> {
+        Binding(get: { model?.showingUnlock ?? false }, set: { model?.showingUnlock = $0 })
     }
 
     private func perform(_ action: DesktopPresentation.Action) {

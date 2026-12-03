@@ -11,6 +11,7 @@ import { attachPointerTrackpad, createTrackpadInput, realClock as fingerClock } 
 import { attachPenDirect, type TouchMode } from './stage/penDirect'
 import { createZoom } from './stage/zoom'
 import { attachKeyCommands, createKeyInput } from './stage/keyInput'
+import { attachUnlock, unlockEvent } from './stage/unlock'
 import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
 
 const post = nativePost(window)
@@ -128,9 +129,14 @@ function startClient() {
   c.on('state', (m) => {
     if (c !== client) return
     // As the Mac viewer reads it: the locked flag, or the locked state.
-    chrome.setLocked(m.locked === true || m.state === 'locked')
+    const locked = m.locked === true || m.state === 'locked'
+    chrome.setLocked(locked)
     gateChanged()
-    fire({ t: 'event', e: 'state', d: { s: m.state } })
+    fire({ t: 'event', e: 'state', d: { s: m.state, locked } })
+  })
+  // The Mac's unlock progress for native's Unlock This Mac sheet (own-account viewers only).
+  c.on('unlock', (u) => {
+    if (c === client) fire(unlockEvent(u))
   })
   // The Mac put this viewer below its quality floor, or took it off again.
   c.on('quality', (q) => {
@@ -164,6 +170,8 @@ inbox.onCommand('touchMode', (m) => {
 })
 inbox.onCommand('pasteToMac', (m) => chrome.pasteToMac(m.text))
 attachKeyCommands(inbox, keys)
+// Native's Unlock This Mac sheet: the password goes out once on the data channel, then its bytes are zeroed.
+attachUnlock(inbox, () => client, fire)
 // Native's foreground and network signals; the page keeps its own visibilitychange, pageshow and online sources.
 inbox.onCommand('wake', () => client?.wake('external'))
 // Background: stop the client, which closes the peer connection, so the Mac's encoder stops.

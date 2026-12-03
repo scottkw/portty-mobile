@@ -17,6 +17,7 @@ Copied with `git -C ~/dev/portty show v2.0.1:frontend/src/lib/<file>` (and `v2.0
 | touchTrackpad.ts | 3c9a686eb038c778fa90ec643f6324914b511e38a63c137d13dd9b1f87116dcc | byte-identical (plan 03-12) |
 | desktopPhoneInput.ts | 1ff83eade7bc82c9f68f1d6f9add368c475eec8065c48d4ff451945026316caf | byte-identical (plan 03-12) |
 | desktopCoords.ts | a95334a4f11a26fe351ed3ce7653330bd02f6eec21157a3df3ce0b5ed5d06fd6 | byte-identical (plan 03-12) |
+| unlockSecret.ts | c068916b99c6746c190f7e705cf80b3a1b8932d64c8d72c4ee933ae4e13be4cb | byte-identical (plan 03-15; driven by `../stage/unlock.ts`) |
 | LICENSE (repo root) | 7ced74827c6bc5a118073ce6c38bfe290f936fa588e8e97bb87aaea568c03660 | byte-identical |
 
 Not forked: `pinchZoom.ts` (it is the terminal font-size pinch, not desktop zoom; RESEARCH Finding 1).
@@ -65,6 +66,7 @@ The Mac's own suites from `frontend/src/lib/__tests__/` at v2.0.1, copied into `
 | touchTrackpad.test.ts | 587b08722bf8a147473876f1bfc0f9b6aa57ff13ed9fb05c27a3f255184ffea4 | none (byte-identical) |
 | desktopPhoneInput.test.ts | dbd36c57dcf23dba4e0388f3a00cbcc5a423241a40fb18bbbbc0455a881df517 | none (byte-identical) |
 | desktopCoords.test.ts | 6bc89afc8fe170699be28f489abc59fbce3268f5e181326cf5322b2a2c06f743 | none (byte-identical) |
+| unlockSecret.test.ts | cac782b99176da8fccf62bdf1009beee4fbf0334fa3d5ae576c2edce2b389710 | none (byte-identical, plan 03-15) |
 
 - **T1. Fixture paths.** Each fixture read from the Mac repo's `internal/desktop/testdata/` now reads
   `'../../../../PorttyKit/Tests/PorttyKitTests/Fixtures/mac-v2.0.1/<file>'` (same `resolve(__dirname, ...)` call). The vendored

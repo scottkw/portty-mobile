@@ -133,11 +133,14 @@ describe('page lifecycle commands', () => {
     const onState = made[0].on.mock.calls.find(([e]) => e === 'state')![1] as (m: Upstream.DesktopStateMsg) => void
     onState({ state: 'display_asleep', viewers: 1, locked: false })
     const states = () => ofType('event').filter((m) => m.e === 'state')
-    expect(states()).toEqual([{ v: 1, t: 'event', e: 'state', d: { s: 'display_asleep' } }])
+    expect(states()).toEqual([{ v: 1, t: 'event', e: 'state', d: { s: 'display_asleep', locked: false } }])
+    // The locked flag on any state counts, as the Mac viewer reads it.
+    onState({ state: 'streaming', viewers: 1, locked: true })
+    expect(states()[1].d).toEqual({ s: 'streaming', locked: true })
 
     receive(cmd('suspend'))
     onState({ state: 'streaming', viewers: 1, locked: false })
-    expect(states().length).toBe(1)
+    expect(states().length).toBe(2)
   })
 
   it('forwards quality, the lease holder and a blocked media path, and nothing from a stopped client', async () => {

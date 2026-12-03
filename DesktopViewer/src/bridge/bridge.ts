@@ -4,7 +4,8 @@
  * Page to native, window.webkit.messageHandlers.portty.postMessage(string), which returns native's reply:
  *   {v:1,t:"ready"}  {v:1,t:"signal.open",n}  {v:1,t:"signal.send",n,frame}  {v:1,t:"signal.close",n,code}
  *   {v:1,t:"check"} (reply: a CheckVerdict)  {v:1,t:"beforeRedial"} (reply: "go" or "stop")
- *   {v:1,t:"event",e,d}: status {s}, picture {on}, needsPlay {} (play() was refused), state {s} (the Mac's state),
+ *   {v:1,t:"event",e,d}: status {s}, picture {on}, needsPlay {} (play() was refused), state {s,locked} (the Mac's
+ *   state, and whether it is locked: the locked flag or the locked state),
  *   quality {slow}, control {heldAtMac} (someone at the Mac holds the input lease), localNetwork {blocked} (the media
  *   path looks blocked, or cleared), sound {on,refused,unavailable} (unmute played, was refused, or there is no
  *   sound to play), rights {control,clipboard,surface,unlock,audio} (each hello's rights and caps),
@@ -14,6 +15,8 @@
  *   clip {op:"copy"|"paste",outcome,text?} (a clipboard transfer's outcome: copied, sent, empty, hidden, approval,
  *   tooLarge or failed; text only with copied), zoom {scale,fit} (the stage's local zoom, 1 to 5, and whether a fit
  *   set it; at most once per tenth of a step while pinching),
+ *   unlock {state,failures,waitMs,reason,byPortty} (the Mac's unlock progress, enums and integers only; state error also
+ *   when the page could not send the unlock message),
  *   probe {secure,rtc,h264,frames} (only after init with debug)
  * Native to page, window.porttyBridge.receive(json):
  *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}  {v:1,t:"cmd",c:"play"}
@@ -24,6 +27,8 @@
  *   {v:1,t:"cmd",c:"touchMode",mode:"trackpad"|"direct"}
  *   {v:1,t:"cmd",c:"text",s,mods?}  {v:1,t:"cmd",c:"key",code,mods?}  {v:1,t:"cmd",c:"chord",codes} (the soft keyboard,
  *   key row and Send Keys; mods are the armed "ControlLeft"|"AltLeft"|"MetaLeft", codes are KeyboardEvent codes)
+ *   {v:1,t:"cmd",c:"unlock",password} (the Unlock This Mac sheet: sent once on the data channel as 0x01 + UTF-8, never
+ *   stored, logged or echoed; the page zeroes the bytes)
  *
  * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
  * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;
@@ -36,6 +41,8 @@ import type {
   SignalTransport,
   SurfaceKind,
   SurfaceReason,
+  UnlockReason,
+  UnlockStateName,
 } from '../upstream/desktopClient'
 
 export interface Probe {
@@ -55,7 +62,7 @@ export type PageMessage =
   | { t: 'event'; e: 'status'; d: { s: ClientStatus['kind'] } }
   | { t: 'event'; e: 'picture'; d: { on: boolean } }
   | { t: 'event'; e: 'needsPlay'; d: Record<string, never> }
-  | { t: 'event'; e: 'state'; d: { s: DesktopState } }
+  | { t: 'event'; e: 'state'; d: { s: DesktopState; locked: boolean } }
   | { t: 'event'; e: 'quality'; d: { slow: boolean } }
   | { t: 'event'; e: 'control'; d: { heldAtMac: boolean } }
   | { t: 'event'; e: 'localNetwork'; d: { blocked: boolean } }
@@ -76,6 +83,11 @@ export type PageMessage =
   | { t: 'event'; e: 'inputBlocked'; d: { reason: 'viewOnly' | 'locked' } }
   | { t: 'event'; e: 'clip'; d: { op: 'copy' | 'paste'; outcome: string; text?: string } }
   | { t: 'event'; e: 'zoom'; d: { scale: number; fit: boolean } }
+  | {
+      t: 'event'
+      e: 'unlock'
+      d: { state: UnlockStateName; failures: number; waitMs: number; reason: UnlockReason; byPortty: boolean }
+    }
   | { t: 'event'; e: 'probe'; d: Probe }
 
 /** Sends one message to native and resolves with native's reply. */

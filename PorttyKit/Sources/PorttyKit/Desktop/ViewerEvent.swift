@@ -158,8 +158,10 @@ public enum ViewerEvent: Sendable, Equatable {
     case picture(Bool)
     /// The page's `play()` was refused; native answers with the play command.
     case needsPlay
-    /// The Mac's state message; plan 03-10 consumes `locked`.
-    case state(DesktopMacState)
+    /// The Mac's state message. `locked` is the Mac viewer's reading: the message's locked flag, or the locked state.
+    case state(DesktopMacState, locked: Bool)
+    /// The Mac's unlock progress (own-account viewers only), or the page's own error when it could not send.
+    case unlock(UnlockStatus)
     /// The Mac put this viewer below its quality floor (true) or took it off again (false).
     case quality(slow: Bool)
     /// The page's media-path watcher: ICE stuck after the answer (true), or ICE got going (false).
@@ -245,7 +247,17 @@ public enum ViewerEvent: Sendable, Equatable {
             return .needsPlay
         case "state":
             guard let kind = fields["s"] as? String else { throw .malformed }
-            return .state(DesktopMacState(kind: kind))
+            let state = DesktopMacState(kind: kind)
+            // A page from before the flag sends none; the locked state alone still counts.
+            let flag = fields["locked"] == nil ? false : try bool(fields["locked"])
+            return .state(state, locked: flag || state == .locked)
+        case "unlock":
+            guard let state = (fields["state"] as? String).flatMap(UnlockStatus.State.init) else { throw .malformed }
+            return .unlock(UnlockStatus(
+                state: state, failures: ViewerInbound.integer(fields["failures"]) ?? 0,
+                waitMs: ViewerInbound.integer(fields["waitMs"]) ?? 0,
+                reason: (fields["reason"] as? String).flatMap(UnlockStatus.Reason.init) ?? .none,
+                byPortty: fields["byPortty"] == nil ? false : try bool(fields["byPortty"])))
         case "probe":
             guard let probe = try? JSONDecoder().decode(ViewerProbe.self, from: data) else { throw .malformed }
             return .probe(probe)

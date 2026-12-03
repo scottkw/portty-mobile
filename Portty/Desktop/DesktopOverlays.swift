@@ -25,6 +25,13 @@ struct DesktopPresentation: Equatable {
         let secondary: Action?
     }
 
+    /// The lock card at the bottom of the stage (UI-SPEC Lock card): with the Unlock This Mac button when the hello
+    /// granted unlock, text only otherwise.
+    enum LockCard: Equatable {
+        case unlockHere
+        case atMac
+    }
+
     /// A card shown instead of a picture (UI-SPEC Stage cards). Mac states have no buttons.
     struct StageCard: Equatable {
         let icon: String
@@ -45,6 +52,7 @@ struct DesktopPresentation: Equatable {
     let connectingText: String
     let finalContent: FinalContent?
     let stageCard: StageCard?
+    var lockCard: LockCard? = nil
 
     static let reconnecting = Banner(
         title: "Reconnecting...", body: "The picture comes back when the Mac answers.", role: .attention)
@@ -65,7 +73,7 @@ struct DesktopPresentation: Equatable {
     static func make(
         status: DesktopSessionModel.Status, hasPicture: Bool, stillTrying: Bool, backOnline: Bool, macName: String,
         macState: DesktopMacState? = nil, noPicture: Bool = false, slow: Bool = false, heldAtMac: Bool = false,
-        viewOnly: Bool = false
+        viewOnly: Bool = false, locked: Bool = false, canUnlock: Bool = false
     ) -> DesktopPresentation {
         var word: String
         var role: StatusRole
@@ -78,9 +86,10 @@ struct DesktopPresentation: Equatable {
             card = !hasPicture
         case .live:
             // "Live" only once the page shows a frame: streaming can run a moment ahead of the first decoded frame.
-            (word, role) = hasPicture ? ("Live", .good) : ("Connecting...", .neutral)
+            (word, role) = locked ? ("Locked", .attention) : hasPicture ? ("Live", .good) : ("Connecting...", .neutral)
             if backOnline { banner = Self.backOnline }
-            card = !hasPicture && !backOnline
+            // The lock card explains a locked Mac, picture or not.
+            card = !hasPicture && !backOnline && !locked
         case .reconnecting:
             (word, role) = ("Reconnecting...", .attention)
             banner = stillTrying ? Self.stillTrying : Self.reconnecting
@@ -106,10 +115,12 @@ struct DesktopPresentation: Equatable {
             if slow { notices.append(.slowConnection) }
             if heldAtMac { notices.append(.someoneUsing) }
         }
+        // Any other card or a final state outranks the lock card (the Mac viewer's showUnlock); it stays while reconnecting.
+        let lock: LockCard? = locked && final == nil && stage == nil ? (canUnlock ? .unlockHere : .atMac) : nil
         return DesktopPresentation(
             statusWord: word, dotRole: role, banner: banner, notices: Array(notices.prefix(banner == nil ? 2 : 1)),
             showsConnectingCard: card, connectingText: "Connecting to \(macName)...", finalContent: final,
-            stageCard: stage)
+            stageCard: stage, lockCard: lock)
     }
 
     private static func cantReach(_ macName: String) -> StageCard {
@@ -237,6 +248,44 @@ struct DesktopStageCardView: View {
         .frame(maxWidth: 400)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
         .padding(.horizontal, 16)
+    }
+}
+
+/// The lock card (UI-SPEC Lock card): a glass row at the bottom of the stage. It stacks when the text no longer fits on
+/// one line (large Dynamic Type, a narrow iPhone).
+struct DesktopLockCard: View {
+    let card: DesktopPresentation.LockCard
+    let unlock: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { content }
+            VStack(spacing: 12) { content }
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("desktop.lockCard")
+    }
+
+    @ViewBuilder private var content: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "lock.fill").foregroundStyle(DesktopPresentation.StatusRole.attention.color)
+                .accessibilityHidden(true)
+            switch card {
+            case .unlockHere: Text("This Mac is locked").font(.headline)
+            case .atMac: Text("This Mac is locked. Unlock it at the Mac.").font(.headline)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        if card == .unlockHere {
+            Button("Unlock This Mac", action: unlock)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("desktop.unlock")
+        }
     }
 }
 

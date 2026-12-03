@@ -8,9 +8,12 @@
 #      the error's type name (String(describing: type(of: error))) is fine
 #   4. isInspectable outside an `#if DEBUG` block
 #   5. .textContentType(.password) or .newPassword under Portty/Desktop/
+#   8. the unlock sheet (Portty/Desktop/DesktopUnlockSheet.swift): any content type (AutoFill, Save Password), a plain
+#      TextField, or persistence (@AppStorage, @SceneStorage, UserDefaults)
 # TypeScript under DesktopViewer/src/ (not src/upstream/, not tests):
 #   6. any console. call
 #   7. a bridge message type or event named log or console in src/bridge/ (and no such case in the Swift bridge decode)
+#   9. src/stage/unlock.ts: browser storage (localStorage, sessionStorage, indexedDB, document.cookie)
 # A line carrying `sec02-allow: <reason>` is exempt from every rule; the reason must not be empty.
 # Comments count as matches on purpose. Logger calls are checked one line at a time (all of ours fit on one line).
 # Usage: scripts/check-sec02.sh [--root DIR]
@@ -72,6 +75,14 @@ done < <(grep -rlE --include='*.swift' 'isInspectable' "${SWIFT[@]}" 2>/dev/null
 
 [ -d Portty/Desktop ] && report "password content type on a desktop field" \
   "$(grep -rnE --include='*.swift' '\.textContentType\(\.password\)|\.newPassword\b' Portty/Desktop | allowed)"
+
+SHEET=Portty/Desktop/DesktopUnlockSheet.swift
+[ -f "$SHEET" ] && report "unlock sheet sets a content type, uses a plain TextField or persists state" \
+  "$(grep -nE 'textContentType|[^a-zA-Z]TextField\(|@AppStorage|@SceneStorage|UserDefaults' "$SHEET" | sed "s|^|$SHEET:|" | allowed)"
+
+UNLOCK_TS=DesktopViewer/src/stage/unlock.ts
+[ -f "$UNLOCK_TS" ] && report "browser storage in the page unlock path" \
+  "$(grep -nE 'localStorage|sessionStorage|indexedDB|document\.cookie' "$UNLOCK_TS" | sed "s|^|$UNLOCK_TS:|" | allowed)"
 
 if [ -d DesktopViewer/src ]; then
   report "console call in app-owned viewer code" "$(grep -rnE --include='*.ts' --exclude='*.test.ts' \

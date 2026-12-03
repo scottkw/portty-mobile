@@ -41,7 +41,29 @@ struct ViewerEventTests {
         ("melting", .unknown("melting")),
     ])
     func macState(kind: String, expected: DesktopMacState) throws {
-        #expect(try ViewerEvent.decode(name: "state", json: #"{"s":"\#(kind)"}"#) == .state(expected))
+        #expect(try ViewerEvent.decode(name: "state", json: #"{"s":"\#(kind)"}"#) == .state(expected, locked: expected == .locked))
+    }
+
+    /// The Mac viewer's reading of a lock: the flag on any state, or the locked state.
+    @Test func stateCarriesTheLockedFlag() throws {
+        #expect(try ViewerEvent.decode(name: "state", json: #"{"s":"streaming","locked":true}"#) == .state(.streaming, locked: true))
+        #expect(try ViewerEvent.decode(name: "state", json: #"{"s":"locked","locked":false}"#) == .state(.locked, locked: true))
+        #expect(try ViewerEvent.decode(name: "state", json: #"{"s":"idle","locked":false}"#) == .state(.idle, locked: false))
+    }
+
+    @Test func unlockStatuses() throws {
+        #expect(try ViewerEvent.decode(
+            name: "unlock", json: #"{"state":"rate_limited","failures":1,"waitMs":3000,"reason":"","byPortty":false}"#)
+            == .unlock(UnlockStatus(state: .rateLimited, failures: 1, waitMs: 3000)))
+        #expect(try ViewerEvent.decode(
+            name: "unlock", json: #"{"state":"refused","failures":0,"waitMs":0,"reason":"caps_lock","byPortty":false}"#)
+            == .unlock(UnlockStatus(state: .refused, reason: .capsLock)))
+        #expect(try ViewerEvent.decode(name: "unlock", json: #"{"state":"unlocked","byPortty":true}"#)
+            == .unlock(UnlockStatus(state: .unlocked, byPortty: true)))
+        // Out-of-range numbers and unknown reasons are bounded, as the forked client bounds them.
+        #expect(try ViewerEvent.decode(
+            name: "unlock", json: #"{"state":"paused","failures":-2,"waitMs":99999999,"reason":"gremlins"}"#)
+            == .unlock(UnlockStatus(state: .paused, failures: 0, waitMs: UnlockStatus.maxWaitMs)))
     }
 
     @Test func qualityLocalNetworkAndControl() throws {
@@ -115,6 +137,10 @@ struct ViewerEventTests {
         ("status", "[]"),
         ("state", "{}"),
         ("state", #"{"s":true}"#),
+        ("state", #"{"s":"idle","locked":1}"#),
+        ("unlock", "{}"),
+        ("unlock", #"{"state":"melting"}"#),
+        ("unlock", #"{"state":"unlocked","byPortty":"yes"}"#),
         ("quality", #"{"slow":1}"#),
         ("localNetwork", "{}"),
         ("control", #"{"heldAtMac":"yes"}"#),

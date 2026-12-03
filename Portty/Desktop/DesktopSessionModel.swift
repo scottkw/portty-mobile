@@ -101,6 +101,19 @@ final class DesktopSessionModel {
     var keyboardUp = false
     /// The Lock This Mac alert is showing (Lock Screen... picked from a Send Keys menu).
     var confirmingLock = false
+    /// The Mac reports it is locked (the state's locked flag, or the locked state), on this connection.
+    private(set) var isLocked = false
+    /// The Unlock This Mac sheet is up: once per lock episode on its own, then from the lock card's button.
+    var showingUnlock = false
+    /// The Mac's last unlock message in this lock episode, and when it came (waits count down from then). Never
+    /// `unlocked`: who unlocked only picks the toast. Holds no password: the protocol carries none back.
+    private(set) var unlockStatus: UnlockStatus?
+    private(set) var unlockStatusAt: ContinuousClock.Instant?
+    /// When the sheet last sent, with no answer since; the no-answer line shows 8 s after it.
+    private(set) var unlockSentAt: ContinuousClock.Instant?
+
+    /// The hello granted unlock (own account only; guest links never get it).
+    var canUnlock: Bool { rights?.unlock == true }
 
     /// Control when the hello grants it and the user has not chosen View Only; otherwise View Only.
     var mode: DesktopControlMode { rights?.control == true ? (chosenMode ?? .control) : .view }
@@ -138,6 +151,17 @@ final class DesktopSessionModel {
     @ObservationIgnored private var clipSerial = 0
     @ObservationIgnored private var zoomCount = 0
     @ObservationIgnored private let touchStore: DesktopTouchModeStore
+    /// A lock was seen and the Mac has not reported unlocked since. Reconnects and backgrounding do not end it.
+    @ObservationIgnored private var lockEpisode = false
+    /// The sheet presented itself in this episode; after that only the lock card's button opens it.
+    @ObservationIgnored private var unlockAutoPresented = false
+    /// When the Mac said Portty typed the password, before the state flipped.
+    @ObservationIgnored private var byPorttyAt: ContinuousClock.Instant?
+    /// The flip that waits for a by_portty message (nil: none waits).
+    @ObservationIgnored private var pendingFlip: Int?
+    @ObservationIgnored private var flipSerial = 0
+    /// After the flip, a by_portty message this soon means Portty unlocked it (the Mac viewer's UNLOCK_WAIT_MS).
+    @ObservationIgnored var unlockFlipWait: Duration = .milliseconds(1500)
 
     /// The HUD hides this long after the gesture's last zoom event.
     static let zoomHUDSeconds = 1.0
@@ -261,8 +285,11 @@ final class DesktopSessionModel {
             case .streaming:
                 if status.isReconnecting { backOnline = true }
                 setStatus(.live)
-            case .reconnecting: setStatus(.reconnecting)
-            case .unreachable: setStatus(.unreachable)
+            case .reconnecting, .unreachable:
+                setStatus(page == .reconnecting ? .reconnecting : .unreachable)
+                // What the Mac said about unlocking is stale; the next connection says it afresh (the Mac viewer).
+                unlockStatus = nil
+                unlockStatusAt = nil
             case .tokenRejected: enterFinal(.refused)
             case .desktopOff: enterFinal(.desktopOff)
             case .otherAccount: enterFinal(.otherAccount)
@@ -288,6 +315,7 @@ final class DesktopSessionModel {
             self.rights = rights
             sendMode()
             sendTouchMode()
+            presentUnlockOnce()
         case .surface(let new):
             surfaceChanged(new)
         case .surfaces(let list):
@@ -316,8 +344,24 @@ final class DesktopSessionModel {
             localNetworkBlocked = blocked
         case .control(let held):
             heldAtMac = held
-        case .state(let state):
+        case .state(let state, let locked):
             macState = state
+            lockChanged(locked, state: state)
+        case .unlock(let status):
+            unlockSentAt = nil
+            guard status.state == .unlocked else {
+                unlockStatus = status
+                unlockStatusAt = .now
+                return
+            }
+            // Success shows when the state flips; this only says who typed it (the Mac viewer's rule).
+            guard status.byPortty else { return }
+            if pendingFlip != nil {
+                pendingFlip = nil
+                showUnlockedToast(byPortty: true)
+            } else {
+                byPorttyAt = .now
+            }
         case .zoom(let scale, let fit):
             zoomScale = scale
             zoomCount += 1
@@ -399,6 +443,65 @@ final class DesktopSessionModel {
         sendInput("chord", ["codes": SendKeysChord.lockScreen.codes])
     }
 
+    static let unlockedByPortty = "Mac unlocked. It locks again after you disconnect."
+
+    /// The Unlock This Mac sheet's one send: the password goes to the page as this command's single argument and is
+    /// not kept here (no property, no log). The page sends it on the data channel and zeroes its bytes (CONTEXT D-21).
+    func sendUnlock(_ password: String) {
+        guard canUnlock, isLocked, !status.isReconnecting, !password.isEmpty else { return }
+        // A one-string dictionary always serializes.
+        let json = try! JSONSerialization.data(withJSONObject: ["password": password])
+        post(ViewerOutbound.command(name: "unlock", json: String(decoding: json, as: UTF8.self)).encode())
+        unlockSentAt = .now
+    }
+
+    private func presentUnlockOnce() {
+        guard isLocked, canUnlock, !unlockAutoPresented, !isFinal else { return }
+        unlockAutoPresented = true
+        showingUnlock = true
+    }
+
+    /// A lock starts an episode; the Mac reporting itself unlocked ends it (CONTEXT D-21).
+    private func lockChanged(_ locked: Bool, state: DesktopMacState) {
+        isLocked = locked
+        if locked {
+            lockEpisode = true
+            byPorttyAt = nil
+            pendingFlip = nil
+            presentUnlockOnce()
+            return
+        }
+        guard lockEpisode else { return }
+        lockEpisode = false
+        unlockAutoPresented = false
+        showingUnlock = false
+        unlockStatus = nil
+        unlockStatusAt = nil
+        unlockSentAt = nil
+        // Only a picture state is a flip, as in the Mac viewer; a by_portty message within 10 s means Portty typed it,
+        // otherwise one is waited for briefly before saying the Mac was unlocked at its keyboard.
+        guard state == .streaming || state == .idle else { return }
+        if let at = byPorttyAt, ContinuousClock.now - at < .seconds(10) {
+            byPorttyAt = nil
+            return showUnlockedToast(byPortty: true)
+        }
+        byPorttyAt = nil
+        flipSerial += 1
+        let serial = flipSerial
+        pendingFlip = serial
+        let wait = unlockFlipWait
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard let self, self.pendingFlip == serial else { return }
+            self.pendingFlip = nil
+            self.showUnlockedToast(byPortty: false)
+        }
+    }
+
+    private func showUnlockedToast(byPortty: Bool) {
+        showToast(byPortty ? Self.unlockedByPortty : "Mac unlocked", seconds: byPortty ? 5 : 3)
+    }
+
     /// Keys only in Control; the page's own gate also drops them while locked or not streaming.
     private func sendInput(_ name: String, _ fields: [String: Any]) {
         guard mode == .control else { return }
@@ -431,7 +534,7 @@ final class DesktopSessionModel {
     /// The Mac viewer's availability rules, from this connection's state.
     func availability(_ item: DesktopBarItem) -> DesktopItemAvailability {
         DesktopBarAvailability.availability(item, DesktopBarState(
-            locked: macState == .locked, reconnecting: status.isReconnecting, accessNeeded: false,
+            locked: isLocked, reconnecting: status.isReconnecting, accessNeeded: false,
             switching: switching != nil, mode: mode, canSurface: rights?.surface == true, fullscreenAvailable: false,
             canClipboard: rights?.clipboard == true, canControl: rights?.control == true))
     }
@@ -562,6 +665,7 @@ final class DesktopSessionModel {
     func tryAgain() {
         guard isFinal else { return wake(.foreground) }
         macState = nil
+        isLocked = false
         resetNotices()
         setStatus(.connecting)
         post(ViewerOutbound.command(name: "resume", json: "{}").encode())
@@ -572,6 +676,7 @@ final class DesktopSessionModel {
         guard !isFinal else { return }
         hasPicture = false
         backOnline = false
+        showingUnlock = false
         resetNotices()
         setStatus(.final(final))
         post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
@@ -595,6 +700,7 @@ final class DesktopSessionModel {
             hasPicture = false
             backOnline = false
             macState = nil
+            isLocked = false
             resetNotices()
             setStatus(.connecting)
         case .active:

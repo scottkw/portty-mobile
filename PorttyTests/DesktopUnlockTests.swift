@@ -1,0 +1,263 @@
+import Foundation
+import OSLog
+import PorttyKit
+import Testing
+@testable import Portty
+
+/// The native half of Unlock This Mac (DESK-10, SEC-02): the lock card, the sheet's once-per-episode presentation, the
+/// one unlock command and the unlocked toasts. The page half (0x01 + UTF-8 on the data channel, zeroed bytes) is
+/// DesktopViewer unlock.test.ts. The password is an obviously fake value; no expectation prints it, so every check that
+/// involves it is reduced to a Bool first.
+@MainActor
+@Suite("DesktopUnlockTests")
+struct DesktopUnlockTests {
+    static let fake = "fake-pw-0451-not-real"
+
+    final class Posted {
+        var all: [[String: Any]] = []
+        var raw: [String] = []
+        var unlocks: [[String: Any]] { all.filter { $0["c"] as? String == "unlock" } }
+    }
+
+    private static func event(_ e: String, _ d: String) -> String { #"{"v":1,"t":"event","e":"\#(e)","d":\#(d)}"# }
+    private static func rights(unlock: Bool) -> String {
+        event("rights", #"{"control":true,"clipboard":true,"surface":true,"unlock":\#(unlock),"audio":false}"#)
+    }
+    private static func state(_ s: String, locked: Bool) -> String { event("state", #"{"s":"\#(s)","locked":\#(locked)}"#) }
+    private static func unlock(_ d: String) -> String { event("unlock", d) }
+    private static let streaming = event("status", #"{"s":"streaming"}"#)
+
+    /// A streaming model whose hello granted (or not) the unlock right, with its posts recorded.
+    private static func model(unlock: Bool = true) async throws -> (DesktopSessionModel, Posted) {
+        let backend = ScriptedMacBackend(script: MacScript(
+            probe: MacProbe(sessions: [], desktopAlways: true), sessionCaps: [:], desktopCap: "SCRIPTED-DESKTOP-CAP-u15",
+            terminal: [], desktop: [], desktopOpenFailures: []))
+        let name = "DesktopUnlockTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let model = DesktopSessionModel(
+            host: try MacHost("mac.example.invalid"), backend: backend, touchStore: DesktopTouchModeStore(defaults: defaults))
+        let posted = Posted()
+        model.post = { text in
+            posted.raw.append(text)
+            if let fields = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] {
+                posted.all.append(fields)
+            }
+        }
+        _ = await model.handle(streaming)
+        _ = await model.handle(rights(unlock: unlock))
+        return (model, posted)
+    }
+
+    private static func present(_ model: DesktopSessionModel) -> DesktopPresentation {
+        .make(status: model.status, hasPicture: model.hasPicture, stillTrying: false, backOnline: false, macName: "studio",
+              macState: model.macState, viewOnly: model.mode == .view, locked: model.isLocked, canUnlock: model.canUnlock)
+    }
+
+    private func wait(_ timeout: Duration = .seconds(5), until condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            if ContinuousClock.now > deadline { return false }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return true
+    }
+
+    // MARK: Lock card
+
+    @Test func lockedWithTheUnlockRightShowsTheCardWithItsButton() async throws {
+        let (model, _) = try await Self.model(unlock: true)
+        _ = await model.handle(Self.state("locked", locked: true))
+        let shown = Self.present(model)
+        #expect(shown.lockCard == .unlockHere)
+        #expect(shown.statusWord == "Locked")
+        #expect(shown.dotRole == .attention)
+    }
+
+    @Test func withoutTheUnlockRightTheCardIsTextOnlyAndNoSheetComes() async throws {
+        let (model, _) = try await Self.model(unlock: false)
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(Self.present(model).lockCard == .atMac)
+        #expect(!model.showingUnlock)
+    }
+
+    /// The locked flag on a streaming state counts, as the Mac viewer reads it; View Only is appended after Locked.
+    @Test func theLockedFlagAloneLocksAndViewOnlyFollowsLocked() async throws {
+        let (model, _) = try await Self.model()
+        model.setMode(.view)
+        _ = await model.handle(Self.state("streaming", locked: true))
+        #expect(model.isLocked)
+        #expect(Self.present(model).statusWord == "Locked · View Only")
+        #expect(Self.present(model).lockCard == .unlockHere)
+    }
+
+    @Test func anotherStageCardOrUnlockedHidesTheLockCard() async throws {
+        let (model, _) = try await Self.model()
+        _ = await model.handle(Self.state("display_asleep", locked: true))
+        #expect(Self.present(model).lockCard == nil)
+        _ = await model.handle(Self.state("streaming", locked: false))
+        #expect(Self.present(model).lockCard == nil)
+        #expect(!model.isLocked)
+    }
+
+    // MARK: The one send
+
+    @Test func submittingSendsExactlyOneUnlockCommandCarryingThePassword() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        posted.all.removeAll()
+        model.sendUnlock(Self.fake)
+        #expect(posted.all.count == 1)
+        #expect(posted.unlocks.count == 1)
+        let carried = posted.unlocks.first?["password"] as? String == Self.fake
+        #expect(carried)
+        #expect(model.unlockSentAt != nil)
+    }
+
+    @Test func noSendWithoutTheRightWhenUnlockedOrWhileReconnecting() async throws {
+        let (noRight, noRightPosted) = try await Self.model(unlock: false)
+        _ = await noRight.handle(Self.state("locked", locked: true))
+        noRight.sendUnlock(Self.fake)
+        #expect(noRightPosted.unlocks.isEmpty)
+
+        let (model, posted) = try await Self.model()
+        model.sendUnlock(Self.fake)
+        model.sendUnlock("")
+        #expect(posted.unlocks.isEmpty)
+        _ = await model.handle(Self.state("locked", locked: true))
+        _ = await model.handle(Self.event("status", #"{"s":"reconnecting"}"#))
+        model.sendUnlock(Self.fake)
+        #expect(posted.unlocks.isEmpty)
+    }
+
+    /// No stored property of the model holds the password after the send (T-03-28).
+    @Test func theModelKeepsNoCopyOfThePassword() async throws {
+        let (model, _) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        model.sendUnlock(Self.fake)
+        _ = await model.handle(Self.unlock(#"{"state":"failed","failures":1,"waitMs":0,"reason":"","byPortty":false}"#))
+        let held = Mirror(reflecting: model).children.contains { String(describing: $0.value).contains(Self.fake) }
+        #expect(!held)
+    }
+
+    /// SEC-02: the planted password goes through the send and through two rejected bridge messages (both logged at error
+    /// level), then the app's own unified-log entries are searched for it. A marker logged here proves the read-back works
+    /// in this run (logd may drop a busy process's repeats; info-level entries are not stored on the Simulator, WINDOWS #10).
+    @Test func thePlantedPasswordNeverReachesTheLog() async throws {
+        // Whole seconds: stored entry dates can read back earlier than a sub-second start.
+        let start = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down) - 1)
+        let (model, _) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        model.sendUnlock(Self.fake)
+        _ = await model.handle(#"{"v":1,"t":"nope","password":"\#(Self.fake)"}"#)
+        _ = await model.handle(Self.event("unlock", #"{"state":"\#(Self.fake)"}"#))
+        // Logged last: once it reads back, the entries before it have been stored too. Busy runs store late, so poll.
+        let marker = "unlock-scan-\(UUID().uuidString)"
+        Logger(subsystem: "app.portty.mobile", category: "test").error("\(marker, privacy: .public)")
+
+        var sawMarker = false
+        var leaked = false
+        let deadline = ContinuousClock.now + .seconds(15)
+        while !sawMarker, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(500))
+            let store = try OSLogStore(scope: .currentProcessIdentifier)
+            let entries = try store.getEntries(
+                at: store.position(date: start), matching: NSPredicate(format: "subsystem == %@", "app.portty.mobile"))
+            for case let entry as OSLogEntryLog in entries where entry.date >= start {
+                if entry.composedMessage.contains(marker) { sawMarker = true }
+                if entry.composedMessage.contains(Self.fake) || entry.composedMessage.contains("fake-pw") { leaked = true }
+            }
+        }
+        #expect(sawMarker, "the marker was not read back: the scan proves nothing")
+        #expect(!leaked)
+    }
+
+    // MARK: Presentation and unlock
+
+    @Test func sheetAutoPresentsOncePerLockEpisode() async throws {
+        let (model, _) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(model.showingUnlock)
+
+        // Dismissed, then a reconnect and another locked state in the same episode: nothing presents.
+        model.showingUnlock = false
+        _ = await model.handle(Self.event("status", #"{"s":"reconnecting"}"#))
+        _ = await model.handle(Self.streaming)
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(!model.showingUnlock)
+        // The background drops the state; the resumed connection is still the same episode.
+        model.scene(.background)
+        model.scene(.active)
+        _ = await model.handle(Self.streaming)
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(!model.showingUnlock)
+
+        // The lock card's button still opens it.
+        model.showingUnlock = true
+        #expect(model.showingUnlock)
+
+        // The Mac reports unlocked: the episode ends and the sheet goes; the next lock presents it again.
+        _ = await model.handle(Self.state("streaming", locked: false))
+        #expect(!model.showingUnlock)
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(model.showingUnlock)
+    }
+
+    /// The hello's rights can come after the first locked state: the sheet still presents once.
+    @Test func rightsAfterTheLockStillPresentOnce() async throws {
+        let (model, _) = try await Self.model(unlock: false)
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(!model.showingUnlock)
+        _ = await model.handle(Self.rights(unlock: true))
+        #expect(model.showingUnlock)
+        model.showingUnlock = false
+        _ = await model.handle(Self.rights(unlock: true))
+        #expect(!model.showingUnlock)
+    }
+
+    @Test func unlockedByPorttyDismissesTheSheetAndShowsTheLongToast() async throws {
+        let (model, _) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        model.sendUnlock(Self.fake)
+        _ = await model.handle(Self.unlock(#"{"state":"unlocking","failures":0,"waitMs":0,"reason":"","byPortty":false}"#))
+        _ = await model.handle(Self.unlock(#"{"state":"unlocked","failures":0,"waitMs":0,"reason":"","byPortty":true}"#))
+        _ = await model.handle(Self.state("streaming", locked: false))
+        #expect(!model.showingUnlock)
+        #expect(Self.present(model).lockCard == nil)
+        #expect(model.toast?.text == "Mac unlocked. It locks again after you disconnect.")
+        #expect(model.toast?.seconds == 5)
+        #expect(model.unlockStatus == nil)
+    }
+
+    /// The by_portty message may follow the flip; it is waited for briefly.
+    @Test func aByPorttyMessageJustAfterTheFlipStillSaysPorttyUnlockedIt() async throws {
+        let (model, _) = try await Self.model()
+        model.unlockFlipWait = .seconds(5)
+        _ = await model.handle(Self.state("locked", locked: true))
+        _ = await model.handle(Self.state("streaming", locked: false))
+        #expect(model.toast == nil)
+        _ = await model.handle(Self.unlock(#"{"state":"unlocked","failures":0,"waitMs":0,"reason":"","byPortty":true}"#))
+        #expect(model.toast?.text == "Mac unlocked. It locks again after you disconnect.")
+    }
+
+    @Test func unlockedAtTheMacShowsTheShortToast() async throws {
+        let (model, _) = try await Self.model()
+        model.unlockFlipWait = .milliseconds(20)
+        _ = await model.handle(Self.state("locked", locked: true))
+        _ = await model.handle(Self.state("idle", locked: false))
+        #expect(await wait { model.toast != nil })
+        #expect(model.toast?.text == "Mac unlocked")
+        #expect(model.toast?.seconds == 3)
+    }
+
+    @Test func aFinalStateClosesTheSheetAndAnswersEndTheWait() async throws {
+        let (model, _) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        model.sendUnlock(Self.fake)
+        _ = await model.handle(Self.unlock(#"{"state":"failed","failures":1,"waitMs":0,"reason":"","byPortty":false}"#))
+        #expect(model.unlockSentAt == nil)
+        #expect(model.unlockStatus?.state == .failed)
+        _ = await model.handle(Self.event("status", #"{"s":"desktop_off"}"#))
+        #expect(!model.showingUnlock)
+    }
+}
