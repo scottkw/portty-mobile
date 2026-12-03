@@ -89,6 +89,8 @@ final class DesktopSessionModel {
     private(set) var zoomScale = 1.0
     /// Shown while the zoom changes; the screen hides it zoomHUDSeconds after the last zoom event.
     private(set) var zoomHUD: DesktopZoomHUD?
+    /// Desktop Options > Touch, remembered per device by touchStore (the only stored desktop setting).
+    private(set) var touchMode: DesktopTouchMode
 
     /// Control when the hello grants it and the user has not chosen View Only; otherwise View Only.
     var mode: DesktopControlMode { rights?.control == true ? (chosenMode ?? .control) : .view }
@@ -123,6 +125,7 @@ final class DesktopSessionModel {
     @ObservationIgnored var clipSlowAfter: Duration = .milliseconds(400)
     @ObservationIgnored private var clipSerial = 0
     @ObservationIgnored private var zoomCount = 0
+    @ObservationIgnored private let touchStore: DesktopTouchModeStore
 
     /// The HUD hides this long after the gesture's last zoom event.
     static let zoomHUDSeconds = 1.0
@@ -137,8 +140,10 @@ final class DesktopSessionModel {
     private static let debugProbe = false
     #endif
 
-    init(host: MacHost, backend: any MacBackend) {
+    init(host: MacHost, backend: any MacBackend, touchStore: DesktopTouchModeStore = DesktopTouchModeStore()) {
         self.host = host
+        self.touchStore = touchStore
+        touchMode = touchStore.mode
         let relay = DesktopSignalRelay(backend: backend)
         self.relay = relay
         // Both loops live as long as the model. The Mac's frames go to the page in the relay's order.
@@ -176,6 +181,8 @@ final class DesktopSessionModel {
         switch message {
         case .ready:
             post(ViewerOutbound.command(name: "init", json: Self.debugProbe ? #"{"debug":true}"# : #"{"debug":false}"#).encode())
+            // A loaded (or reloaded) page starts in trackpad mode.
+            sendTouchMode()
             // A page reloaded in the background or behind a final state (content process crash) must not stream.
             if suspended || isFinal { post(ViewerOutbound.command(name: "suspend", json: "{}").encode()) }
         case .signalOpen(let n):
@@ -268,6 +275,7 @@ final class DesktopSessionModel {
         case .rights(let rights):
             self.rights = rights
             sendMode()
+            sendTouchMode()
         case .surface(let new):
             surfaceChanged(new)
         case .surfaces(let list):
@@ -336,6 +344,27 @@ final class DesktopSessionModel {
 
     private func sendMode() {
         post(ViewerOutbound.command(name: "mode", json: #"{"mode":"\#(mode.rawValue)"}"#).encode())
+    }
+
+    /// Each touch mode's toast (UI-SPEC Toasts), shown 3 s when the user switches.
+    static func touchModeToast(_ mode: DesktopTouchMode) -> String {
+        switch mode {
+        case .trackpad: "Trackpad: drag to move the pointer, tap to click."
+        case .direct: "Direct touch: tap where you want to click."
+        }
+    }
+
+    /// Desktop Options > Touch: applies at once, is remembered on this device, and says what fingers now do.
+    func setTouchMode(_ new: DesktopTouchMode) {
+        guard new != touchMode else { return }
+        touchMode = new
+        touchStore.mode = new
+        sendTouchMode()
+        showToast(Self.touchModeToast(new), seconds: 3)
+    }
+
+    private func sendTouchMode() {
+        post(ViewerOutbound.command(name: "touchMode", json: #"{"mode":"\#(touchMode.rawValue)"}"#).encode())
     }
 
     /// The Mac viewer's availability rules, from this connection's state.

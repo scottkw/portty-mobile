@@ -9,7 +9,7 @@
  * native bridge (RESEARCH Pattern 3).
  */
 import type { DesktopClient, DesktopCursorMsg } from '../upstream/desktopClient'
-import { normalizedDelta, scrollDelta } from '../upstream/desktopCoords'
+import { MIN_ZOOM, normalizedDelta, scrollDelta } from '../upstream/desktopCoords'
 import { createPhoneInput } from '../upstream/desktopPhoneInput'
 import {
   createTrackpad,
@@ -19,22 +19,26 @@ import {
   type TrackpadClock,
   type TrackpadIntent,
 } from '../upstream/touchTrackpad'
+import { createAbsoluteInput, type AbsoluteInput } from './penDirect'
 import type { Zoom } from './zoom'
 
-/** The upstream intents, plus a two-finger tap: upstream emits nothing for one, the UI-SPEC makes it a right click. */
-export type FingerIntent = TrackpadIntent | { kind: 'twoFingerTap'; at: number }
+/** The upstream intents, plus a two-finger tap (at the fingers' midpoint): upstream emits nothing for one, the UI-SPEC
+ * makes it a right click. */
+export type FingerIntent = TrackpadIntent | { kind: 'twoFingerTap'; at: number; x: number; y: number }
 
-const realClock: TrackpadClock = {
+export const realClock: TrackpadClock = {
   now: () => performance.now(),
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
 }
 
-/** Listens on `el` for finger pointers and drives createTrackpad with the TouchLike snapshots it expects. */
+/** Listens on `el` for finger pointers and drives createTrackpad with the TouchLike snapshots it expects. A finger that
+ * lands while `skip()` (a Pencil is touching) is ignored. */
 export function attachPointerTrackpad(
   el: HTMLElement,
   onIntent: (i: FingerIntent) => void,
   clock: TrackpadClock = realClock,
+  skip: () => boolean = () => false,
 ): () => void {
   const down = new Map<number, TouchPoint>()
 
@@ -42,7 +46,8 @@ export function attachPointerTrackpad(
   // tapMs) and waits out the double-tap window, so a two-finger double-tap stays Fit and nothing else.
   let two: { d0: number; cx: number; cy: number; t0: number; maxDist: number; maxTravel: number } | null = null
   let tapTimer: unknown = null
-  let heldTap: number | null = null // a tap whose window a second two-finger gesture interrupted
+  let heldTap: { at: number; x: number; y: number } | null = null // a tap whose window a second gesture interrupted
+  let pendingTap: { at: number; x: number; y: number } | null = null
   let reset = false
   const clearTap = () => {
     if (tapTimer !== null) clock.clearTimeout(tapTimer)
@@ -50,9 +55,9 @@ export function attachPointerTrackpad(
   }
   const flushHeld = () => {
     if (heldTap === null) return
-    const at = heldTap
+    const t = heldTap
     heldTap = null
-    onIntent({ kind: 'twoFingerTap', at })
+    onIntent({ kind: 'twoFingerTap', ...t })
   }
 
   const pad = createTrackpad((i) => {
@@ -71,14 +76,14 @@ export function attachPointerTrackpad(
   const dist = (a: TouchPoint, b: TouchPoint) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
 
   const onDown = (e: PointerEvent) => {
-    if (e.pointerType !== 'touch') return
+    if (e.pointerType !== 'touch' || skip()) return
     e.preventDefault()
     const p = point(e)
     down.set(p.identifier, p)
     if (down.size === 2) {
       if (tapTimer !== null) {
         clearTap()
-        heldTap = clock.now()
+        heldTap = pendingTap
       }
       reset = false
       const [a, b] = down.values()
@@ -119,9 +124,10 @@ export function attachPointerTrackpad(
     const now = clock.now()
     if (reset || t.maxDist > TRACKPAD.tapMovePx || t.maxTravel > TRACKPAD.tapMovePx || now - t.t0 > TRACKPAD.tapMs)
       return
+    const tap = (pendingTap = { at: now, x: t.cx, y: t.cy })
     tapTimer = clock.setTimeout(() => {
       tapTimer = null
-      onIntent({ kind: 'twoFingerTap', at: now })
+      onIntent({ kind: 'twoFingerTap', ...tap })
     }, TRACKPAD.doubleTapMs)
   }
   const onCancel = (e: PointerEvent) => {
@@ -160,6 +166,8 @@ export interface TrackpadInputDeps {
   allowInput(notify: boolean): boolean
   /** The tap ripple at a stage point. */
   ripple(x: number, y: number): void
+  /** Direct touch mode: one finger belongs to penDirect, and a zoomed two-finger drag pans instead of scrolling. */
+  direct(): boolean
   win: Window
   doc: Document
 }
@@ -174,7 +182,20 @@ export interface TrackpadInput {
   surface(epoch: number): void
   /** Lets go of a held button: View Only, a lock or a lost connection came on under a drag. */
   release(): void
+  /** Absolute input (direct touch, Pencil) on the same held-button and heartbeat state. */
+  abs: AbsoluteInput
 }
+
+// What one finger does: penDirect's own in direct mode.
+const ONE_FINGER = new Set<FingerIntent['kind']>([
+  'move',
+  'tap',
+  'doubleTap',
+  'longPress',
+  'dragStart',
+  'dragMove',
+  'dragEnd',
+])
 
 export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
   const { zoom, client, win } = deps
@@ -192,6 +213,7 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
   let inputOpen = false
   let lastEpoch: number | null = null
   let dragDropped = false // a drag whose start had no pointer report to press at: its moves go nowhere
+  let followPointer = true // false after absolute input: the view stays where the user put it until a relative move
   const waiters = new Set<{ run: (c: DesktopCursorMsg) => void; timer: number }>()
 
   const open = () => deps.live() && deps.allowInput(false)
@@ -234,11 +256,27 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
     else pi.releaseAll()
   }
 
+  const abs = createAbsoluteInput({
+    pi,
+    zoom,
+    client,
+    live: deps.live,
+    allowInput: deps.allowInput,
+    ripple: deps.ripple,
+    onAbsolute: () => (followPointer = false),
+  })
+
   function onIntent(i: FingerIntent) {
     // Zoom is local: it works in View Only, on a locked Mac and while reconnecting.
     if (i.kind === 'pinch') return zoom.pinch(i.scale, i.cx, i.cy)
     if (i.kind === 'pinchEnd') return zoom.pinchEnd()
     if (i.kind === 'resetZoom') return zoom.fit()
+    if (deps.direct()) {
+      if (ONE_FINGER.has(i.kind)) return
+      // Zoomed, a two-finger drag pans the picture (UI-SPEC U-08), locally like zoom; at 1x it scrolls as below.
+      if (i.kind === 'scroll' && zoom.state.scale > MIN_ZOOM) return zoom.pan(i.dx, i.dy)
+      if (i.kind === 'twoFingerTap') return abs.click(i.x, i.y, 2, i.at)
+    }
     // A button held by a drag is always let go of, whatever the state has become since.
     if (i.kind === 'dragEnd') return endDrag(i.at)
     if (!deps.live()) return
@@ -248,6 +286,7 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
       case 'move':
       case 'dragMove': {
         if (i.kind === 'dragMove' && dragDropped) return
+        followPointer = true
         const r = zoom.rect1x()
         const d = normalizedDelta(i.dx, i.dy, zoom.state.scale, r.width, r.height)
         if (d.ndx !== 0 || d.ndy !== 0) pi.rmove(d.ndx, d.ndy)
@@ -286,8 +325,8 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
         waiters.delete(w)
         w.run(c)
       }
-      // While zoomed the view follows the Mac's pointer so it stays 32 px inside the edge.
-      zoom.follow(c.x, c.y)
+      // While zoomed the view follows the Mac's pointer so it stays 32 px inside the edge (trackpad fingers only).
+      if (followPointer && !deps.direct()) zoom.follow(c.x, c.y)
     },
     inputChannel(isOpen) {
       inputOpen = isOpen
@@ -307,5 +346,6 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
     release() {
       if (pi.held() > 0) pi.releaseAll()
     },
+    abs,
   }
 }

@@ -21,6 +21,7 @@
  *   {v:1,t:"cmd",c:"unmute"}  {v:1,t:"cmd",c:"mute"}  {v:1,t:"cmd",c:"mode",mode:"view"|"control"}
  *   {v:1,t:"cmd",c:"surfaces"}  {v:1,t:"cmd",c:"select",kind:"display"|"window",id}
  *   {v:1,t:"cmd",c:"copyFromMac"}  {v:1,t:"cmd",c:"pasteToMac",text}  {v:1,t:"cmd",c:"fit"}
+ *   {v:1,t:"cmd",c:"touchMode",mode:"trackpad"|"direct"}
  *
  * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
  * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;

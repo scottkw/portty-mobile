@@ -60,6 +60,11 @@ struct DesktopToolbar: ToolbarContent {
                 }
                 .disabled(model.rights?.control != true || Self.controlReason(model) != nil)
             }
+            Picker("Touch", selection: Binding(get: { model.touchMode }, set: { model.setTouchMode($0) })) {
+                Text("Trackpad").tag(DesktopTouchMode.trackpad)
+                Text("Direct Touch").tag(DesktopTouchMode.direct)
+            }
+            .pickerStyle(.inline)
             if compact, !picker.hidden {
                 Button { showingSurfaces = true } label: {
                     Label("Show...", systemImage: "display")

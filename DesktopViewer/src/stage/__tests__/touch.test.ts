@@ -348,6 +348,180 @@ describe('touch: the input gate', () => {
   })
 })
 
+describe('touch: direct mode', () => {
+  // The pinch below moves finger 1 (1.5x around (175, 200)), then finger 2 (2x around the centre), as zoomAround steps.
+  const at2x = zoomAround(zoomAround(FIT, 1.5, 175, 200, 400, 400), 2, 200, 200, 400, 400)
+  const pinch2x = () => {
+    ptr('pointerdown', 1, 150, 200)
+    ptr('pointerdown', 2, 250, 200)
+    ptr('pointermove', 1, 100, 200)
+    ptr('pointermove', 2, 300, 200)
+    ptr('pointerup', 1, 0, 0)
+    ptr('pointerup', 2, 0, 0)
+  }
+  const sent = () => client.wire.map((s) => JSON.parse(s) as Record<string, unknown>)
+  const direct = async (mode = 'control') => {
+    await loadPage({ mode })
+    receive(cmd('touchMode', { mode: 'direct' }))
+    client.wire.length = 0
+  }
+
+  it('a tap clicks at once where the finger landed, and shows the ripple there', async () => {
+    await direct()
+    at(950)
+    ptr('pointerdown', 1, 100, 300)
+    at(1000)
+    ptr('pointerup', 1, 101, 300)
+    expect(client.wire).toEqual([
+      vector('btn-left-down', { x: 0.25, y: 0.75, ts: 1000 }),
+      vector('btn-left-up', { x: 0.25, y: 0.75, ts: 1000 }),
+    ])
+    const el = document.querySelector<HTMLElement>('.ripple')!
+    expect([el.style.left, el.style.top]).toEqual(['100px', '300px'])
+    // No trackpad click at the Mac pointer follows the double-tap window.
+    vi.advanceTimersByTime(1000)
+    expect(client.wire.length).toBe(2)
+    // Two taps are two clicks, each with its own time: the Mac makes them a double-click.
+    tap(100, 300)
+    expect(sent().map((m) => [m.t, m.d])).toEqual([
+      ['btn', true],
+      ['btn', false],
+      ['btn', true],
+      ['btn', false],
+    ])
+  })
+
+  it('a one-finger drag presses where it landed, moves absolutely with the heartbeat, and releases', async () => {
+    await direct()
+    ptr('pointerdown', 1, 100, 100)
+    // Inside the 8 px tap slop: nothing yet.
+    ptr('pointermove', 1, 104, 100)
+    expect(client.wire).toEqual([])
+    ptr('pointermove', 1, 120, 100)
+    expect(sent()).toMatchObject([
+      { t: 'btn', b: 0, d: true, x: 0.25, y: 0.25 },
+      { t: 'move', x: 0.3, y: 0.25, e: 1 },
+    ])
+    client.wire.length = 0
+    vi.advanceTimersByTime(1000)
+    expect(client.wire).toEqual([vector('hb')])
+    ptr('pointermove', 1, 140, 120)
+    ptr('pointerup', 1, 140, 120)
+    expect(sent().slice(1)).toMatchObject([
+      { t: 'move', x: 0.35, y: 0.3 },
+      { t: 'btn', b: 0, d: false, x: 0.35, y: 0.3 },
+    ])
+    client.wire.length = 0
+    vi.advanceTimersByTime(2000)
+    expect(client.wire).toEqual([])
+    expect(ripples()).toBe(0)
+  })
+
+  it('press and hold right-clicks at the point, once', async () => {
+    await direct()
+    ptr('pointerdown', 1, 50, 50)
+    vi.advanceTimersByTime(500)
+    expect(sent()).toMatchObject([
+      { t: 'btn', b: 2, d: true, x: 0.125, y: 0.125 },
+      { t: 'btn', b: 2, d: false, x: 0.125, y: 0.125 },
+    ])
+    expect(ripples()).toBe(1)
+    ptr('pointerup', 1, 50, 50)
+    expect(client.wire.length).toBe(2)
+  })
+
+  it('a two-finger tap right-clicks at the midpoint; a two-finger drag scrolls at 1x', async () => {
+    await direct()
+    ptr('pointerdown', 1, 100, 100)
+    ptr('pointerdown', 2, 200, 100)
+    vi.advanceTimersByTime(50)
+    ptr('pointerup', 1, 100, 100)
+    ptr('pointerup', 2, 200, 100)
+    expect(client.wire).toEqual([])
+    vi.advanceTimersByTime(300)
+    expect(sent()).toMatchObject([
+      { t: 'btn', b: 2, d: true, x: 0.375, y: 0.25 },
+      { t: 'btn', b: 2, d: false, x: 0.375, y: 0.25 },
+    ])
+    client.wire.length = 0
+    vi.advanceTimersByTime(1000)
+
+    ptr('pointerdown', 1, 100, 100)
+    ptr('pointerdown', 2, 200, 100)
+    ptr('pointermove', 1, 100, 80)
+    ptr('pointermove', 2, 200, 80)
+    ptr('pointerup', 1, 100, 80)
+    ptr('pointerup', 2, 200, 80)
+    expect(sent().map((m) => m.t)).toContain('wheel')
+    expect(sent().some((m) => m.t === 'btn' || m.t === 'move')).toBe(false)
+  })
+
+  it('zoomed, a two-finger drag pans the picture with the fingers and sends nothing, even in View Only', async () => {
+    await direct('view')
+    pinch2x()
+    expect(video.style.transform).toBe(videoTransform(at2x))
+    vi.advanceTimersByTime(1000)
+    ptr('pointerdown', 1, 100, 100)
+    ptr('pointerdown', 2, 200, 100)
+    // Both fingers in small steps, so the pair reads as a drag rather than a pinch.
+    for (let k = 1; k <= 10; k++) {
+      ptr('pointermove', 1, 100 + 3 * k, 100 + 2 * k)
+      ptr('pointermove', 2, 200 + 3 * k, 100 + 2 * k)
+    }
+    ptr('pointerup', 1, 130, 120)
+    ptr('pointerup', 2, 230, 120)
+    const panned = videoTransform({ scale: 2, tx: at2x.tx + 30, ty: at2x.ty + 20 })
+    expect(video.style.transform).toBe(panned)
+    expect(client.wire).toEqual([])
+    expect(events('inputBlocked')).toEqual([])
+    // The Mac pointer report does not pan a direct-mode view.
+    client.emit('cursor', { x: 0.99, y: 0.5, e: 1 })
+    expect(video.style.transform).toBe(panned)
+  })
+
+  it('a zoomed tap clicks the picture point under the finger', async () => {
+    await direct()
+    pinch2x()
+    vi.advanceTimersByTime(1000)
+    client.wire.length = 0
+    // Stage (0, 0) is picture point (-tx, -ty) / 800 on the 800 px zoomed picture.
+    tap(0, 0)
+    expect(sent()[0]).toMatchObject({ t: 'btn', x: -at2x.tx / 800, y: -at2x.ty / 800 })
+  })
+
+  it('View Only and reconnecting drop direct input; the View Only notice shows', async () => {
+    await direct('view')
+    tap(100, 100)
+    ptr('pointerdown', 1, 100, 100)
+    ptr('pointermove', 1, 150, 100)
+    ptr('pointerup', 1, 150, 100)
+    vi.advanceTimersByTime(1000)
+    expect(client.wire).toEqual([])
+    expect(ripples()).toBe(0)
+    expect(events('inputBlocked')).toEqual([{ reason: 'viewOnly' }])
+
+    receive(cmd('mode', { mode: 'control' }))
+    client.emit('status', { kind: 'reconnecting' })
+    tap(100, 100)
+    vi.advanceTimersByTime(1000)
+    expect(client.wire).toEqual([])
+  })
+
+  it('back in trackpad mode a tap clicks at the Mac pointer again; an unknown mode changes nothing', async () => {
+    await direct()
+    receive(cmd('touchMode', { mode: 'sideways' }))
+    tap(100, 300)
+    expect(sent()[0]).toMatchObject({ x: 0.25, y: 0.75 })
+    vi.advanceTimersByTime(1000)
+    client.wire.length = 0
+    receive(cmd('touchMode', { mode: 'trackpad' }))
+    tap(100, 300)
+    expect(client.wire).toEqual([])
+    vi.advanceTimersByTime(300)
+    expect(sent()[0]).toMatchObject({ t: 'btn', x: 0.5, y: 0.25 })
+  })
+})
+
 describe('zoom', () => {
   // pinchTo(200) moves finger 1 first (scale 1.5 around (175, 200)), then finger 2 (scale 2 around the centre); each
   // step keeps its own centre fixed (zoomAround).

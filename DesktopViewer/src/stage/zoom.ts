@@ -6,6 +6,7 @@
 import {
   FIT,
   MIN_ZOOM,
+  panBy,
   panToKeepPointer,
   pointerToStage,
   videoTransform,
@@ -23,6 +24,8 @@ export interface Zoom {
   /** A pinch step: `scale` is relative to the zoom when this pinch began; (cx, cy) the centre in stage pixels. */
   pinch(scale: number, cx: number, cy: number): void
   pinchEnd(): void
+  /** Moves a zoomed picture with the fingers by stage pixels, clamped to the stage (direct touch's two-finger pan). */
+  pan(dx: number, dy: number): void
   /** The two-finger double-tap and Fit to Screen. */
   fit(): void
   /** While zoomed, pans so the Mac pointer (picture fractions) stays inside the stage edge (trackpad mode). */
@@ -84,6 +87,11 @@ export function createZoom(video: HTMLVideoElement, post: (scale: number, fit: b
       video.style.willChange = ''
       // The gesture ended: native's HUD counts its 1 s from here.
       apply(z, false, true)
+    },
+    pan(dx, dy) {
+      // panBy moves the view (a scroll); the picture follows the fingers, so the other way.
+      const next = panBy(z, -dx, -dy, stageW(), stageH())
+      if (next.tx !== z.tx || next.ty !== z.ty) apply(next)
     },
     fit() {
       pinchBase = null

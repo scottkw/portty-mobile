@@ -7,7 +7,8 @@ import { createDesktopClient, type DesktopClient } from './upstream/desktopClien
 import { LOCAL_NETWORK_MS, realClock, watchLocalNetwork } from './upstream/peerDesktop'
 import { createStage } from './stage/stage'
 import { createChrome } from './stage/chrome'
-import { attachPointerTrackpad, createTrackpadInput } from './stage/pointerTrackpad'
+import { attachPointerTrackpad, createTrackpadInput, realClock as fingerClock } from './stage/pointerTrackpad'
+import { attachPenDirect, type TouchMode } from './stage/penDirect'
 import { createZoom } from './stage/zoom'
 import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
 
@@ -27,7 +28,10 @@ let stopWatch = () => {}
 // The current client is streaming: only then does touch send input (paused, with no ripple, while reconnecting).
 let live = false
 
-// Fingers on the stage become the Mac's input, encoded here and sent on the client's data channel.
+// Desktop Options > Touch, sent by native after every ready and hello; the page starts in trackpad mode.
+let touchMode: TouchMode = 'trackpad'
+
+// Fingers and Pencil on the stage become the Mac's input, encoded here and sent on the client's data channel.
 const zoom = createZoom(stage.video, (scale, fit) => fire({ t: 'event', e: 'zoom', d: { scale, fit } }), window)
 const touch = createTrackpadInput({
   zoom,
@@ -35,10 +39,12 @@ const touch = createTrackpadInput({
   live: () => live,
   allowInput: (notify) => chrome.allowInput(notify),
   ripple: stage.ripple,
+  direct: () => touchMode === 'direct',
   win: window,
   doc: document,
 })
-attachPointerTrackpad(stage.video, touch.onIntent)
+const pen = attachPenDirect(stage.video, touch.abs, () => touchMode === 'direct', fingerClock)
+attachPointerTrackpad(stage.video, touch.onIntent, fingerClock, pen.penDown)
 /** View Only, a lock or a lost stream under a held button lets go of it. */
 const gateChanged = () => {
   if (!live || !chrome.allowInput(false)) touch.release()
@@ -147,6 +153,12 @@ inbox.onCommand('select', (m) => chrome.select(m.kind, m.id))
 inbox.onCommand('copyFromMac', () => chrome.copyFromMac())
 // Desktop Options > Fit to Screen.
 inbox.onCommand('fit', () => zoom.fit())
+// Desktop Options > Touch. A switch lets go of anything the other mode held.
+inbox.onCommand('touchMode', (m) => {
+  if (m.mode !== 'trackpad' && m.mode !== 'direct') return
+  touchMode = m.mode
+  touch.release()
+})
 inbox.onCommand('pasteToMac', (m) => chrome.pasteToMac(m.text))
 // Native's foreground and network signals; the page keeps its own visibilitychange, pageshow and online sources.
 inbox.onCommand('wake', () => client?.wake('external'))
