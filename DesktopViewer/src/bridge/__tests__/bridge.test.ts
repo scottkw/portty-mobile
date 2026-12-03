@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { bridgeTransport, createInbox, type PageMessage } from '../bridge'
 
 const fixtures: Record<string, { wire: object }> = Object.fromEntries(
-  readFileSync(resolve(import.meta.dirname, '../../../../PorttyKit/Tests/PorttyKitTests/Fixtures/mac-v2.0.1/signal-v1.jsonl'), 'utf8')
+  readFileSync(
+    resolve(import.meta.dirname, '../../../../PorttyKit/Tests/PorttyKitTests/Fixtures/mac-v2.0.1/signal-v1.jsonl'),
+    'utf8',
+  )
     .split('\n')
     .filter((l) => l.trim() !== '')
     .map((l) => {
@@ -121,7 +124,12 @@ describe('page (main.ts) with a fake native', () => {
     receive(signal('frame', 1, { text: JSON.stringify(fixtures['hello-server'].wire) }))
     await vi.waitFor(() => expect(sends().length).toBe(2))
     // The client's own JSON.stringify of its offer, relayed untouched.
-    expect(sends()[1]).toEqual({ v: 1, t: 'signal.send', n: 1, frame: JSON.stringify({ type: 'offer', sdp: 'v=0\r\nfake-offer\r\n' }) })
+    expect(sends()[1]).toEqual({
+      v: 1,
+      t: 'signal.send',
+      n: 1,
+      frame: JSON.stringify({ type: 'offer', sdp: 'v=0\r\nfake-offer\r\n' }),
+    })
 
     for (const s of raw) {
       expect(s).not.toMatch(/"cap"\s*:/)

@@ -104,8 +104,8 @@ export function createInbox(): Inbox {
 /** The upstream SignalTransport over the native bridge, for generation n. */
 export function bridgeTransport(post: Post, n: number, inbox: Inbox): SignalTransport {
   let onOpen = () => {}
-  let onMessage = (_: unknown) => {}
-  let onClose = (_: number) => {}
+  let onMessage: (msg: unknown) => void = () => {}
+  let onClose: (code: number) => void = () => {}
   // Native may not answer (no reply handler yet): a lost post must not become an unhandled rejection.
   const fire = (m: PageMessage) => void post(m).catch(() => {})
   inbox.attach(n, {

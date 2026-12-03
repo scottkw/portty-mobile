@@ -54,7 +54,10 @@ const signal = (k: string, n: number, extra: object = {}) => JSON.stringify({ v:
 
 // The Mac's hello as v2.0.1 sends it (vendored fixture).
 const helloServer = JSON.stringify(
-  readFileSync(resolve(import.meta.dirname, '../../../PorttyKit/Tests/PorttyKitTests/Fixtures/mac-v2.0.1/signal-v1.jsonl'), 'utf8')
+  readFileSync(
+    resolve(import.meta.dirname, '../../../PorttyKit/Tests/PorttyKitTests/Fixtures/mac-v2.0.1/signal-v1.jsonl'),
+    'utf8',
+  )
     .split('\n')
     .filter((l) => l.trim() !== '')
     .map((l) => JSON.parse(l) as { name: string; wire: object })
@@ -126,7 +129,10 @@ describe('page lifecycle commands', () => {
     const receive = await loadPage()
     const onStatus = made[0].on.mock.calls.find(([e]) => e === 'status')![1] as (s: Upstream.ClientStatus) => void
     for (const kind of ['reconnecting', 'unreachable', 'streaming', 'reconnecting'] as const) onStatus({ kind })
-    const statuses = () => ofType('event').filter((m) => m.e === 'status').map((m) => (m.d as { s: string }).s)
+    const statuses = () =>
+      ofType('event')
+        .filter((m) => m.e === 'status')
+        .map((m) => (m.d as { s: string }).s)
     expect(statuses()).toEqual(['reconnecting', 'unreachable', 'streaming', 'reconnecting'])
 
     receive(cmd('suspend'))

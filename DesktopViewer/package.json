@@ -23,5 +23,10 @@
     "vite": "8.0.0",
     "vite-plugin-singlefile": "2.3.4",
     "vitest": "4.1.0"
+  },
+  "prettier": {
+    "semi": false,
+    "singleQuote": true,
+    "printWidth": 120
   }
 }
