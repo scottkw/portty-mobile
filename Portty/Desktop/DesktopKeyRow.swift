@@ -120,7 +120,12 @@ final class DesktopKeyRow: UIInputView {
         }
     }
 
-    @objc private func keyTapped(_ sender: KeyButton) {}
+    @objc private func keyTapped(_ sender: KeyButton) {
+        guard let key = keys.first(where: { $0.1 === sender })?.0 else { return }
+        if let modifier = key.modifier { input?.toggle(modifier) } else if let code = key.code { input?.tap(code) }
+    }
 
-    @objc private func hideKeyboard() {}
+    @objc private func hideKeyboard() {
+        _ = input?.resignFirstResponder()
+    }
 }

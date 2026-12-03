@@ -10,8 +10,11 @@ public struct DesktopModifiers: OptionSet, Sendable, Hashable {
     public static let opt = DesktopModifiers(rawValue: 1 << 1)
     public static let cmd = DesktopModifiers(rawValue: 1 << 2)
 
-    /// The page's wire names (the codes createPhoneInput takes), in the order they go down.
-    public var codes: [String] { [] }
+    /// The page's wire names (the codes createPhoneInput takes), in the order the Mac's iPhone viewer puts them down
+    /// (DesktopPhoneLayer.tsx MODIFIER_CODES).
+    public var codes: [String] {
+        [(Self.ctrl, "ControlLeft"), (.opt, "AltLeft"), (.cmd, "MetaLeft")].filter { contains($0.0) }.map(\.1)
+    }
 }
 
 /// One-shot Ctrl, Opt and Cmd (CONTEXT D-13).
@@ -24,7 +27,14 @@ public struct DesktopModifierState: Sendable, Equatable {
     public var opt: Bool { armed.contains(.opt) }
     public var cmd: Bool { armed.contains(.cmd) }
 
-    public mutating func toggle(_ modifier: DesktopModifiers) {}
+    /// The first tap arms, the next disarms; there is no lock mode.
+    public mutating func toggle(_ modifier: DesktopModifiers) {
+        armed.formSymmetricDifference(modifier)
+    }
 
-    public mutating func consume() -> DesktopModifiers { [] }
+    /// Everything armed, for the next key or character; all of it disarms.
+    public mutating func consume() -> DesktopModifiers {
+        defer { armed = [] }
+        return armed
+    }
 }

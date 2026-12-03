@@ -39,23 +39,54 @@ final class DesktopKeyInput: UIView, UIKeyInput {
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        if resigned { model?.keyboardUp = false }
+        if resigned {
+            model?.keyboardUp = false
+            // Nothing waits for a key that cannot come (the Mac viewer's keyboardDown).
+            setModifiers(DesktopModifierState())
+        }
         return resigned
+    }
+
+    /// The key row, only in Control (CONTEXT D-20).
+    override var inputAccessoryView: UIView? { model?.mode == .control ? keyRow : nil }
+
+    /// A one-shot modifier key on the key row.
+    func toggle(_ modifier: DesktopModifiers) {
+        var next = modifiers
+        next.toggle(modifier)
+        setModifiers(next)
+    }
+
+    /// A key row key: one tap with every armed modifier, which then disarm.
+    func tap(_ code: String) {
+        model?.sendKey(code, mods: consume())
+    }
+
+    private func consume() -> DesktopModifiers {
+        var next = modifiers
+        let mods = next.consume()
+        setModifiers(next)
+        return mods
+    }
+
+    private func setModifiers(_ state: DesktopModifierState) {
+        modifiers = state
+        keyRow.refreshArmed(state)
     }
 
     /// Always true, so Backspace keeps firing with nothing typed here.
     var hasText: Bool { true }
 
     func insertText(_ text: String) {
-        // A newline is the Return key; any text around it goes as text.
+        // A newline is the Return key; any text around it goes as text. Only the first piece takes the armed modifiers.
         for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-            if index > 0 { model?.sendKey("Enter") }
-            if !line.isEmpty { model?.sendText(String(line)) }
+            if index > 0 { tap("Enter") }
+            if !line.isEmpty { model?.sendText(String(line), mods: consume()) }
         }
     }
 
     func deleteBackward() {
-        model?.sendKey("Backspace")
+        tap("Backspace")
     }
 }
 
