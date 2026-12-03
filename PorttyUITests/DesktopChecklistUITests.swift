@@ -123,6 +123,7 @@ final class DesktopChecklistUITests: XCTestCase {
     /// the real Mac's clipboard and Paste to Mac would write it. D3b left the screen in View Only, so Paste is disabled.
     func testD3c_ClipboardPopover() {
         activate()
+        guard requireViewOnly("D3c") else { return }
         XCTAssertTrue(app.staticTexts["desktop.status"].waitForExistence(timeout: 5), "desktop screen not open")
         if device == "iPad" {
             tapWhenReady(app.buttons["desktop.clipboard"])
@@ -139,7 +140,7 @@ final class DesktopChecklistUITests: XCTestCase {
         let pasteViewOnly = paste.exists && !paste.isEnabled && element(labelContains: "Turn on Control to paste").exists
         // Close without acting: the popover's own dismiss region, never the stage.
         let dismiss = app.otherElements["PopoverDismissRegion"]
-        if dismiss.exists { dismiss.tap() } else { app.staticTexts["desktop.status"].tap() }
+        if dismiss.exists { dismissAtTop(dismiss) } else { app.staticTexts["desktop.status"].tap() }
         let closed = XCTWaiter().wait(
             for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: copy)], timeout: 3) == .completed
         let ok = opened && copyEnabled && pasteViewOnly && closed
@@ -149,21 +150,33 @@ final class DesktopChecklistUITests: XCTestCase {
     }
 
     /// Desktop Options > Fit to Screen: its subtitle reads the zoom, and a tap fits the picture locally (the page sends
-    /// nothing to the Mac) and shows the zoom HUD's "Fit". The stage itself is never touched; the screen stays View Only.
-    func testD3d_FitToScreen() {
+    /// nothing to the Mac) and shows the zoom HUD's "Fit". The row turns on View Only itself (it does not depend on D3b,
+    /// which a locked Mac fails, and runs right after D3 for that reason) and never touches the stage.
+    func testD3a_FitToScreen() {
         activate()
         let status = app.staticTexts["desktop.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 5), "desktop screen not open")
+        // View Only first (a native menu item, safe on a locked Mac too), so nothing here can reach the Mac as input.
+        if !status.label.hasSuffix("View Only") {
+            tapWhenReady(app.buttons["desktop.options"])
+            tapWhenReady(element(labelContains: "View Only"))
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline, !status.label.hasSuffix("View Only") { usleep(250_000) }
+        }
+        guard requireViewOnly("D3a") else { return }
         tapWhenReady(app.buttons["desktop.options"])
         let fit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fit to Screen")).firstMatch
         let listed = fit.waitForExistence(timeout: 5) && element(labelContains: "Zoom 1×").exists
         if fit.exists { fit.tap() }
+        // The HUD lives 1 s; waitForExistence first looks after 1 s, so poll at once.
         let hud = app.descendants(matching: .any)["desktop.zoomHUD"]
-        let shown = hud.waitForExistence(timeout: 3) && hud.label == "Zoom, fit to screen"
+        var shown = false
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline, !shown { shown = hud.exists && hud.label == "Zoom, fit to screen" }
         let viewOnly = status.label.hasSuffix("View Only")
         let ok = listed && shown && viewOnly
         let detail = "Fit to Screen \(listed ? "listed with Zoom 1×" : "missing or no subtitle"), HUD \(shown ? "shows Fit" : "not shown"), \(viewOnly ? "still View Only" : "not View Only (\"\(status.label)\")")"
-        report("D3d", ok ? "pass" : "fail", detail)
+        report("D3a", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
 
@@ -178,6 +191,24 @@ final class DesktopChecklistUITests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// Rows after D3b act only in View Only, so nothing they do can reach the real Mac as input. Otherwise the row fails
+    /// without tapping anything.
+    private func requireViewOnly(_ row: String) -> Bool {
+        let status = app.staticTexts["desktop.status"]
+        guard status.waitForExistence(timeout: 5), status.label.hasSuffix("View Only") else {
+            let detail = "not run: the screen is not in View Only (\"\(status.exists ? status.label : "no status")\")"
+            report(row, "fail", detail)
+            XCTFail(detail)
+            return false
+        }
+        return true
+    }
+
+    /// A popover's dismiss region covers the stage: tap it at its top edge (the status bar), never over the picture.
+    private func dismissAtTop(_ region: XCUIElement) {
+        region.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.005)).tap()
+    }
 
     private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 
