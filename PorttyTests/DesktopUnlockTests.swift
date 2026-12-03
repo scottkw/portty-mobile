@@ -412,6 +412,70 @@ struct DesktopUnlockTests {
         #expect(model.unlockLine(at: .now).blocksUnlock)
     }
 
+    /// After a background the sheet stays up, but nothing can be sent until the new connection says the Mac is locked,
+    /// and what the Mac said before is gone (WR-06).
+    @Test func afterABackgroundTheSheetWaitsForTheMacBeforeItSends() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(model.sendUnlock(Self.fake))
+        _ = await model.handle(Self.unlock(#"{"state":"rate_limited","failures":1,"waitMs":3000,"reason":"","byPortty":false}"#))
+        model.scene(.background)
+        model.scene(.active)
+        let waiting = model.unlockLine(at: .now)
+        #expect(waiting.kind == .reconnecting)
+        #expect(waiting.blocksUnlock)
+        #expect(model.unlockStatus == nil)
+        #expect(model.unlockSentAt == nil)
+        #expect(!model.sendUnlock(Self.fake))
+        #expect(posted.unlocks.count == 1)
+        _ = await model.handle(Self.streaming)
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(model.unlockLine(at: .now).kind == .help)
+        #expect(model.sendUnlock(Self.fake))
+        #expect(posted.unlocks.count == 2)
+    }
+
+    @Test func aRefusedSubmitKeepsTheTypedPassword() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        let window = try Self.showSheet(model, Phase())
+        defer { window.isHidden = true }
+        let field = try await typeFake(in: window)
+        // The model's scene changes; the sheet's own phase stays active, so the sheet does not clear the field itself.
+        model.scene(.background)
+        model.scene(.active)
+        try await Task.sleep(for: .milliseconds(100))
+        field.insertText("\n")
+        try await Task.sleep(for: .milliseconds(100))
+        let kept = Self.field(in: window)?.text == Self.fake
+        #expect(kept)
+        #expect(posted.unlocks.isEmpty)
+    }
+
+    /// VoiceOver hears real lock edges only; a local reset of isLocked says nothing (IN-06).
+    @Test func onlyRealLockChangesAreAnnounced() async throws {
+        let (model, _) = try await Self.model()
+        _ = await model.handle(Self.state("locked", locked: true))
+        let locked = try #require(model.lockAnnouncement)
+        #expect(locked.text == "Mac locked")
+        model.scene(.background)
+        model.scene(.active)
+        #expect(model.lockAnnouncement == locked)
+        // A reconnect to a Mac that is still locked.
+        _ = await model.handle(Self.state("locked", locked: true))
+        #expect(model.lockAnnouncement == locked)
+        _ = await model.handle(Self.state("streaming", locked: false))
+        let unlocked = try #require(model.lockAnnouncement)
+        #expect(unlocked.text == "Mac unlocked")
+        #expect(unlocked.id != locked.id)
+        _ = await model.handle(Self.state("locked", locked: true))
+        let again = try #require(model.lockAnnouncement)
+        #expect(again.text == "Mac locked")
+        _ = await model.handle(Self.event("status", #"{"s":"desktop_off"}"#))
+        model.tryAgain()
+        #expect(model.lockAnnouncement == again)
+    }
+
     /// The model re-checks the sheet's rule: a countdown or the pause sends nothing, whatever the button did.
     @Test func aCountdownOrThePauseRefusesTheSend() async throws {
         let (model, posted) = try await Self.model()

@@ -102,7 +102,9 @@ public struct ScriptedMacBackend: MacBackend {
 
     /// How many times `openDesktopSignal` was called, failures included.
     public var desktopOpenCount: Int { desktopOpens.value }
-    /// How many desktop connections the app closed.
+    /// How many times `mintDesktopCap` was called.
+    public var desktopMintCount: Int { desktopMints.value }
+    /// How many times the app called close on a desktop connection.
     public var desktopCloseCount: Int { desktopCloses.value }
 
     public init(script: MacScript) {
@@ -228,8 +230,9 @@ private actor ScriptedConnection: WireConnection {
     }
 
     func close() {
-        guard !closed else { return }
+        // Counted before the guard: a cancelled reader may already have marked the stream closed.
         _ = closes?.next()
+        guard !closed else { return }
         closed = true
         continuation.yield(.closed(code: 1000, reason: ""))
         continuation.finish()

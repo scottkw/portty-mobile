@@ -83,11 +83,14 @@ final class DesktopSessionModel {
     /// The latest hello's rights and caps; nil until the first hello.
     private(set) var rights: DesktopRights?
     private(set) var toast: DesktopToast?
+    /// Spoken by the screen on a real lock or unlock of the Mac, never on a local reset (Try Again, background).
+    private(set) var lockAnnouncement: DesktopToast?
     /// What the Mac shows, as it last said.
     private(set) var surface: DesktopSurface?
     private(set) var surfaceList = SurfaceList.loading
     private(set) var switching: SurfacePick?
-    /// The user's View Only or Control choice on this connection; nil is the default. Never stored (CONTEXT D-20).
+    /// The user's View Only or Control choice for this visit to the screen (one model per visit); nil is the default.
+    /// Never stored (CONTEXT D-20).
     private(set) var chosenMode: DesktopControlMode?
     /// The clipboard transfer in flight; both Clipboard buttons are disabled meanwhile (one at a time).
     private(set) var clipTransfer: DesktopClipOp?
@@ -135,6 +138,10 @@ final class DesktopSessionModel {
     @ObservationIgnored private var generation: Int?
     /// The page was suspended for the background; the next active phase resumes it.
     @ObservationIgnored private var suspended = false
+    /// The screen went away (stop); no open reaches the Mac until restart.
+    @ObservationIgnored private var stopped = false
+    /// The first 4401 for this page client was already turned into a redial (D-06).
+    @ObservationIgnored private var tokenRetryUsed = false
     /// Dismissed during this slow episode: stays hidden until the Mac reports a recovery.
     @ObservationIgnored private var slowDismissed = false
     @ObservationIgnored private var openedGeneration: Int?
@@ -189,10 +196,13 @@ final class DesktopSessionModel {
         }
         // One consumer keeps the page's opens, frames and closes in order.
         let items = signals.stream
-        Task {
+        Task { [weak self] in
             for await item in items {
                 switch item {
-                case .signalOpen(let n): await relay.start(n: n)
+                case .signalOpen(let n):
+                    // An open queued before stop() (or a suspend) must not run after it.
+                    guard self?.acceptsOpens == true else { continue }
+                    await relay.start(n: n)
                 case .signalSend(let n, let frame): await relay.send(n: n, frame: frame)
                 case .signalClose(let n, let code): await relay.close(n: n, code: code)
                 default: continue
@@ -222,6 +232,8 @@ final class DesktopSessionModel {
             // A page reloaded in the background or behind a final state (content process crash) must not stream.
             if suspended || isFinal { post(ViewerOutbound.command(name: "suspend", json: "{}").encode()) }
         case .signalOpen(let n):
+            // A page reloaded in the background or behind a final state opens nothing; the suspend sent on ready stops it.
+            guard acceptsOpens else { return nil }
             generation = n
             signals.continuation.yield(message)
         case .signalSend, .signalClose:
@@ -240,14 +252,40 @@ final class DesktopSessionModel {
         return nil
     }
 
-    /// Closes the Mac's signalling for the current generation.
+    /// The screen went away: no open reaches the Mac until it comes back, and every socket closes.
     func stop() async {
-        guard let generation else { return }
-        self.generation = nil
-        await relay.close(n: generation, code: 1000)
+        stopped = true
+        generation = nil
+        // A no-op once the web view is torn down; otherwise the page drops its client and stops redialling.
+        post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
+        await relay.closeAll()
+    }
+
+    /// The same screen appeared again without being rebuilt (for example a cancelled back swipe that still ran onDisappear).
+    func restart() {
+        guard stopped else { return }
+        stopped = false
+        guard !suspended, !isFinal else { return }
+        hasPicture = false
+        backOnline = false
+        macState = nil
+        isLocked = false
+        resetNotices()
+        setStatus(.connecting)
+        post(ViewerOutbound.command(name: "resume", json: "{}").encode())
     }
 
     private func forward(_ event: ViewerOutbound) {
+        var event = event
+        // D-06: the first 4401 for this page client becomes a redial (1012: the page redials at once and the relay mints
+        // afresh on the next open); the page's forked client would otherwise end on it. A second one, with no hello
+        // between, is final.
+        // shortcut: every desktop screen is own-account until Phase 5; gate this on DesktopMode.own when guest links land
+        // (a guest's 4401 is a link that is gone, and its capability cannot be re-minted).
+        if case .signalClosed(let n, 4401) = event, !tokenRetryUsed {
+            tokenRetryUsed = true
+            event = .signalClosed(n: n, code: 1012)
+        }
         post(event.encode())
         switch event {
         case .signalOpened(let n):
@@ -313,6 +351,8 @@ final class DesktopSessionModel {
             }
         case .rights(let rights):
             self.rights = rights
+            // A hello proves the capability works: a later 4401 may be re-minted once more.
+            tokenRetryUsed = false
             sendMode()
             sendTouchMode()
             presentUnlockOnce()
@@ -447,19 +487,24 @@ final class DesktopSessionModel {
 
     /// The Unlock This Mac sheet's one send: the password goes to the page as this command's single argument and is
     /// not kept here (no property, no log). The page sends it on the data channel and zeroes its bytes (CONTEXT D-21).
-    func sendUnlock(_ password: String) {
+    /// Returns whether it sent; the sheet keeps the typed password when it did not.
+    @discardableResult
+    func sendUnlock(_ password: String) -> Bool {
         // The sheet's own rule, checked again: nothing goes during a countdown, the pause or a send in flight.
-        guard canUnlock, isLocked, !password.isEmpty, !unlockLine(at: .now).blocksUnlock else { return }
+        guard canUnlock, isLocked, !password.isEmpty, !unlockLine(at: .now).blocksUnlock else { return false }
         // A one-string dictionary always serializes.
         let json = try! JSONSerialization.data(withJSONObject: ["password": password])
         post(ViewerOutbound.command(name: "unlock", json: String(decoding: json, as: UTF8.self)).encode())
         unlockSentAt = .now
+        return true
     }
 
     /// The sheet's line under the field at `now` (the Mac panel's rules, UnlockPresentation).
     func unlockLine(at now: ContinuousClock.Instant) -> UnlockLine {
         UnlockPresentation.line(
-            status: unlockStatus, statusAt: unlockStatusAt, sentAt: unlockSentAt, reconnecting: status.isReconnecting, now: now)
+            status: unlockStatus, statusAt: unlockStatusAt, sentAt: unlockSentAt,
+            // Until this connection's state says locked (after a background, a reload or Try Again), nothing can be sent.
+            reconnecting: status.isReconnecting || !isLocked, now: now)
     }
 
     private func presentUnlockOnce() {
@@ -472,6 +517,7 @@ final class DesktopSessionModel {
     private func lockChanged(_ locked: Bool, state: DesktopMacState) {
         isLocked = locked
         if locked {
+            if !lockEpisode { announceLock("Mac locked") }
             lockEpisode = true
             byPorttyAt = nil
             pendingFlip = nil
@@ -480,6 +526,7 @@ final class DesktopSessionModel {
         }
         guard lockEpisode else { return }
         lockEpisode = false
+        announceLock("Mac unlocked")
         unlockAutoPresented = false
         showingUnlock = false
         unlockStatus = nil
@@ -503,6 +550,10 @@ final class DesktopSessionModel {
             self.pendingFlip = nil
             self.showUnlockedToast(byPortty: false)
         }
+    }
+
+    private func announceLock(_ text: String) {
+        lockAnnouncement = DesktopToast(id: (lockAnnouncement?.id ?? 0) + 1, text: text, seconds: 0)
     }
 
     private func showUnlockedToast(byPortty: Bool) {
@@ -741,12 +792,20 @@ final class DesktopSessionModel {
         localNetworkBlocked = false
         macAnswered = false
         openedGeneration = nil
-        chosenMode = nil
         switching = nil
+        // The page's next client asks afresh: the next 4401 may be re-minted again (D-06).
+        tokenRetryUsed = false
+        // What the Mac said about unlocking belongs to the old client; the next one says it afresh.
+        unlockStatus = nil
+        unlockStatusAt = nil
+        unlockSentAt = nil
         // The page's client is gone, and with it the transfer; its progress toast goes too.
         clipTransfer = nil
         if toast?.seconds == .infinity { toast = nil }
     }
+
+    /// The page may open signalling only while the screen is visible, in the foreground and not in a final state.
+    private var acceptsOpens: Bool { !suspended && !isFinal && !stopped }
 
     private var isFinal: Bool {
         if case .final = status { return true }

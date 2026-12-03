@@ -50,7 +50,7 @@ public enum DesktopOpenVerdict {
         case .desktopOff: .desktopOff
         // Final per CONTEXT D-07, although the upstream viewer retries (RESEARCH Finding 6).
         case .full: .tooManyViewers
-        // Every open mints a fresh capability, so a 4401 is a refusal of a new one, never a stale one.
+        // Reached only on the second 4401: DesktopSessionModel turns the first into a redial (D-06).
         case .tokenRejected: .refused
         case .protocolVersion, .denied, .admitTimeout, .revoked, .shareEnded, .replaced, .other: nil
         }

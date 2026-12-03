@@ -39,7 +39,7 @@ struct DesktopScreen: View {
         let presentation = presentation
         screen(presentation)
         .onAppear {
-            if model == nil { model = Self.makeModel(host: host, directory: directory) }
+            if let model { model.restart() } else { model = Self.makeModel(host: host, directory: directory) }
             let model = model
             pathMonitor = PathMonitor { model?.wake(.network) }
         }
@@ -188,8 +188,9 @@ struct DesktopScreen: View {
         .sheet(isPresented: unlockBinding) {
             if let model { DesktopUnlockSheet(model: model) }
         }
-        .onChange(of: model?.isLocked ?? false) { _, locked in
-            announce(locked ? "Mac locked" : "Mac unlocked")
+        // Only real lock edges speak; Try Again or a background clearing isLocked says nothing (IN-06).
+        .onChange(of: model?.lockAnnouncement?.id) {
+            if let text = model?.lockAnnouncement?.text { announce(text) }
         }
     }
 

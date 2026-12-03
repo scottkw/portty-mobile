@@ -161,7 +161,8 @@ struct DesktopChromeTests {
         #expect(DesktopChromeTests.word(model) == "Live · View Only")
     }
 
-    @Test func controlIsTheDefaultAndTheChoiceIsNotRemembered() async throws {
+    /// View Only lasts the whole visit to the screen: app switches, web-content reloads and Try Again keep it (WR-01).
+    @Test func viewOnlyLastsTheWholeVisit() async throws {
         let (model, posted) = try Self.model()
         await Self.live(model)
         #expect(model.mode == .control)
@@ -173,15 +174,32 @@ struct DesktopChromeTests {
         #expect(model.mode == .view)
         #expect(Self.modes(posted) == ["control", "view"])
 
-        // An in-page reconnect is the same visit and connection choice: the next hello keeps View Only.
+        // An in-page reconnect: the next hello keeps View Only.
         _ = await model.handle(Self.status("reconnecting"))
         await Self.live(model)
         #expect(model.mode == .view)
 
-        // A new connection (back from background) starts at the default again.
+        // App switch
         model.scene(.background)
         model.scene(.active)
         await Self.live(model)
+        #expect(model.mode == .view)
+        #expect(Self.modes(posted).last == "view")
+
+        // Web-content reload
+        model.contentProcessTerminated()
+        await Self.live(model)
+        #expect(model.mode == .view)
+
+        // Final state, then Try Again
+        _ = await model.handle(Self.status("desktop_off"))
+        model.tryAgain()
+        await Self.live(model)
+        #expect(model.mode == .view)
+        #expect(!Self.modes(posted).dropFirst(1).contains("control"))
+
+        // Only the user changes it back.
+        model.setMode(.control)
         #expect(model.mode == .control)
         #expect(Self.modes(posted).last == "control")
     }

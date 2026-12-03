@@ -10,11 +10,11 @@ import Testing
 @Suite("DesktopSessionModelTests")
 struct DesktopSessionModelTests {
     private static func model(
-        desktop: [ScriptStep] = [], openFailures: [MacBackendError] = []
+        desktop: [ScriptStep] = [], openFailures: [MacBackendError] = [], mintDelays: [Duration] = []
     ) throws -> (DesktopSessionModel, ScriptedMacBackend) {
         let backend = ScriptedMacBackend(script: MacScript(
             probe: MacProbe(sessions: [], desktopAlways: true), sessionCaps: [:], desktopCap: "SCRIPTED-DESKTOP-CAP-77ab",
-            terminal: [], desktop: desktop, desktopOpenFailures: openFailures))
+            terminal: [], desktop: desktop, desktopOpenFailures: openFailures, desktopMintDelays: mintDelays))
         return (DesktopSessionModel(host: try MacHost("mac.example.invalid"), backend: backend), backend)
     }
 
@@ -66,6 +66,130 @@ struct DesktopSessionModelTests {
 
         _ = await model.handle(#"{"v":1,"t":"signal.open","n":2}"#)
         #expect(await wait { backend.desktopOpenCount == 2 })
+        await model.stop()
+    }
+
+    private static func open(_ n: Int) -> String { #"{"v":1,"t":"signal.open","n":\#(n)}"# }
+    private static let rights = #"{"v":1,"t":"event","e":"rights","d":{"control":true,"clipboard":true,"surface":true,"unlock":false,"audio":false}}"#
+    private static func isOpened(_ text: String, _ n: Int) -> Bool { text.contains(#""k":"opened""#) && text.contains(#""n":\#(n)"#) }
+    private static func isClose(_ text: String, _ n: Int, _ code: Int) -> Bool {
+        text.contains(#""k":"close""#) && text.contains(#""n":\#(n)"#) && text.contains(#""code":\#(code)"#)
+    }
+
+    // MARK: Opens the screen did not ask for (WR-02, WR-03, WR-04)
+
+    @Test func aReloadInTheBackgroundOrAFinalStateOpensNothing() async throws {
+        let (model, backend) = try Self.model()
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        model.scene(.background)
+        _ = await model.handle(#"{"v":1,"t":"ready"}"#)
+        #expect(Self.commands(posted).last == "suspend")
+        _ = await model.handle(Self.open(1))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(backend.desktopOpenCount == 0)
+        model.scene(.active)
+        _ = await model.handle(Self.open(2))
+        #expect(await wait { backend.desktopOpenCount == 1 })
+        await model.stop()
+
+        let (final, finalBackend) = try Self.model(desktop: [.close(code: 4410, reason: "")])
+        final.post = { _ in }
+        _ = await final.handle(Self.open(1))
+        #expect(await wait { final.status == .final(.desktopOff) })
+        final.contentProcessTerminated()
+        _ = await final.handle(#"{"v":1,"t":"ready"}"#)
+        _ = await final.handle(Self.open(2))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(finalBackend.desktopOpenCount == 1)
+    }
+
+    @Test func aStalledOpenDoesNotDelayTheNextPageOpen() async throws {
+        let (model, backend) = try Self.model(mintDelays: [.seconds(30)])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        _ = await model.handle(Self.open(1))
+        // The first open holds the slow mint before the second arrives (mint delays go by call order).
+        #expect(await wait { backend.desktopMintCount == 1 })
+        _ = await model.handle(Self.open(2))
+        #expect(await wait(.seconds(2)) { posted.contains { Self.isOpened($0, 2) } })
+        // A superseded open is silent.
+        #expect(!posted.contains { $0.contains(#""k":"close""#) })
+        await model.stop()
+    }
+
+    @Test func stopClosesEverythingAndNoLaterOpenReachesTheMac() async throws {
+        let (model, backend) = try Self.model()
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        _ = await model.handle(Self.open(1))
+        #expect(await wait { posted.contains { Self.isOpened($0, 1) } })
+        await model.stop()
+        #expect(Self.commands(posted).last == "suspend")
+        #expect(await wait { backend.desktopCloseCount == 1 })
+        _ = await model.handle(Self.open(2))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(backend.desktopOpenCount == 1)
+    }
+
+    @Test func aQueuedOpenDoesNotRunAfterStop() async throws {
+        let (model, backend) = try Self.model(mintDelays: [.seconds(1), .seconds(1)])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        _ = await model.handle(Self.open(1))
+        _ = await model.handle(Self.open(2))
+        await model.stop()
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(!posted.contains { $0.contains(#""k":"opened""#) })
+        #expect(backend.desktopOpenCount == 0)
+    }
+
+    @Test func restartAfterStopResumesTheSameVisit() async throws {
+        let (model, backend) = try Self.model()
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        _ = await model.handle(Self.rights)
+        model.setMode(.view)
+        await model.stop()
+        model.restart()
+        #expect(Self.commands(posted).suffix(2) == ["suspend", "resume"])
+        #expect(model.status == .connecting)
+        _ = await model.handle(Self.rights)
+        #expect(model.mode == .view)
+        _ = await model.handle(Self.open(1))
+        #expect(await wait { backend.desktopOpenCount == 1 })
+        await model.stop()
+    }
+
+    // MARK: Re-mint once on 4401 (CONTEXT D-06, WR-05)
+
+    @Test func aTokenRejectedCloseRemintsOnceThenTheSecondIsFinal() async throws {
+        let (model, backend) = try Self.model(desktop: [.close(code: 4401, reason: "token_invalid")])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        _ = await model.handle(Self.open(1))
+        #expect(await wait { posted.contains { Self.isClose($0, 1, 1012) } })
+        #expect(!posted.contains { $0.contains(#""code":4401"#) })
+        #expect(model.status != .final(.refused))
+        #expect(await model.handle(#"{"v":1,"t":"beforeRedial"}"#) == "go")
+        // The page's redial: a fresh mint.
+        _ = await model.handle(Self.open(2))
+        #expect(await wait { model.status == .final(.refused) })
+        #expect(posted.contains { Self.isClose($0, 2, 4401) })
+        #expect(backend.desktopOpenCount == 2)
+        #expect(Self.commands(posted).last == "suspend")
+    }
+
+    @Test func aHelloBetweenTwoTokenRejectedClosesAllowsAnotherRemint() async throws {
+        let (model, _) = try Self.model(desktop: [.close(code: 4401, reason: "token_invalid")])
+        var posted: [String] = []
+        model.post = { posted.append($0) }
+        _ = await model.handle(Self.open(1))
+        #expect(await wait { posted.contains { Self.isClose($0, 1, 1012) } })
+        _ = await model.handle(Self.rights)
+        _ = await model.handle(Self.open(2))
+        #expect(await wait { posted.contains { Self.isClose($0, 2, 1012) } })
+        #expect(model.status != .final(.refused))
         await model.stop()
     }
 

@@ -81,8 +81,8 @@ struct DesktopUnlockSheet: View {
 
     private func submit(_ line: UnlockLine) {
         guard !password.isEmpty, !line.blocksUnlock else { return }
-        model.sendUnlock(password)
-        password = ""
+        // A refused send keeps what was typed (WR-06); the line already says why the button is off.
+        if model.sendUnlock(password) { password = "" }
     }
 }
 

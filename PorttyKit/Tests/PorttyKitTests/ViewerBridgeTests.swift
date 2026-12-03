@@ -241,6 +241,8 @@ struct ViewerBridgeTests {
         let h = RelayHarness(backend)
         defer { h.cancel() }
         await h.relay.start(n: 1)
+        // The first attempt holds the slow mint before the second starts (mint delays go by call order).
+        #expect(await until { backend.desktopMintCount == 1 })
         await h.relay.start(n: 2)
         #expect(await until(timeout: .seconds(2)) { h.log.all.count >= 1 })
         #expect(h.log.all == [.signalOpened(n: 2)])
