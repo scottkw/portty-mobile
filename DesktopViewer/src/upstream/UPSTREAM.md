@@ -14,12 +14,19 @@ Copied with `git -C ~/dev/portty show v2.0.1:frontend/src/lib/<file>` (and `v2.0
 | pasteGuard.ts | 5e29363f9e58bfd6cc532486eb01b159ff67bd0d5d3dd13efa99e1a871336134 | byte-identical |
 | peerDesktop.ts | 808db56ed08828927ffa324848fe475fe0eb202c4249b6b941356ded61408cb0 | edited (one import, local change 3) |
 | shortHost.ts (from sidebarPeers.ts) | 6d6dd6e223b3a97ab791399dd399e61019234740528dc876877a403704ea1516 (whole sidebarPeers.ts) | one function copied (local change 4) |
+| touchTrackpad.ts | 3c9a686eb038c778fa90ec643f6324914b511e38a63c137d13dd9b1f87116dcc | byte-identical (plan 03-12) |
+| desktopPhoneInput.ts | 1ff83eade7bc82c9f68f1d6f9add368c475eec8065c48d4ff451945026316caf | byte-identical (plan 03-12) |
+| desktopCoords.ts | a95334a4f11a26fe351ed3ce7653330bd02f6eec21157a3df3ce0b5ed5d06fd6 | byte-identical (plan 03-12) |
 | LICENSE (repo root) | 7ced74827c6bc5a118073ce6c38bfe290f936fa588e8e97bb87aaea568c03660 | byte-identical |
 
 Not forked: `pinchZoom.ts` (it is the terminal font-size pinch, not desktop zoom; RESEARCH Finding 1).
 
-`../components/DesktopView.ts` holds only the `VideoRect` type from the Mac's `components/DesktopView.tsx`, so
-the fork's `import type { VideoRect } from '../components/DesktopView'` resolves without editing the fork.
+`../components/DesktopView.ts` holds only the `VideoRect` type and `videoContentRect` (the letterbox rect, copied
+unchanged, plan 03-12) from the Mac's `components/DesktopView.tsx`, so the fork's
+`import type { VideoRect } from '../components/DesktopView'` resolves without editing the fork.
+
+`touchTrackpad.ts` is driven through `../stage/pointerTrackpad.ts` (Pointer Events, fingers only); its touch-event
+`attachTrackpad` is in the source but unused.
 
 ## Local changes
 
@@ -55,6 +62,9 @@ The Mac's own suites from `frontend/src/lib/__tests__/` at v2.0.1, copied into `
 | desktopInput.test.ts | 5e926f153a8ab380e34742acfdce1ba2acf7691b43d364528c3aa01fb69c3b8e | T1 |
 | pasteGuard.test.ts | 03cec385e021621797977c144a385dea9926cf21c43dbc7f851d077a59602335 | T5 |
 | peerDesktop.test.ts | 28c355080dcc8960825f8cd102ecb20dd878265a2c6229d59ea9cd5d194ef2cd | T4 |
+| touchTrackpad.test.ts | 587b08722bf8a147473876f1bfc0f9b6aa57ff13ed9fb05c27a3f255184ffea4 | none (byte-identical) |
+| desktopPhoneInput.test.ts | dbd36c57dcf23dba4e0388f3a00cbcc5a423241a40fb18bbbbc0455a881df517 | none (byte-identical) |
+| desktopCoords.test.ts | 6bc89afc8fe170699be28f489abc59fbce3268f5e181326cf5322b2a2c06f743 | none (byte-identical) |
 
 - **T1. Fixture paths.** Each fixture read from the Mac repo's `internal/desktop/testdata/` now reads
   `'../../../../PorttyKit/Tests/PorttyKitTests/Fixtures/mac-v2.0.1/<file>'` (same `resolve(__dirname, ...)` call). The vendored

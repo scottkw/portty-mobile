@@ -52,6 +52,16 @@ struct DesktopPresentation: Equatable {
         title: "Still trying.", body: "Check that Tailscale is on and the Mac is awake.", role: .attention)
     static let backOnline = Banner(title: "Back online", body: nil, role: .good)
 
+    /// The toast for input the page dropped (UI-SPEC Toasts), or nil for a reason this build does not know. The page sends
+    /// each reason at most once per 10 s (and once more for each new lock), so every event shows its toast.
+    static func blockedInputToast(_ reason: String) -> (text: String, seconds: Double)? {
+        switch reason {
+        case "viewOnly": ("View Only. Switch to Control in Desktop Options to click and type.", 1.5)
+        case "locked": ("Clicks and typing are off while this Mac is locked. Use Unlock This Mac to enter the password.", 5)
+        default: nil
+        }
+    }
+
     static func make(
         status: DesktopSessionModel.Status, hasPicture: Bool, stillTrying: Bool, backOnline: Bool, macName: String,
         macState: DesktopMacState? = nil, noPicture: Bool = false, slow: Bool = false, heldAtMac: Bool = false,

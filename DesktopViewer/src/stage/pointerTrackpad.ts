@@ -1,0 +1,305 @@
+/**
+ * Trackpad touch on the stage (CONTEXT D-15, D-17, RESEARCH Pattern 4).
+ *
+ * attachPointerTrackpad feeds the forked createTrackpad state machine from Pointer Events, fingers only: WebKit's touch
+ * events cannot tell an Apple Pencil from a finger (RESEARCH Finding 7), while a pointer event carries its type. Pen
+ * and mouse pointers are ignored here. createTrackpadInput turns the machine's intents into the Mac's input messages
+ * exactly as the Mac's iPhone viewer (DesktopPhoneLayer.tsx) does: relative moves, and clicks at the pointer position the
+ * Mac last reported. Everything is encoded here and goes out on the client's data channel; no pointer input crosses the
+ * native bridge (RESEARCH Pattern 3).
+ */
+import type { DesktopClient, DesktopCursorMsg } from '../upstream/desktopClient'
+import { normalizedDelta, pointerToStage, scrollDelta } from '../upstream/desktopCoords'
+import { createPhoneInput } from '../upstream/desktopPhoneInput'
+import {
+  createTrackpad,
+  TRACKPAD,
+  type TouchLike,
+  type TouchPoint,
+  type TrackpadClock,
+  type TrackpadIntent,
+} from '../upstream/touchTrackpad'
+import { videoContentRect } from '../components/DesktopView'
+
+/** The upstream intents, plus a two-finger tap: upstream emits nothing for one, the UI-SPEC makes it a right click. */
+export type FingerIntent = TrackpadIntent | { kind: 'twoFingerTap'; at: number }
+
+const realClock: TrackpadClock = {
+  now: () => performance.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+}
+
+/** Listens on `el` for finger pointers and drives createTrackpad with the TouchLike snapshots it expects. */
+export function attachPointerTrackpad(
+  el: HTMLElement,
+  onIntent: (i: FingerIntent) => void,
+  clock: TrackpadClock = realClock,
+): () => void {
+  const down = new Map<number, TouchPoint>()
+
+  // The two-finger tap uses upstream's own test (distance change and centroid travel within tapMovePx, first lift within
+  // tapMs) and waits out the double-tap window, so a two-finger double-tap stays Fit and nothing else.
+  let two: { d0: number; cx: number; cy: number; t0: number; maxDist: number; maxTravel: number } | null = null
+  let tapTimer: unknown = null
+  let heldTap: number | null = null // a tap whose window a second two-finger gesture interrupted
+  let reset = false
+  const clearTap = () => {
+    if (tapTimer !== null) clock.clearTimeout(tapTimer)
+    tapTimer = null
+  }
+  const flushHeld = () => {
+    if (heldTap === null) return
+    const at = heldTap
+    heldTap = null
+    onIntent({ kind: 'twoFingerTap', at })
+  }
+
+  const pad = createTrackpad((i) => {
+    if (i.kind === 'resetZoom') {
+      reset = true
+      heldTap = null
+    } else if (i.kind === 'pinch' || i.kind === 'scroll') {
+      flushHeld()
+    }
+    onIntent(i)
+  }, clock)
+
+  const point = (e: PointerEvent): TouchPoint => ({ identifier: e.pointerId, clientX: e.clientX, clientY: e.clientY })
+  const snapshot = (changed: TouchPoint): TouchLike => ({ touches: [...down.values()], changedTouches: [changed] })
+  const centre = (a: TouchPoint, b: TouchPoint) => ({ x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 })
+  const dist = (a: TouchPoint, b: TouchPoint) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+
+  const onDown = (e: PointerEvent) => {
+    if (e.pointerType !== 'touch') return
+    e.preventDefault()
+    const p = point(e)
+    down.set(p.identifier, p)
+    if (down.size === 2) {
+      if (tapTimer !== null) {
+        clearTap()
+        heldTap = clock.now()
+      }
+      reset = false
+      const [a, b] = down.values()
+      const c = centre(a, b)
+      two = { d0: dist(a, b), cx: c.x, cy: c.y, t0: clock.now(), maxDist: 0, maxTravel: 0 }
+    } else if (down.size > 2) {
+      two = null
+    }
+    pad.start(snapshot(p))
+  }
+  const onMove = (e: PointerEvent) => {
+    if (!down.has(e.pointerId)) return
+    const p = point(e)
+    down.set(p.identifier, p)
+    if (two && down.size === 2) {
+      const [a, b] = down.values()
+      const d = dist(a, b)
+      if (two.d0 === 0) {
+        if (d > 0) two.d0 = d
+      } else {
+        const c = centre(a, b)
+        two.maxDist = Math.max(two.maxDist, Math.abs(d - two.d0))
+        two.maxTravel = Math.max(two.maxTravel, Math.hypot(c.x - two.cx, c.y - two.cy))
+      }
+    }
+    pad.move(snapshot(p))
+  }
+  const onUp = (e: PointerEvent) => {
+    if (!down.has(e.pointerId)) return
+    const p = point(e)
+    down.delete(p.identifier)
+    pad.end(snapshot(p))
+    if (!two) return
+    const t = two
+    two = null
+    if (!reset) flushHeld()
+    heldTap = null
+    const now = clock.now()
+    if (reset || t.maxDist > TRACKPAD.tapMovePx || t.maxTravel > TRACKPAD.tapMovePx || now - t.t0 > TRACKPAD.tapMs)
+      return
+    tapTimer = clock.setTimeout(() => {
+      tapTimer = null
+      onIntent({ kind: 'twoFingerTap', at: now })
+    }, TRACKPAD.doubleTapMs)
+  }
+  const onCancel = (e: PointerEvent) => {
+    if (!down.has(e.pointerId)) return
+    down.clear()
+    two = null
+    heldTap = null
+    clearTap()
+    pad.cancel()
+  }
+
+  el.addEventListener('pointerdown', onDown)
+  el.addEventListener('pointermove', onMove)
+  el.addEventListener('pointerup', onUp)
+  el.addEventListener('pointercancel', onCancel)
+  return () => {
+    pad.cancel()
+    clearTap()
+    el.removeEventListener('pointerdown', onDown)
+    el.removeEventListener('pointermove', onMove)
+    el.removeEventListener('pointerup', onUp)
+    el.removeEventListener('pointercancel', onCancel)
+  }
+}
+
+/** A tap before the Mac's first pointer report waits this long for it, then is dropped (upstream CURSOR_WAIT_MS). */
+const CURSOR_WAIT_MS = 500
+
+export interface TrackpadInputDeps {
+  video: HTMLVideoElement
+  client(): DesktopClient | null
+  /** The current client is streaming; otherwise input is paused with no ripple and no notice. */
+  live(): boolean
+  /** The page's gate: false in View Only or while the Mac is locked, posting that notice when `notify`. */
+  allowInput(notify: boolean): boolean
+  /** The tap ripple at a stage point. */
+  ripple(x: number, y: number): void
+  win: Window
+  doc: Document
+}
+
+export interface TrackpadInput {
+  onIntent(i: FingerIntent): void
+  /** The Mac's pointer report (the client's cursor event). */
+  cursor(c: DesktopCursorMsg): void
+  /** The input data channel opened or closed. */
+  inputChannel(open: boolean): void
+  /** The surface epoch changed or was repeated. */
+  surface(epoch: number): void
+  /** Lets go of a held button: View Only, a lock or a lost connection came on under a drag. */
+  release(): void
+}
+
+export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
+  const { video, client, win } = deps
+  const pi = createPhoneInput({
+    sendInput: (msg, droppable) => client()?.sendInput(msg, droppable) ?? false,
+    epoch: () => client()?.currentEpoch() ?? null,
+    now: () => performance.now(),
+    setInterval: (fn, ms) => win.setInterval(fn, ms),
+    clearInterval: (id) => win.clearInterval(id as number),
+    win,
+    doc: deps.doc,
+  })
+
+  let cursor: DesktopCursorMsg | null = null
+  let inputOpen = false
+  let lastEpoch: number | null = null
+  let dragDropped = false // a drag whose start had no pointer report to press at: its moves go nowhere
+  const waiters = new Set<{ run: (c: DesktopCursorMsg) => void; timer: number }>()
+
+  const open = () => deps.live() && deps.allowInput(false)
+  const rect1x = () => videoContentRect(video.clientWidth, video.clientHeight, video.videoWidth, video.videoHeight)
+  // The Mac's last report, only while it is for the surface the Mac shows now.
+  const cursorNow = () => (cursor !== null && cursor.e === client()?.currentEpoch() ? cursor : null)
+  // A zero move shows nothing; the Mac answers every relative move with where its pointer is. Never sent while closed.
+  const requestCursor = () => {
+    if (open()) pi.rmove(0, 0)
+  }
+
+  function withCursor(run: (c: DesktopCursorMsg) => void) {
+    const c = cursorNow()
+    if (c) return run(c)
+    requestCursor()
+    const w = { run, timer: win.setTimeout(() => waiters.delete(w), CURSOR_WAIT_MS) }
+    waiters.add(w)
+  }
+
+  /** Every click sent shows the ripple at the Mac pointer (UI-SPEC Visible feedback). */
+  function click(c: DesktopCursorMsg, button: number, at: number | [number, number]) {
+    // The gate may have closed while the click waited for a pointer report.
+    if (!open()) return
+    if (Array.isArray(at)) pi.doubleClick(c.x, c.y, at)
+    else pi.click(c.x, c.y, button, at)
+    const p = pointerToStage(c.x, c.y, rect1x())
+    deps.ripple(p.x, p.y)
+  }
+
+  function endDrag(at: number) {
+    if (dragDropped) {
+      dragDropped = false
+      return
+    }
+    if (pi.held() === 0) return
+    const c = cursorNow()
+    if (c) pi.release(c.x, c.y, 0, at)
+    else pi.releaseAll()
+  }
+
+  function onIntent(i: FingerIntent) {
+    // Zoom intents are local (plan 03-12 Task 2).
+    if (i.kind === 'pinch' || i.kind === 'pinchEnd' || i.kind === 'resetZoom') return
+    // A button held by a drag is always let go of, whatever the state has become since.
+    if (i.kind === 'dragEnd') return endDrag(i.at)
+    if (!deps.live()) return
+    // A pointer move alone says nothing; a click or a scroll in View Only or on a locked Mac shows why it did nothing.
+    if (!deps.allowInput(i.kind !== 'move' && i.kind !== 'dragMove')) return
+    switch (i.kind) {
+      case 'move':
+      case 'dragMove': {
+        if (i.kind === 'dragMove' && dragDropped) return
+        const r = rect1x()
+        const d = normalizedDelta(i.dx, i.dy, 1, r.width, r.height)
+        if (d.ndx !== 0 || d.ndy !== 0) pi.rmove(d.ndx, d.ndy)
+        return
+      }
+      case 'tap':
+        return withCursor((c) => click(c, 0, i.at))
+      case 'doubleTap':
+        return withCursor((c) => click(c, 0, i.at))
+      case 'longPress':
+      case 'twoFingerTap':
+        return withCursor((c) => click(c, 2, i.at))
+      case 'dragStart': {
+        const c = cursorNow()
+        dragDropped = c === null
+        if (!c) return requestCursor()
+        pi.press(c.x, c.y, 0, i.at)
+        const p = pointerToStage(c.x, c.y, rect1x())
+        deps.ripple(p.x, p.y)
+        return
+      }
+      case 'scroll': {
+        const d = scrollDelta(i.dx, i.dy, 1)
+        pi.wheel(d.dx, d.dy)
+        return
+      }
+    }
+  }
+
+  return {
+    onIntent,
+    cursor(c) {
+      cursor = c
+      if (cursorNow() === null) return
+      for (const w of [...waiters]) {
+        win.clearTimeout(w.timer)
+        waiters.delete(w)
+        w.run(c)
+      }
+    },
+    inputChannel(isOpen) {
+      inputOpen = isOpen
+      if (isOpen) return requestCursor()
+      // A closed channel strands whatever was held; the next report is for a new connection.
+      cursor = null
+      pi.releaseAll()
+    },
+    surface(epoch) {
+      if (lastEpoch !== null && epoch !== lastEpoch) {
+        cursor = null
+        if (pi.held() > 0) pi.releaseAll()
+      }
+      lastEpoch = epoch
+      if (inputOpen) requestCursor()
+    },
+    release() {
+      if (pi.held() > 0) pi.releaseAll()
+    },
+  }
+}

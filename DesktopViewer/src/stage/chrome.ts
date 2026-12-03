@@ -9,7 +9,7 @@
 import type { PageMessage } from '../bridge/bridge'
 import type { ClipOutcome, ClipResult, DesktopClient } from '../upstream/desktopClient'
 
-/** The View Only toast shows at most this often (UI-SPEC Toasts). */
+/** The View Only and locked toasts each show at most this often (UI-SPEC Toasts). */
 export const BLOCKED_NOTICE_MS = 10_000
 
 export type ClipOp = 'copy' | 'paste'
@@ -28,8 +28,14 @@ export interface Chrome {
   setAudio(offered: boolean): void
   /** Native's mode command; anything but control is View Only. */
   setMode(mode: unknown): void
-  /** The stage input layer (plan 03-12) asks before it sends anything: false in View Only (CONTEXT D-20). */
-  allowInput(): boolean
+  /** The Mac's lock, from its state message: clicks and typing are off while it is locked. */
+  setLocked(locked: boolean): void
+  /**
+   * The input layer asks before it sends anything: false in View Only or while the Mac is locked (CONTEXT D-20). With
+   * `notify` (a click, scroll or key, not a pointer move) a refusal posts inputBlocked with its reason, each reason at
+   * most once per 10 s.
+   */
+  allowInput(notify?: boolean): boolean
   /** The Show menu opened: answers surfaces or surfacesFailed (the client's own 5 s timeout). */
   surfaces(): void
   /** A pick from the Show menu; the Mac answers with a surface or selectFailed event. */
@@ -49,7 +55,8 @@ export function createChrome(
   let audio = false
   // View Only until native says Control, which it does only after a hello that grants it.
   let viewOnly = true
-  let blockedAt = -Infinity
+  let locked = false
+  const blockedAt = { viewOnly: -Infinity, locked: -Infinity }
   let retry = false
   // One clipboard transfer at a time: a second command while one runs is dropped, its outcome still to come.
   let clipBusy = false
@@ -124,11 +131,17 @@ export function createChrome(
     setMode: (mode) => {
       viewOnly = mode !== 'control'
     },
-    allowInput: () => {
-      if (!viewOnly) return true
-      if (Date.now() - blockedAt >= BLOCKED_NOTICE_MS) {
-        blockedAt = Date.now()
-        fire({ t: 'event', e: 'inputBlocked', d: { reason: 'viewOnly' } })
+    setLocked: (on) => {
+      // Each new lock says so on its first blocked tap, as the Mac viewer does (once per lock, then every 10 s).
+      if (on && !locked) blockedAt.locked = -Infinity
+      locked = on
+    },
+    allowInput: (notify = true) => {
+      const reason = viewOnly ? 'viewOnly' : locked ? 'locked' : null
+      if (reason === null) return true
+      if (notify && Date.now() - blockedAt[reason] >= BLOCKED_NOTICE_MS) {
+        blockedAt[reason] = Date.now()
+        fire({ t: 'event', e: 'inputBlocked', d: { reason } })
       }
       return false
     },

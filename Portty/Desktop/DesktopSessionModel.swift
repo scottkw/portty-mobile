@@ -263,7 +263,7 @@ final class DesktopSessionModel {
         case .selectFailed:
             switchFailed(nil)
         case .inputBlocked(let reason):
-            if reason == "viewOnly" { showToast("View Only. Switch to Control in Desktop Options to click and type.") }
+            if let toast = DesktopPresentation.blockedInputToast(reason) { showToast(toast.text, seconds: toast.seconds) }
         case .clip(let op, let outcome, let text):
             // Only the outcome of the transfer the user started; a late one after a reset is dropped.
             guard clipTransfer == op else { return }

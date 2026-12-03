@@ -77,6 +77,7 @@ struct ViewerEventTests {
             == .surface(DesktopSurface(kind: .display, id: 1, name: "", reason: .displayGone)))
         #expect(try ViewerEvent.decode(name: "selectFailed", json: "{}") == .selectFailed)
         #expect(try ViewerEvent.decode(name: "inputBlocked", json: #"{"reason":"viewOnly"}"#) == .inputBlocked(reason: "viewOnly"))
+        #expect(try ViewerEvent.decode(name: "inputBlocked", json: #"{"reason":"locked"}"#) == .inputBlocked(reason: "locked"))
     }
 
     @Test func clipKeepsTextOnlyForACopiedCopy() throws {

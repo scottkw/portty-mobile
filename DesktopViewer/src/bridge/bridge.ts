@@ -9,7 +9,8 @@
  *   path looks blocked, or cleared), sound {on,refused,unavailable} (unmute played, was refused, or there is no
  *   sound to play), rights {control,clipboard,surface,unlock,audio} (each hello's rights and caps),
  *   surface {kind,id,name,reason} (what the Mac shows), surfaces {displays,windows} (each [{id,name}]), surfacesFailed {},
- *   selectFailed {}, inputBlocked {reason:"viewOnly"} (input dropped in View Only, at most once per 10 s),
+ *   selectFailed {}, inputBlocked {reason:"viewOnly"|"locked"} (input dropped in View Only or on a locked Mac, each
+ *   reason at most once per 10 s),
  *   clip {op:"copy"|"paste",outcome,text?} (a clipboard transfer's outcome: copied, sent, empty, hidden, approval,
  *   tooLarge or failed; text only with copied),
  *   probe {secure,rtc,h264,frames} (only after init with debug)
@@ -68,7 +69,7 @@ export type PageMessage =
     }
   | { t: 'event'; e: 'surfacesFailed'; d: Record<string, never> }
   | { t: 'event'; e: 'selectFailed'; d: Record<string, never> }
-  | { t: 'event'; e: 'inputBlocked'; d: { reason: 'viewOnly' } }
+  | { t: 'event'; e: 'inputBlocked'; d: { reason: 'viewOnly' | 'locked' } }
   | { t: 'event'; e: 'clip'; d: { op: 'copy' | 'paste'; outcome: string; text?: string } }
   | { t: 'event'; e: 'probe'; d: Probe }
 

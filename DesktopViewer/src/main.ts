@@ -7,6 +7,7 @@ import { createDesktopClient, type DesktopClient } from './upstream/desktopClien
 import { LOCAL_NETWORK_MS, realClock, watchLocalNetwork } from './upstream/peerDesktop'
 import { createStage } from './stage/stage'
 import { createChrome } from './stage/chrome'
+import { attachPointerTrackpad, createTrackpadInput } from './stage/pointerTrackpad'
 import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
 
 const post = nativePost(window)
@@ -22,12 +23,33 @@ let pc: RTCPeerConnection | null = null
 let n = 0
 let client: DesktopClient | null = null
 let stopWatch = () => {}
+// The current client is streaming: only then does touch send input (paused, with no ripple, while reconnecting).
+let live = false
+
+// Fingers on the stage become the Mac's input, encoded here and sent on the client's data channel.
+const touch = createTrackpadInput({
+  video: stage.video,
+  client: () => client,
+  live: () => live,
+  allowInput: (notify) => chrome.allowInput(notify),
+  ripple: stage.ripple,
+  win: window,
+  doc: document,
+})
+attachPointerTrackpad(stage.video, touch.onIntent)
+/** View Only, a lock or a lost stream under a held button lets go of it. */
+const gateChanged = () => {
+  if (!live || !chrome.allowInput(false)) touch.release()
+}
 
 /** A new client: stop() is final, so every resume builds one (RESEARCH Pattern 6). The client owns redial and wake. */
 function startClient() {
   // Every connection starts muted and in View Only, until native answers its hello with the mode (CONTEXT D-18, D-20).
   chrome.remute()
   chrome.setMode('view')
+  chrome.setLocked(false)
+  live = false
+  gateChanged()
   const c = createDesktopClient({
     transport: () => bridgeTransport(post, ++n, inbox),
     check: () => askCheck(post),
@@ -61,6 +83,8 @@ function startClient() {
     if (c !== client) return
     if (s.kind !== 'streaming') stage.lose()
     if (s.kind === 'connecting' || s.kind === 'reconnecting') chrome.remute()
+    live = s.kind === 'streaming'
+    gateChanged()
     fire({ t: 'event', e: 'status', d: { s: s.kind } })
   })
   // The hello's rights, then its caps (same hello, in this order): native gets both as one rights event.
@@ -74,15 +98,28 @@ function startClient() {
     fire({ t: 'event', e: 'rights', d: { ...rights, unlock: caps.unlock, audio: caps.audio } })
   })
   // What the Mac now shows, and a refused pick, for the Show menu.
-  c.on('surface', ({ kind, id, name, reason }) => {
-    if (c === client) fire({ t: 'event', e: 'surface', d: { kind, id, name, reason } })
+  c.on('surface', ({ e, kind, id, name, reason }) => {
+    if (c !== client) return
+    touch.surface(e)
+    fire({ t: 'event', e: 'surface', d: { kind, id, name, reason } })
+  })
+  // The Mac's pointer reports and the input channel, for clicks at the Mac pointer.
+  c.on('cursor', (m) => {
+    if (c === client) touch.cursor(m)
+  })
+  c.on('input', ({ open }) => {
+    if (c === client) touch.inputChannel(open)
   })
   c.on('selectFailed', () => {
     if (c === client) fire({ t: 'event', e: 'selectFailed', d: {} })
   })
   // The Mac's state message (already reduced to its enum by the client), for native's stage cards.
   c.on('state', (m) => {
-    if (c === client) fire({ t: 'event', e: 'state', d: { s: m.state } })
+    if (c !== client) return
+    // As the Mac viewer reads it: the locked flag, or the locked state.
+    chrome.setLocked(m.locked === true || m.state === 'locked')
+    gateChanged()
+    fire({ t: 'event', e: 'state', d: { s: m.state } })
   })
   // The Mac put this viewer below its quality floor, or took it off again.
   c.on('quality', (q) => {
@@ -99,7 +136,10 @@ function startClient() {
 inbox.onCommand('play', () => stage.play(() => {}))
 inbox.onCommand('unmute', () => chrome.unmute())
 inbox.onCommand('mute', () => chrome.mute())
-inbox.onCommand('mode', (m) => chrome.setMode(m.mode))
+inbox.onCommand('mode', (m) => {
+  chrome.setMode(m.mode)
+  gateChanged()
+})
 inbox.onCommand('surfaces', () => chrome.surfaces())
 inbox.onCommand('select', (m) => chrome.select(m.kind, m.id))
 inbox.onCommand('copyFromMac', () => chrome.copyFromMac())
@@ -110,6 +150,8 @@ inbox.onCommand('wake', () => client?.wake('external'))
 inbox.onCommand('suspend', () => {
   client?.stop()
   client = null
+  live = false
+  gateChanged()
   stopWatch()
   stage.lose()
 })

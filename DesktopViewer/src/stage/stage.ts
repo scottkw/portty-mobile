@@ -10,7 +10,12 @@ export interface Stage {
   play(refused: () => void): void
   /** Reports a lost picture (the next loadeddata reports it back). */
   lose(): void
+  /** The tap ripple centred on a stage point (index.html styles .ripple, and its opacity-only Reduce Motion form). */
+  ripple(x: number, y: number): void
 }
+
+/** How long one ripple lives: its 150 ms grow and fade (UI-SPEC Color, tap ripple). */
+export const RIPPLE_MS = 150
 
 export function createStage(doc: Document, onPicture: (on: boolean) => void): Stage {
   const video = doc.createElement('video')
@@ -46,5 +51,14 @@ export function createStage(doc: Document, onPicture: (on: boolean) => void): St
     },
     play,
     lose: () => setPicture(false),
+    ripple(x, y) {
+      const el = doc.createElement('div')
+      el.className = 'ripple'
+      el.setAttribute('aria-hidden', 'true')
+      el.style.left = `${x}px`
+      el.style.top = `${y}px`
+      doc.body.appendChild(el)
+      setTimeout(() => el.remove(), RIPPLE_MS)
+    },
   }
 }

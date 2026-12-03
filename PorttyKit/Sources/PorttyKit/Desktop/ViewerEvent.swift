@@ -177,7 +177,7 @@ public enum ViewerEvent: Sendable, Equatable {
     case surfacesFailed
     /// The Mac refused or failed this viewer's pick.
     case selectFailed
-    /// The page dropped input; `reason` is "viewOnly" (at most once per 10 s).
+    /// The page dropped input; `reason` is "viewOnly" or "locked" (each at most once per 10 s).
     case inputBlocked(reason: String)
     /// A clipboard transfer ended. `text` is the Mac's clipboard text, only for a copy that ended `copied`.
     case clip(op: DesktopClipOp, outcome: DesktopClipOutcome, text: String?)
