@@ -181,6 +181,8 @@ public enum ViewerEvent: Sendable, Equatable {
     case inputBlocked(reason: String)
     /// A clipboard transfer ended. `text` is the Mac's clipboard text, only for a copy that ended `copied`.
     case clip(op: DesktopClipOp, outcome: DesktopClipOutcome, text: String?)
+    /// The stage's local zoom changed: `scale` 1 to 5 (clamped here), `fit` when a fit set it.
+    case zoom(scale: Double, fit: Bool)
     case probe(ViewerProbe)
     /// An event name this build does not handle. Ignored; its payload is never kept or logged.
     case unknown(String)
@@ -235,6 +237,10 @@ public enum ViewerEvent: Sendable, Equatable {
             // A copy that says copied without its text did not copy anything.
             if op == .copy, outcome == .copied, text == nil { outcome = .failed }
             return .clip(op: op, outcome: outcome, text: text)
+        case "zoom":
+            guard let n = fields["scale"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite
+            else { throw .malformed }
+            return .zoom(scale: min(5, max(1, n.doubleValue)), fit: try bool(fields["fit"]))
         case "needsPlay":
             return .needsPlay
         case "state":

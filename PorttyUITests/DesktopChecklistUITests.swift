@@ -148,6 +148,25 @@ final class DesktopChecklistUITests: XCTestCase {
         XCTAssertTrue(ok, detail)
     }
 
+    /// Desktop Options > Fit to Screen: its subtitle reads the zoom, and a tap fits the picture locally (the page sends
+    /// nothing to the Mac) and shows the zoom HUD's "Fit". The stage itself is never touched; the screen stays View Only.
+    func testD3d_FitToScreen() {
+        activate()
+        let status = app.staticTexts["desktop.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "desktop screen not open")
+        tapWhenReady(app.buttons["desktop.options"])
+        let fit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fit to Screen")).firstMatch
+        let listed = fit.waitForExistence(timeout: 5) && element(labelContains: "Zoom 1×").exists
+        if fit.exists { fit.tap() }
+        let hud = app.descendants(matching: .any)["desktop.zoomHUD"]
+        let shown = hud.waitForExistence(timeout: 3) && hud.label == "Zoom, fit to screen"
+        let viewOnly = status.label.hasSuffix("View Only")
+        let ok = listed && shown && viewOnly
+        let detail = "Fit to Screen \(listed ? "listed with Zoom 1×" : "missing or no subtitle"), HUD \(shown ? "shows Fit" : "not shown"), \(viewOnly ? "still View Only" : "not View Only (\"\(status.label)\")")"
+        report("D3d", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
     func testD4_BackToMacs() {
         activate()
         let back = app.navigationBars.buttons["BackButton"].exists

@@ -83,7 +83,8 @@ struct DesktopTouchTests {
         _ = await model.handle(Self.zoom(2.5))
         #expect(DesktopToolbar.fitSubtitle(model.zoomScale) == "Zoom 2.5×")
         model.fitToScreen()
-        let fields = try #require(try JSONSerialization.jsonObject(with: Data(try #require(posted.last).utf8)) as? [String: Any])
+        let last = try #require(posted.last)
+        let fields = try #require(try JSONSerialization.jsonObject(with: Data(last.utf8)) as? [String: Any])
         #expect(fields["t"] as? String == "cmd")
         #expect(fields["c"] as? String == "fit")
     }

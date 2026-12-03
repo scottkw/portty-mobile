@@ -28,6 +28,11 @@ struct DesktopToolbar: ToolbarContent {
         on ? ("speaker.wave.2.fill", "Mute") : ("speaker.slash.fill", "Unmute")
     }
 
+    /// Fit to Screen's subtitle: the current zoom, with a decimal only when it has one ("Zoom 1×", "Zoom 2.5×").
+    static func fitSubtitle(_ scale: Double) -> String {
+        "Zoom \(scale.formatted(.number.precision(.fractionLength(0...1))))×"
+    }
+
     /// Why Control can't be chosen now, shown as its subtitle; nil when it can.
     static func controlReason(_ model: DesktopSessionModel) -> String? {
         if let rights = model.rights, !rights.control { return "This Mac allows viewing only" }
@@ -65,6 +70,10 @@ struct DesktopToolbar: ToolbarContent {
             if compact, !clipboard.hidden {
                 Button("Clipboard...", systemImage: "doc.on.clipboard") { showingClipboard = true }
                     .disabled(clipboard.disabled)
+            }
+            Button { model.fitToScreen() } label: {
+                Label("Fit to Screen", systemImage: "arrow.down.right.and.arrow.up.left")
+                Text(Self.fitSubtitle(model.zoomScale))
             }
         } label: {
             Label("Desktop Options", systemImage: "ellipsis.circle")

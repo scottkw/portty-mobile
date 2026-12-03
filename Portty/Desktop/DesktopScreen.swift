@@ -64,6 +64,9 @@ struct DesktopScreen: View {
         }
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
+                if let hud = model?.zoomHUD {
+                    DesktopZoomHUDView(text: hud.text).transition(.opacity)
+                }
                 if let banner = presentation.banner {
                     DesktopBanner(banner: banner).transition(transition)
                 }
@@ -81,6 +84,7 @@ struct DesktopScreen: View {
         }
         .animation(.easeOut(duration: 0.2), value: presentation)
         .animation(.easeOut(duration: 0.2), value: model?.toast)
+        .animation(.easeOut(duration: 0.2), value: model?.zoomHUD == nil)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
@@ -138,6 +142,11 @@ struct DesktopScreen: View {
             guard let since = model?.reconnectingSince else { return }
             try? await Task.sleep(until: since + .seconds(20), clock: .continuous)
             if !Task.isCancelled, model?.reconnectingSince == since { model?.stillTrying = true }
+        }
+        .task(id: model?.zoomHUD?.id) {
+            guard let hud = model?.zoomHUD else { return }
+            try? await Task.sleep(for: .seconds(DesktopSessionModel.zoomHUDSeconds))
+            if !Task.isCancelled { model?.clearZoomHUD(hud.id) }
         }
         .task(id: model?.toast?.id) {
             // A progress toast (infinite) stays until the transfer's outcome replaces it.

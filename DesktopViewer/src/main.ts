@@ -8,6 +8,7 @@ import { LOCAL_NETWORK_MS, realClock, watchLocalNetwork } from './upstream/peerD
 import { createStage } from './stage/stage'
 import { createChrome } from './stage/chrome'
 import { attachPointerTrackpad, createTrackpadInput } from './stage/pointerTrackpad'
+import { createZoom } from './stage/zoom'
 import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
 
 const post = nativePost(window)
@@ -27,8 +28,9 @@ let stopWatch = () => {}
 let live = false
 
 // Fingers on the stage become the Mac's input, encoded here and sent on the client's data channel.
+const zoom = createZoom(stage.video, (scale, fit) => fire({ t: 'event', e: 'zoom', d: { scale, fit } }), window)
 const touch = createTrackpadInput({
-  video: stage.video,
+  zoom,
   client: () => client,
   live: () => live,
   allowInput: (notify) => chrome.allowInput(notify),
@@ -143,6 +145,8 @@ inbox.onCommand('mode', (m) => {
 inbox.onCommand('surfaces', () => chrome.surfaces())
 inbox.onCommand('select', (m) => chrome.select(m.kind, m.id))
 inbox.onCommand('copyFromMac', () => chrome.copyFromMac())
+// Desktop Options > Fit to Screen.
+inbox.onCommand('fit', () => zoom.fit())
 inbox.onCommand('pasteToMac', (m) => chrome.pasteToMac(m.text))
 // Native's foreground and network signals; the page keeps its own visibilitychange, pageshow and online sources.
 inbox.onCommand('wake', () => client?.wake('external'))

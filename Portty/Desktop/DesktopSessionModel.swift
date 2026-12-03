@@ -11,6 +11,12 @@ struct DesktopToast: Equatable {
     let seconds: Double
 }
 
+/// The zoom HUD's text; each zoom event gets a new `id`, so its 1 s timer restarts (UI-SPEC Toasts, Zoom HUD).
+struct DesktopZoomHUD: Equatable {
+    let id: Int
+    let text: String
+}
+
 /// One desktop connection: the bundled page runs the viewer and the reconnect machine, and this model carries its
 /// signalling over native code (DesktopSignalRelay mints the capability and opens /desktop/ws with the Origin). No
 /// message this model sends to the page carries a capability or a URL (CONTEXT D-06).
@@ -79,6 +85,10 @@ final class DesktopSessionModel {
     private(set) var chosenMode: DesktopControlMode?
     /// The clipboard transfer in flight; both Clipboard buttons are disabled meanwhile (one at a time).
     private(set) var clipTransfer: DesktopClipOp?
+    /// The page's local zoom (1 to 5), for Fit to Screen's subtitle.
+    private(set) var zoomScale = 1.0
+    /// Shown while the zoom changes; the screen hides it zoomHUDSeconds after the last zoom event.
+    private(set) var zoomHUD: DesktopZoomHUD?
 
     /// Control when the hello grants it and the user has not chosen View Only; otherwise View Only.
     var mode: DesktopControlMode { rights?.control == true ? (chosenMode ?? .control) : .view }
@@ -112,6 +122,10 @@ final class DesktopSessionModel {
     /// A transfer slower than this shows its progress toast until the outcome (UI-SPEC Toasts).
     @ObservationIgnored var clipSlowAfter: Duration = .milliseconds(400)
     @ObservationIgnored private var clipSerial = 0
+    @ObservationIgnored private var zoomCount = 0
+
+    /// The HUD hides this long after the gesture's last zoom event.
+    static let zoomHUDSeconds = 1.0
 
     static let soundHint = "Sound is off. Tap Unmute to hear this Mac."
 
@@ -284,6 +298,11 @@ final class DesktopSessionModel {
             heldAtMac = held
         case .state(let state):
             macState = state
+        case .zoom(let scale, let fit):
+            zoomScale = scale
+            zoomCount += 1
+            zoomHUD = DesktopZoomHUD(
+                id: zoomCount, text: fit ? "Fit" : "\(scale.formatted(.number.precision(.fractionLength(1))))×")
         case .needsPlay:
             // The page's play() was refused; WebKit runs native's call into the page as a user gesture, so play now starts.
             post(ViewerOutbound.command(name: "play", json: "{}").encode())
@@ -297,6 +316,15 @@ final class DesktopSessionModel {
     /// The Sound button: the page answers with a sound event (CONTEXT D-12).
     func toggleSound() {
         post(ViewerOutbound.command(name: soundOn ? "mute" : "unmute", json: "{}").encode())
+    }
+
+    /// Desktop Options > Fit to Screen: the page animates to 1x and answers with a zoom event.
+    func fitToScreen() {
+        post(ViewerOutbound.command(name: "fit", json: "{}").encode())
+    }
+
+    func clearZoomHUD(_ id: Int) {
+        if zoomHUD?.id == id { zoomHUD = nil }
     }
 
     /// Desktop Options > Mode; Control only with the control right.
@@ -493,6 +521,9 @@ final class DesktopSessionModel {
 
     /// The web content process died; ViewerWebHost reloads the page, which starts its own handshake (Pitfall 14).
     func contentProcessTerminated() {
+        // The reloaded page starts at Fit.
+        zoomScale = 1
+        zoomHUD = nil
         hasPicture = false
         backOnline = false
         resetNotices()

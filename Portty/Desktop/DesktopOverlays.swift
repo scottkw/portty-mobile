@@ -279,6 +279,21 @@ struct DesktopNoticeBanner: View {
 }
 
 /// The banner slot: Back online or the reconnect banner, over the stage, never dimming it.
+/// The zoom HUD (UI-SPEC Toasts): a glass capsule, top centre 8 pt below the nav bar, while the zoom changes.
+struct DesktopZoomHUDView: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.footnote.weight(.semibold).monospacedDigit())
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .glassEffect(.regular, in: Capsule())
+            .accessibilityLabel(text == "Fit" ? "Zoom, fit to screen" : "Zoom \(text)")
+            .accessibilityIdentifier("desktop.zoomHUD")
+    }
+}
+
 struct DesktopBanner: View {
     let banner: DesktopPresentation.Banner
 

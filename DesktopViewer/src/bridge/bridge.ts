@@ -12,14 +12,15 @@
  *   selectFailed {}, inputBlocked {reason:"viewOnly"|"locked"} (input dropped in View Only or on a locked Mac, each
  *   reason at most once per 10 s),
  *   clip {op:"copy"|"paste",outcome,text?} (a clipboard transfer's outcome: copied, sent, empty, hidden, approval,
- *   tooLarge or failed; text only with copied),
+ *   tooLarge or failed; text only with copied), zoom {scale,fit} (the stage's local zoom, 1 to 5, and whether a fit
+ *   set it; at most once per tenth of a step while pinching),
  *   probe {secure,rtc,h264,frames} (only after init with debug)
  * Native to page, window.porttyBridge.receive(json):
  *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}  {v:1,t:"cmd",c:"play"}
  *   {v:1,t:"cmd",c:"wake",reason:"external"}  {v:1,t:"cmd",c:"suspend"}  {v:1,t:"cmd",c:"resume"}
  *   {v:1,t:"cmd",c:"unmute"}  {v:1,t:"cmd",c:"mute"}  {v:1,t:"cmd",c:"mode",mode:"view"|"control"}
  *   {v:1,t:"cmd",c:"surfaces"}  {v:1,t:"cmd",c:"select",kind:"display"|"window",id}
- *   {v:1,t:"cmd",c:"copyFromMac"}  {v:1,t:"cmd",c:"pasteToMac",text}
+ *   {v:1,t:"cmd",c:"copyFromMac"}  {v:1,t:"cmd",c:"pasteToMac",text}  {v:1,t:"cmd",c:"fit"}
  *
  * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
  * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;
@@ -71,6 +72,7 @@ export type PageMessage =
   | { t: 'event'; e: 'selectFailed'; d: Record<string, never> }
   | { t: 'event'; e: 'inputBlocked'; d: { reason: 'viewOnly' | 'locked' } }
   | { t: 'event'; e: 'clip'; d: { op: 'copy' | 'paste'; outcome: string; text?: string } }
+  | { t: 'event'; e: 'zoom'; d: { scale: number; fit: boolean } }
   | { t: 'event'; e: 'probe'; d: Probe }
 
 /** Sends one message to native and resolves with native's reply. */

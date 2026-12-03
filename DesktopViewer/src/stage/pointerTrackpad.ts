@@ -9,7 +9,7 @@
  * native bridge (RESEARCH Pattern 3).
  */
 import type { DesktopClient, DesktopCursorMsg } from '../upstream/desktopClient'
-import { normalizedDelta, pointerToStage, scrollDelta } from '../upstream/desktopCoords'
+import { normalizedDelta, scrollDelta } from '../upstream/desktopCoords'
 import { createPhoneInput } from '../upstream/desktopPhoneInput'
 import {
   createTrackpad,
@@ -19,7 +19,7 @@ import {
   type TrackpadClock,
   type TrackpadIntent,
 } from '../upstream/touchTrackpad'
-import { videoContentRect } from '../components/DesktopView'
+import type { Zoom } from './zoom'
 
 /** The upstream intents, plus a two-finger tap: upstream emits nothing for one, the UI-SPEC makes it a right click. */
 export type FingerIntent = TrackpadIntent | { kind: 'twoFingerTap'; at: number }
@@ -151,7 +151,8 @@ export function attachPointerTrackpad(
 const CURSOR_WAIT_MS = 500
 
 export interface TrackpadInputDeps {
-  video: HTMLVideoElement
+  /** The stage's zoom: pinch and two-finger double-tap drive it, and every coordinate goes through it. */
+  zoom: Zoom
   client(): DesktopClient | null
   /** The current client is streaming; otherwise input is paused with no ripple and no notice. */
   live(): boolean
@@ -176,7 +177,7 @@ export interface TrackpadInput {
 }
 
 export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
-  const { video, client, win } = deps
+  const { zoom, client, win } = deps
   const pi = createPhoneInput({
     sendInput: (msg, droppable) => client()?.sendInput(msg, droppable) ?? false,
     epoch: () => client()?.currentEpoch() ?? null,
@@ -194,7 +195,6 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
   const waiters = new Set<{ run: (c: DesktopCursorMsg) => void; timer: number }>()
 
   const open = () => deps.live() && deps.allowInput(false)
-  const rect1x = () => videoContentRect(video.clientWidth, video.clientHeight, video.videoWidth, video.videoHeight)
   // The Mac's last report, only while it is for the surface the Mac shows now.
   const cursorNow = () => (cursor !== null && cursor.e === client()?.currentEpoch() ? cursor : null)
   // A zero move shows nothing; the Mac answers every relative move with where its pointer is. Never sent while closed.
@@ -216,7 +216,10 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
     if (!open()) return
     if (Array.isArray(at)) pi.doubleClick(c.x, c.y, at)
     else pi.click(c.x, c.y, button, at)
-    const p = pointerToStage(c.x, c.y, rect1x())
+    ripple(c)
+  }
+  const ripple = (c: DesktopCursorMsg) => {
+    const p = zoom.toStage(c.x, c.y)
     deps.ripple(p.x, p.y)
   }
 
@@ -232,8 +235,10 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
   }
 
   function onIntent(i: FingerIntent) {
-    // Zoom intents are local (plan 03-12 Task 2).
-    if (i.kind === 'pinch' || i.kind === 'pinchEnd' || i.kind === 'resetZoom') return
+    // Zoom is local: it works in View Only, on a locked Mac and while reconnecting.
+    if (i.kind === 'pinch') return zoom.pinch(i.scale, i.cx, i.cy)
+    if (i.kind === 'pinchEnd') return zoom.pinchEnd()
+    if (i.kind === 'resetZoom') return zoom.fit()
     // A button held by a drag is always let go of, whatever the state has become since.
     if (i.kind === 'dragEnd') return endDrag(i.at)
     if (!deps.live()) return
@@ -243,8 +248,8 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
       case 'move':
       case 'dragMove': {
         if (i.kind === 'dragMove' && dragDropped) return
-        const r = rect1x()
-        const d = normalizedDelta(i.dx, i.dy, 1, r.width, r.height)
+        const r = zoom.rect1x()
+        const d = normalizedDelta(i.dx, i.dy, zoom.state.scale, r.width, r.height)
         if (d.ndx !== 0 || d.ndy !== 0) pi.rmove(d.ndx, d.ndy)
         return
       }
@@ -260,12 +265,11 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
         dragDropped = c === null
         if (!c) return requestCursor()
         pi.press(c.x, c.y, 0, i.at)
-        const p = pointerToStage(c.x, c.y, rect1x())
-        deps.ripple(p.x, p.y)
+        ripple(c)
         return
       }
       case 'scroll': {
-        const d = scrollDelta(i.dx, i.dy, 1)
+        const d = scrollDelta(i.dx, i.dy, zoom.state.scale)
         pi.wheel(d.dx, d.dy)
         return
       }
@@ -282,6 +286,8 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
         waiters.delete(w)
         w.run(c)
       }
+      // While zoomed the view follows the Mac's pointer so it stays 32 px inside the edge.
+      zoom.follow(c.x, c.y)
     },
     inputChannel(isOpen) {
       inputOpen = isOpen

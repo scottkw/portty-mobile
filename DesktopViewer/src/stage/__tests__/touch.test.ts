@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FIT, videoTransform, zoomAround } from '../../upstream/desktopCoords'
 
 // The page with a scripted client in place of the forked one. Its sendInput is the fake data channel: every frame the
 // page would put on the wire lands in `wire`, as the JSON text the real client sends.
@@ -348,6 +349,9 @@ describe('touch: the input gate', () => {
 })
 
 describe('zoom', () => {
+  // pinchTo(200) moves finger 1 first (scale 1.5 around (175, 200)), then finger 2 (scale 2 around the centre); each
+  // step keeps its own centre fixed (zoomAround).
+  const at2x = zoomAround(zoomAround(FIT, 1.5, 175, 200, 400, 400), 2, 200, 200, 400, 400)
   const zooms = () => events('zoom') as { scale: number; fit: boolean }[]
   /** Two fingers 100 px apart around (cx, cy), spread to `spread` px apart, still down. */
   const pinchTo = (spread: number, cx = 200, cy = 200) => {
@@ -371,8 +375,7 @@ describe('zoom', () => {
   it('a pinch zooms anchored at its centre, clamped to 1x..5x, sends nothing to the Mac and works in View Only', async () => {
     await loadPage({ mode: 'view' })
     pinchTo(200)
-    // zoomAround(FIT, 2, 200, 200) on the 400 x 400 stage: the centre stays put.
-    expect(video.style.transform).toBe('translate(-200px, -200px) scale(2)')
+    expect(video.style.transform).toBe(videoTransform(at2x))
     expect(zooms().at(-1)).toEqual({ scale: 2, fit: false })
     pinchTo(700)
     lift()
@@ -399,13 +402,13 @@ describe('zoom', () => {
     expect(client.wire).toEqual([JSON.stringify({ t: 'rmove', dx: 0.025, dy: 0, e: 1 })])
     client.wire.length = 0
 
-    // The pointer (0.6, 0.5) is at stage (240, 200) at 1x, drawn at (280, 200) at 2x around the centre.
+    // The pointer (0.6, 0.5) is at stage (240, 200) at 1x, drawn where the zoom puts that point.
     client.emit('cursor', { x: 0.6, y: 0.5, e: 1 })
     vi.advanceTimersByTime(1000)
     tap()
     vi.advanceTimersByTime(300)
     const el = document.querySelector<HTMLElement>('.ripple')!
-    expect([el.style.left, el.style.top]).toEqual(['280px', '200px'])
+    expect([el.style.left, el.style.top]).toEqual([`${2 * 240 + at2x.tx}px`, `${2 * 200 + at2x.ty}px`])
   })
 
   it('zoomed in trackpad mode, the view pans to keep the Mac pointer 32 px inside the edge', async () => {
