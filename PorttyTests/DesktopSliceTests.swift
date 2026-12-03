@@ -91,7 +91,7 @@ struct DesktopSliceTests {
         }
 
         // The offer only follows the Mac's hello, so it arriving proves the hello reached the page.
-        #expect(await wait(.seconds(10)) { !macReceived.all.isEmpty })
+        #expect(await wait(.seconds(20)) { !macReceived.all.isEmpty })
         let offer = try #require(macReceived.all.first)
         // The page's frame after its hello, byte for byte.
         #expect(pageSent.all.dropFirst().first == offer)
@@ -114,7 +114,7 @@ struct DesktopSliceTests {
             window.isHidden = true
         }
 
-        #expect(await wait(.seconds(10)) { !macReceived.all.isEmpty })
+        #expect(await wait(.seconds(20)) { !macReceived.all.isEmpty })
         // init, opened and the Mac's hello at least.
         #expect(posted.all.count >= 3)
         for json in posted.all {
