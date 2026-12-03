@@ -13,6 +13,8 @@ struct AcknowledgementsView: View {
         Entry(name: "SwiftTerm", subtitle: "MIT License", resources: ["SwiftTerm-LICENSE"]),
         Entry(name: "Symbols Nerd Font Mono", subtitle: "MIT, SIL OFL 1.1, Apache 2.0 and CC BY 4.0 glyph sets",
               resources: ["SymbolsNerdFontMono-LICENSE", "NerdFonts-GlyphSets"]),
+        // The bundled viewer forks the Mac's desktop client (DesktopViewer/src/upstream).
+        Entry(name: "Portty desktop viewer", subtitle: "MIT License", resources: ["PorttyViewer-LICENSE"]),
     ]
 
     /// nil when any of the entry's files is missing or unreadable; the test catches that before release.

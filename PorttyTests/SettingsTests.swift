@@ -103,9 +103,9 @@ struct SettingsTests {
     // MARK: Acknowledgements
 
     @Test func everyAcknowledgementLoadsItsBundledLicenceText() {
-        #expect(AcknowledgementsView.entries.map(\.name) == ["SwiftTerm", "Symbols Nerd Font Mono"])
+        #expect(AcknowledgementsView.entries.map(\.name) == ["SwiftTerm", "Symbols Nerd Font Mono", "Portty desktop viewer"])
         #expect(Set(AcknowledgementsView.entries.flatMap(\.resources))
-            == ["SwiftTerm-LICENSE", "SymbolsNerdFontMono-LICENSE", "NerdFonts-GlyphSets"])
+            == ["SwiftTerm-LICENSE", "SymbolsNerdFontMono-LICENSE", "NerdFonts-GlyphSets", "PorttyViewer-LICENSE"])
         for entry in AcknowledgementsView.entries {
             let text = AcknowledgementsView.text(for: entry)
             #expect(text?.isEmpty == false, "\(entry.name) licence text missing from the app bundle")
