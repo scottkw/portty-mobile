@@ -33,11 +33,18 @@ final class WorkspaceModel {
     @ObservationIgnored private var lifecycle: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
+    /// Launch surface, history and quick actions; nil in tests that do not exercise them.
+    @ObservationIgnored private let router: AppRouter?
+    @ObservationIgnored private var started = false
+
     /// No side effects: SwiftUI may build and drop several of these before keeping one (`activate()` does the work).
-    init(directory: HostDirectory, surface: SurfaceRef? = nil, windowID: UUID = UUID()) {
+    /// With a router the window starts on its launch surface (CONTEXT D-18), so the compact stack shows it at once
+    /// with no push and Back returns to the list.
+    init(directory: HostDirectory, surface: SurfaceRef? = nil, windowID: UUID = UUID(), router: AppRouter? = nil) {
         self.directory = directory
-        self.surface = surface
+        self.surface = router.map { $0.launchSurface(windowID: windowID, restored: surface) } ?? surface
         self.windowID = windowID
+        self.router = router
     }
 
     func showToast(_ text: String, for duration: Duration) {
@@ -61,6 +68,10 @@ final class WorkspaceModel {
     /// The window appeared: count it for network wakes and connect a restored surface. Safe to call again.
     func activate() {
         SceneRegistry.shared.register(self)
+        if !started {
+            started = true
+            router?.windowStarted(windowID, surface: surface)
+        }
         // run() is idempotent and queued after any stop, so a stale isRunning can never leave it stopped.
         if let surface, let model = terminalModel(for: surface) { enqueue { await model.run() } }
     }
@@ -101,6 +112,7 @@ final class WorkspaceModel {
         guard ref != surface else { return }
         stopCurrent()
         surface = ref
+        router?.recordOpened(ref)
         if let model = terminalModel(for: ref) { enqueue { await model.run() } }
     }
 
@@ -109,6 +121,7 @@ final class WorkspaceModel {
         guard surface != nil else { return }
         stopCurrent()
         surface = nil
+        router?.recordReturnedToList()
     }
 
     /// The window is gone. Only the open surface runs (opening another stops it, eviction stops the rest).

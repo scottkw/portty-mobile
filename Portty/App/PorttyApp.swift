@@ -8,6 +8,7 @@ struct PorttyApp: App {
     @State private var pathMonitor: PathMonitor?
 
     init() {
+        LaunchTiming.shared.begin()
         #if DEBUG
         // UI tests (scripts/ui-sim.sh) start from a clean install. Debug builds only, and it only deletes local state:
         // it never adds a credential, a Mac or a setting.
@@ -15,10 +16,12 @@ struct PorttyApp: App {
         #endif
         #if DEBUG
         let scripted = ProcessInfo.processInfo.arguments.contains("-uitest-scripted")
-        _directory = State(initialValue: scripted ? UITestMacs.directory() : HostDirectory.live())
+        let directory = scripted ? UITestMacs.directory() : HostDirectory.live()
         #else
-        _directory = State(initialValue: HostDirectory.live())
+        let directory = HostDirectory.live()
         #endif
+        _directory = State(initialValue: directory)
+        AppRouter.shared.attach(directory: directory)
         TerminalTheme.registerBundledFonts()
         #if DIAGNOSTICS
         let arguments = ProcessInfo.processInfo.arguments

@@ -205,6 +205,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
             }
         case .output(let payload):
             terminalView.feed(byteArray: ArraySlice(payload))
+            if !hasRendered { LaunchTiming.shared.firstFrame(kind: "terminal") }
             hasRendered = true
             container.outputDidArrive()
         case .grid(let cols, let rows):

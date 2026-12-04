@@ -21,7 +21,7 @@ struct WorkspaceRoot: View {
            !WindowOpener.openedThisRun.contains(window.wrappedValue.id) { restored = nil }
         #endif
         _workspace = State(initialValue: WorkspaceModel(
-            directory: directory, surface: restored, windowID: window.wrappedValue.id))
+            directory: directory, surface: restored, windowID: window.wrappedValue.id, router: .shared))
     }
 
     var body: some View {
