@@ -79,6 +79,37 @@ final class PorttyTerminalView: TerminalView {
         }
     }
 
+    // MARK: Hardware keyboard (IPAD-02)
+
+    /// One hardware key press. Returns true when the key was handled here and must not reach SwiftTerm. Everything
+    /// else (Esc, Tab, arrows, Home, End, Ctrl+letter, Ctrl+[) stays SwiftTerm's: application cursor mode, the kitty
+    /// keyboard protocol and held-key repeat live there.
+    func handleHardwareKey(usage: UIKeyboardHIDUsage, charactersIgnoringModifiers: String, modifiers: UIKeyModifierFlags) -> Bool {
+        if modifiers.contains(.command) {
+            // SwiftTerm toggles Option-as-Meta off on Cmd+Option+O; it stays on (D-09). Other Cmd chords go to the
+            // menu commands (D-13): SwiftTerm skips them.
+            return modifiers.contains(.alternate) && charactersIgnoringModifiers.lowercased() == "o"
+        }
+        if modifiers.contains(.alternate), !modifiers.contains(.control),
+           let bytes = MetaChord.encode(
+               base: charactersIgnoringModifiers, shift: modifiers.contains(.shift), capsLock: modifiers.contains(.alphaShift)) {
+            // shortcut: no held-key repeat for Option+Shift chords (SwiftTerm's repeat is internal).
+            send(data: bytes[...])
+            return true
+        }
+        return false
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = presses.filter { press in
+            // A press without a key is the semantic duplicate of a Cmd chord (Apple forum 799219).
+            guard let key = press.key else { return false }
+            return !handleHardwareKey(
+                usage: key.keyCode, charactersIgnoringModifiers: key.charactersIgnoringModifiers, modifiers: key.modifierFlags)
+        }
+        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
     /// Pastes `text` the way SwiftTerm pastes the clipboard (bracketed paste, paste safety), but hands the bytes to
     /// `onPaste` instead of the typed-input path, so the model can acknowledge and warn (TERM-07).
     func paste(text: String) {

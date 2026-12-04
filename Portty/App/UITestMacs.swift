@@ -106,7 +106,7 @@ enum UITestMacs {
             return nil
         }
         var replies = [WireMessage.binary(Data([0x04]))]
-        if case .binary(let data) = message, data.first == 0x10, let output = typedLine.printf(data.dropFirst()) {
+        if case .binary(let data) = message, data.first == 0x10, let output = typedLine.typed(data.dropFirst()) {
             replies.append(.binary(Data([0x01]) + output))
         }
         return replies
@@ -132,16 +132,40 @@ enum UITestMacs {
     )
 
     /// The typed line of the fake shell: on Return, `printf '...'` prints its text with \a, \e and \\ expanded, so
-    /// ActivityUITests can ring the bell and send OSC 9 the way a real shell would.
+    /// ActivityUITests can ring the bell and send OSC 9 the way a real shell would. `cat > /tmp/pmkeys.bin` records
+    /// every later key (Return as LF, as a tty does) until Ctrl+D writes the file the `keys` Mac request reads
+    /// (HardwareKeyUITests K1); the Simulator shares this Mac's /tmp.
     private final class TypedLine: Sendable {
-        private let bytes = Mutex<[UInt8]>([])
+        private struct State {
+            var line: [UInt8] = []
+            var capture: [UInt8]?
+        }
 
-        func printf(_ typed: Data) -> Data? {
-            bytes.withLock { buffer -> Data? in
-                buffer.append(contentsOf: typed)
-                guard let end = buffer.firstIndex(where: { $0 == 0x0d || $0 == 0x0a }) else { return nil }
-                let line = String(decoding: buffer[..<end], as: UTF8.self)
-                buffer.removeAll()
+        private static let keysPath = "/tmp/pmkeys.bin"
+        private let state = Mutex(State())
+
+        func typed(_ typed: Data) -> Data? {
+            state.withLock { state -> Data? in
+                if var capture = state.capture {
+                    for byte in typed {
+                        if byte == 0x04 {
+                            try? Data(capture).write(to: URL(fileURLWithPath: Self.keysPath))
+                            state.capture = nil
+                            return nil
+                        }
+                        capture.append(byte == 0x0d ? 0x0a : byte)
+                    }
+                    state.capture = capture
+                    return nil
+                }
+                state.line.append(contentsOf: typed)
+                guard let end = state.line.firstIndex(where: { $0 == 0x0d || $0 == 0x0a }) else { return nil }
+                let line = String(decoding: state.line[..<end], as: UTF8.self)
+                state.line.removeAll()
+                if line == "cat > \(Self.keysPath)" {
+                    state.capture = []
+                    return nil
+                }
                 guard line.lowercased().hasPrefix("printf ") else { return nil }
                 // The keyboard may type smart quotes.
                 let text = line.dropFirst(7).trimmingCharacters(in: CharacterSet(charactersIn: " '\"\u{2018}\u{2019}\u{201C}\u{201D}"))
