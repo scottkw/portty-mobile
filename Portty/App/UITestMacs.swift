@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import PorttyKit
+import Synchronization
 
 /// Fake Macs for the layout UI tests (`-uitest-scripted`, Debug builds only; AccessibilityLayoutUITests via
 /// scripts/ui-sim.sh). Names are under the reserved .example domain, so no real host reaches a screenshot. The
@@ -63,13 +64,24 @@ enum UITestMacs {
             .server(.binary(Data([0x20]) + Data(#"{"replay":"full"}"#.utf8))),
             .server(.binary(Data([0x01]) + Data("studio$ ".utf8))),
             .server(.binary(Data([0x20]) + Data(#"{"offset":8}"#.utf8))),  // replay complete: the session goes Live
-        ] + (0..<5_000).flatMap { _ in
+        ] + (0..<5_000).map { _ in
             // Any key, ping or size report gets a pong, so the session stays Live while the test types. A grid claim
             // fails the connection, so the screen shows Reconnecting... (WorkspaceUITests: a resize never claims).
-            [ScriptStep.expectClient("no grid claim", { !isClaim($0) }), .server(.binary(Data([0x04])))]
+            ScriptStep.respond("no grid claim", answer)
         },
         desktop: []
     )
+
+    private nonisolated static let typedLine = TypedLine()
+
+    private nonisolated static func answer(_ message: WireMessage) -> [WireMessage]? {
+        guard !isClaim(message) else { return nil }
+        var replies = [WireMessage.binary(Data([0x04]))]
+        if case .binary(let data) = message, data.first == 0x10, let output = typedLine.printf(data.dropFirst()) {
+            replies.append(.binary(Data([0x01]) + output))
+        }
+        return replies
+    }
 
     /// Goes Live, then the first frame from the app (a ping or size report) is answered like a Mac whose user turned
     /// sharing off: the screen shows Sharing was turned off (WorkspaceUITests W4).
@@ -89,6 +101,37 @@ enum UITestMacs {
         ],
         desktop: []
     )
+
+    /// The typed line of the fake shell: on Return, `printf '...'` prints its text with \a, \e and \\ expanded, so
+    /// ActivityUITests can ring the bell and send OSC 9 the way a real shell would.
+    private final class TypedLine: Sendable {
+        private let bytes = Mutex<[UInt8]>([])
+
+        func printf(_ typed: Data) -> Data? {
+            bytes.withLock { buffer -> Data? in
+                buffer.append(contentsOf: typed)
+                guard let end = buffer.firstIndex(where: { $0 == 0x0d || $0 == 0x0a }) else { return nil }
+                let line = String(decoding: buffer[..<end], as: UTF8.self)
+                buffer.removeAll()
+                guard line.lowercased().hasPrefix("printf ") else { return nil }
+                // The keyboard may type smart quotes.
+                let text = line.dropFirst(7).trimmingCharacters(in: CharacterSet(charactersIn: " '\"\u{2018}\u{2019}\u{201C}\u{201D}"))
+                var out = [UInt8]()
+                var escaped = false
+                for byte in text.utf8 {
+                    if escaped {
+                        out.append(byte == UInt8(ascii: "a") ? 0x07 : byte == UInt8(ascii: "e") ? 0x1b : byte)
+                        escaped = false
+                    } else if byte == UInt8(ascii: "\\") {
+                        escaped = true
+                    } else {
+                        out.append(byte)
+                    }
+                }
+                return Data(out)
+            }
+        }
+    }
 
     /// Resize2 (0x11) with bit 0 of the flags byte: the viewer takes the Mac's grid.
     private nonisolated static func isClaim(_ message: WireMessage) -> Bool {

@@ -60,6 +60,9 @@ final class TerminalSessionModel: TerminalViewDelegate {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var palette = TerminalPalette.light
     @ObservationIgnored private var bannerWasShown = false
+    @ObservationIgnored private let activity: ActivityCenter
+    /// When the relay last opened; activity just after it is the replay of history, not news.
+    @ObservationIgnored private var liveSince: ContinuousClock.Instant?
     @ObservationIgnored private let outbound = AsyncStream<Outbound>.makeStream()
 
     private enum Outbound: Sendable {
@@ -71,15 +74,25 @@ final class TerminalSessionModel: TerminalViewDelegate {
     private static let log = Logger(subsystem: "app.portty.mobile", category: "terminal")
     /// Remote clipboard writes above this are dropped (RESEARCH A10).
     static let clipboardLimit = 1 << 20
+    /// Bells and program messages that arrive this soon after the relay opens come from the replay (the relay opens
+    /// only once the replay is fed, but SwiftTerm hands them over asynchronously), so they show no banner.
+    static let replayGrace = Duration.milliseconds(500)
 
-    convenience init(route: SessionRoute, backend: any MacBackend, defaults: UserDefaults = .standard) {
-        self.init(route: route, relay: RelayConnection(backend: backend, sessionID: route.sessionID), defaults: defaults)
+    var surface: SurfaceRef { SurfaceRef(host: route.host, kind: .session(id: route.sessionID)) }
+
+    convenience init(
+        route: SessionRoute, backend: any MacBackend, defaults: UserDefaults = .standard, activity: ActivityCenter = .shared
+    ) {
+        self.init(
+            route: route, relay: RelayConnection(backend: backend, sessionID: route.sessionID), defaults: defaults,
+            activity: activity)
     }
 
-    init(route: SessionRoute, relay: RelayConnection, defaults: UserDefaults = .standard) {
+    init(route: SessionRoute, relay: RelayConnection, defaults: UserDefaults = .standard, activity: ActivityCenter = .shared) {
         self.route = route
         self.relay = relay
         self.defaults = defaults
+        self.activity = activity
         fontSize = TerminalFontSize.effectiveSize(macSize: nil, defaults: defaults)
         container = GridScrollContainer(terminalView: terminalView)
         terminalView.terminalDelegate = self
@@ -157,6 +170,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
                 showsLastScreen = false
             case .open:
                 status = .live
+                liveSince = .now
                 if bannerWasShown { backOnline = true }
                 bannerWasShown = false
             case .reconnecting:
@@ -303,6 +317,18 @@ final class TerminalSessionModel: TerminalViewDelegate {
         return ["https", "http", "mailto"].contains(scheme)
     }
 
+    // MARK: Activity
+
+    private var acceptsActivity: Bool {
+        guard status == .live, let liveSince else { return false }
+        return ContinuousClock.now - liveSince >= Self.replayGrace
+    }
+
+    private func postActivity(_ kind: ActivityKind) {
+        guard acceptsActivity else { return }
+        activity.post(surface: surface, sessionName: route.sessionName, kind: kind)
+    }
+
     // MARK: TerminalViewDelegate
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
@@ -341,8 +367,10 @@ final class TerminalSessionModel: TerminalViewDelegate {
         // Called on every frame of a drag: write only on a change so the screen does not re-render each frame.
         if shows != showsJumpToBottom { showsJumpToBottom = shows }
     }
-    /// Bell banners are QUICK-04 (Phase 4).
-    func bell(source: TerminalView) {}
+    /// QUICK-04: a banner, never a sound or haptic (CONTEXT D-21, D-22).
+    func bell(source: TerminalView) {
+        postActivity(.bell)
+    }
     func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 }

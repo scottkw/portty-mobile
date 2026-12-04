@@ -134,6 +134,11 @@ struct TerminalScreen: View {
                 if model.pasteWarning {
                     PasteWarningBanner { model.dismissPasteWarning() }
                 }
+                // Below the others; Reconnecting hides it, and at most two banners show (UI-SPEC overlay stacking).
+                let reconnecting = presentation.banner.map { $0.role != .good } ?? false
+                if !reconnecting, presentation.banner == nil || !model.pasteWarning {
+                    ActivityBanner()
+                }
             }
             .padding(.top, 8)
             .padding(.horizontal, 16)

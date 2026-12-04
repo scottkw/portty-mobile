@@ -102,6 +102,26 @@ struct ScriptedMacBackendTests {
         try #require(try await iterator.next())
     }
 
+    @Test func respondAnswersEachMessageAndNilFailsTheStream() async throws {
+        let script = MacScript(
+            probe: MacProbe(sessions: [], desktopAlways: false), sessionCaps: ["s": "cap"], desktopCap: nil,
+            terminal: [
+                .respond("echo", { message in
+                    guard case .binary(let data) = message, data.first == 0x10 else { return nil }
+                    return [.binary(Data([0x04])), .binary(Data([0x01]) + data.dropFirst())]
+                }),
+                .respond("refuses", { _ in nil }),
+            ],
+            desktop: [])
+        let connection = try await ScriptedMacBackend(script: script).openTerminal(sessionID: "s", cap: Capability(token: "cap"), resume: nil)
+        var events = connection.events.makeAsyncIterator()
+        try await connection.send(.binary(Data([0x10, 0x61])))
+        #expect(try await next(&events) == .message(.binary(Data([0x04]))))
+        #expect(try await next(&events) == .message(.binary(Data([0x01, 0x61]))))
+        try await connection.send(.binary(Data([0x12])))
+        await #expect(throws: ScriptError.unexpectedClientMessage("refuses")) { try await events.next() }
+    }
+
     @Test func terminalReplaysJoinSequenceThenAnswersPings() async throws {
         let cap = try await backend.mintSessionCap(sessionID: "demo")
         let connection = try await backend.openTerminal(sessionID: "demo", cap: cap, resume: nil)

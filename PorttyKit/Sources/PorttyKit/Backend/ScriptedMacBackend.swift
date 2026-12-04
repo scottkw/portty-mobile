@@ -6,6 +6,8 @@ import Synchronization
 public enum ScriptStep: Sendable {
     case server(WireMessage)
     case expectClient(String, @Sendable (WireMessage) -> Bool)
+    /// Takes the next client message and answers with what the closure returns; nil fails it like `expectClient`.
+    case respond(String, @Sendable (WireMessage) -> [WireMessage]?)
     case close(code: Int, reason: String)
 }
 
@@ -204,7 +206,7 @@ private actor ScriptedConnection: WireConnection {
             case .server(let message):
                 steps.removeFirst()
                 continuation.yield(.message(message))
-            case .expectClient:
+            case .expectClient, .respond:
                 return
             case .close(let code, let reason):
                 steps.removeFirst()
@@ -217,15 +219,18 @@ private actor ScriptedConnection: WireConnection {
 
     func send(_ message: WireMessage) throws {
         guard !closed else { throw MacBackendError.unreachable(.connectionLost) }
-        guard case .expectClient(let label, let matches)? = steps.first else {
-            fail(ScriptError.unexpectedClientMessage("unscripted"))
-            return
-        }
-        guard matches(message) else {
-            fail(ScriptError.unexpectedClientMessage(label))
-            return
+        var replies: [WireMessage] = []
+        switch steps.first {
+        case .expectClient(let label, let matches)?:
+            guard matches(message) else { return fail(ScriptError.unexpectedClientMessage(label)) }
+        case .respond(let label, let answer)?:
+            guard let answer = answer(message) else { return fail(ScriptError.unexpectedClientMessage(label)) }
+            replies = answer
+        default:
+            return fail(ScriptError.unexpectedClientMessage("unscripted"))
         }
         steps.removeFirst()
+        for reply in replies { continuation.yield(.message(reply)) }
         advance()
     }
 
