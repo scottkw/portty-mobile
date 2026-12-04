@@ -61,11 +61,17 @@ export function createZoom(video: HTMLVideoElement, post: (scale: number, fit: b
 
   // Any change of the stage's size (rotation, Split View, Stage Manager, Phase 6's laptop layout) re-fits here, so no
   // caller calls fit() for a resize. At 1x object-fit: contain already letterboxes the picture: only the transform resets.
-  // Silent: no zoom event (so no HUD), no animation, nothing toward the Mac; the Mac's resolution never changes (D-17).
+  // Zoomed, the zoom stays and the pan is clamped to the new stage. Silent: no zoom event (so no HUD), no animation,
+  // nothing toward the Mac; the Mac's resolution never changes (D-17). Stage Manager drags fire many changes: one update
+  // per animation frame (RESEARCH Pitfall 8).
+  let frame: number | null = null
+  const refit = () => {
+    frame = null
+    z = z.scale > MIN_ZOOM ? panBy(z, 0, 0, stageW(), stageH()) : FIT
+    video.style.transform = videoTransform(z)
+  }
   new ResizeObserver(() => {
-    if (z.scale > MIN_ZOOM) return
-    z = FIT
-    video.style.transform = videoTransform(FIT)
+    frame ??= win.requestAnimationFrame(refit)
   }).observe(video)
 
   return {
