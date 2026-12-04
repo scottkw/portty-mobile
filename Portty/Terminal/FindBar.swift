@@ -90,6 +90,17 @@ struct FindBar: View {
                     find.next()
                     focused = true
                 }
+                // Hardware keyboard (UI-SPEC): Return next match, Shift+Return previous, Esc closes find.
+                .onKeyPress(keys: [.return, .escape]) { press in
+                    if press.key == .escape {
+                        close()
+                    } else if press.modifiers.contains(.shift) {
+                        find.previous()
+                    } else {
+                        find.next()
+                    }
+                    return .handled
+                }
             if let count = find.countText {
                 Text(count)
                     .font(.footnote.monospacedDigit())

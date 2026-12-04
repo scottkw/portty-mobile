@@ -155,6 +155,7 @@ struct WorkspaceCommandsTests {
         let start = model.fontSize
         workspace.adjustFont(1)
         #expect(model.fontSize == start + 1)
+        #expect(model.pinchHUD == "\(start + 1) pt")
         workspace.adjustFont(-1)
         #expect(model.fontSize == start)
         workspace.adjustFont(2)

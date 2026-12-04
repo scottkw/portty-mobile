@@ -292,12 +292,24 @@ final class TerminalSessionModel: TerminalViewDelegate {
     func adjustFontSize(_ delta: Int) {
         TerminalFontSize.setDeviceSize(fontSize + delta, defaults: defaults)
         applyFont(TerminalFontSize.effectiveSize(macSize: macFont?.size, defaults: defaults))
+        showFontHUD()
     }
 
     /// Font Size Reset: back to the Mac's size (or the default). Never claims.
     func resetFontSize() {
         TerminalFontSize.clearDeviceSize(defaults: defaults)
         applyFont(TerminalFontSize.effectiveSize(macSize: macFont?.size, defaults: defaults))
+        showFontHUD()
+    }
+
+    /// The pinch HUD reused for the menu and Cmd shortcuts: "{n} pt" for 1 s, with no grid line (nothing is claimed).
+    private func showFontHUD() {
+        let hud = "\(fontSize) pt"
+        pinchHUD = hud
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if pinchHUD == hud { pinchHUD = nil }
+        }
     }
 
     // MARK: Paste and keyboard

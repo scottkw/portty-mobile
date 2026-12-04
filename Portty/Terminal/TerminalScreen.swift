@@ -24,6 +24,8 @@ struct TerminalScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Non-nil while the find bar is open.
     @State private var find: FindController?
+    /// The terminal had keyboard focus when find opened, so closing find gives it back (Esc, UI-SPEC).
+    @State private var refocusAfterFind = false
 
     private var route: SessionRoute { model.route }
 
@@ -52,7 +54,7 @@ struct TerminalScreen: View {
         .toolbarColorScheme(model.prefersDarkChrome ? .dark : .light, for: .navigationBar)
         // Cmd+F is declared once, in the Terminal menu (WorkspaceCommands).
         .onChange(of: model.findRequests) {
-            if find == nil { find = FindController(terminalView: model.terminalView) }
+            if find == nil { openFind() }
         }
     }
 
@@ -60,7 +62,7 @@ struct TerminalScreen: View {
     @ViewBuilder
     private func trailingControls(_ model: TerminalSessionModel) -> some View {
         Button {
-            if find == nil { find = FindController(terminalView: model.terminalView) } else { closeFind() }
+            if find == nil { openFind() } else { closeFind() }
         } label: {
             Image(systemName: "magnifyingglass")
         }
@@ -103,9 +105,15 @@ struct TerminalScreen: View {
         .help("Terminal Options")
     }
 
+    private func openFind() {
+        refocusAfterFind = model.keyboardShown
+        find = FindController(terminalView: model.terminalView)
+    }
+
     private func closeFind() {
         find?.close()
         find = nil
+        if refocusAfterFind { _ = model.terminalView.becomeFirstResponder() }
     }
 
     private var transition: AnyTransition {
@@ -124,6 +132,14 @@ struct TerminalScreen: View {
             if let final = presentation.finalContent {
                 FinalStateView(content: final) { perform($0, model) }
             }
+            #if DEBUG
+            // UI tests read the font size: the 1 s HUD often ends before XCUITest's next snapshot.
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityLabel("Font size")
+                .accessibilityValue("\(model.fontSize)")
+                .accessibilityIdentifier("terminal.fontSize")
+            #endif
         }
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
