@@ -155,4 +155,73 @@ struct DesktopWorkspaceTests {
         one.close()
         two.close()
     }
+
+    // MARK: Haptics, launch timing and the activity banner (CONTEXT D-18, D-21, D-22)
+
+    private static func model(
+        haptics: any HapticSink = ActivityAndHapticTests.RecordingHaptics(), timing: LaunchTiming = LaunchTiming(sink: { _ in })
+    ) throws -> DesktopSessionModel {
+        DesktopSessionModel(host: host, backend: try directory().1, haptics: haptics, timing: timing)
+    }
+
+    /// Success only when Back online follows the Reconnecting banner; warning once per final state; nothing per attempt.
+    @Test func desktopHaptics() throws {
+        let haptics = ActivityAndHapticTests.RecordingHaptics()
+        let model = try Self.model(haptics: haptics)
+        model.apply(.status(.connecting))
+        model.apply(.status(.streaming))
+        #expect(haptics.requests.isEmpty)
+        model.apply(.status(.reconnecting))
+        model.apply(.status(.reconnecting))
+        #expect(haptics.requests.isEmpty)
+        model.apply(.status(.streaming))
+        #expect(haptics.requests == [.success])
+        model.apply(.status(.desktopOff))
+        model.apply(.status(.desktopOff))
+        #expect(haptics.requests == [.success, .warning])
+    }
+
+    @Test func keyRowHaptics() throws {
+        let haptics = ActivityAndHapticTests.RecordingHaptics()
+        let input = DesktopKeyInput(model: try Self.model(haptics: haptics))
+        input.keyRow.button(for: .escape).sendActions(for: .touchUpInside)
+        input.keyRow.button(for: .left).sendActions(for: .touchUpInside)
+        #expect(haptics.requests == [.impact, .impact])
+        for key in [DesktopRowKey.ctrl, .opt, .cmd] {
+            input.keyRow.button(for: key).sendActions(for: .touchUpInside)
+        }
+        #expect(haptics.requests == [.impact, .impact, .selection, .selection, .selection])
+    }
+
+    @Test func firstPictureEndsLaunchTiming() throws {
+        var lines: [String] = []
+        let timing = LaunchTiming(sink: { lines.append($0) })
+        timing.arm()
+        let model = try Self.model(timing: timing)
+        model.apply(.picture(true))
+        model.apply(.picture(false))
+        model.apply(.picture(true))
+        #expect(lines.count == 1)
+        #expect(lines.first?.hasSuffix(" ms desktop") == true)
+    }
+
+    /// UI-SPEC Overlay stacking: the activity banner comes after the Phase 3 banners, at most two in all, and none while
+    /// reconnecting.
+    @Test func activityBannerSlot() {
+        func shows(_ status: DesktopSessionModel.Status, backOnline: Bool = false, slow: Bool = false, held: Bool = false,
+                   stillTrying: Bool = false) -> Bool {
+            DesktopPresentation.make(
+                status: status, hasPicture: true, stillTrying: stillTrying, backOnline: backOnline, macName: "mac",
+                slow: slow, heldAtMac: held
+            ).showsActivityBanner
+        }
+        #expect(shows(.live))
+        #expect(shows(.live, slow: true))
+        #expect(shows(.live, backOnline: true))
+        #expect(!shows(.live, slow: true, held: true))
+        #expect(!shows(.live, backOnline: true, slow: true))
+        #expect(!shows(.reconnecting))
+        #expect(!shows(.reconnecting, stillTrying: true))
+        #expect(!shows(.unreachable))
+    }
 }
