@@ -75,13 +75,18 @@ public struct DesktopRights: Sendable, Equatable {
     public let surface: Bool
     public let unlock: Bool
     public let audio: Bool
+    /// The Mac's reported shortcut map (hello `shortcuts`), nil when the hello has none.
+    public let shortcuts: [String: HostShortcut]?
 
-    public init(control: Bool, clipboard: Bool, surface: Bool, unlock: Bool, audio: Bool) {
+    public init(
+        control: Bool, clipboard: Bool, surface: Bool, unlock: Bool, audio: Bool, shortcuts: [String: HostShortcut]? = nil
+    ) {
         self.control = control
         self.clipboard = clipboard
         self.surface = surface
         self.unlock = unlock
         self.audio = audio
+        self.shortcuts = shortcuts
     }
 }
 
@@ -213,7 +218,8 @@ public enum ViewerEvent: Sendable, Equatable {
         case "rights":
             return .rights(DesktopRights(
                 control: try bool(fields["control"]), clipboard: try bool(fields["clipboard"]),
-                surface: try bool(fields["surface"]), unlock: try bool(fields["unlock"]), audio: try bool(fields["audio"])))
+                surface: try bool(fields["surface"]), unlock: try bool(fields["unlock"]), audio: try bool(fields["audio"]),
+                shortcuts: shortcuts(fields["shortcuts"])))
         case "surface":
             guard let kind = (fields["kind"] as? String).flatMap(DesktopSurfaceKind.init),
                   let id = ViewerInbound.integer(fields["id"]), let name = fields["name"] as? String
@@ -280,6 +286,20 @@ public enum ViewerEvent: Sendable, Equatable {
         for item in items {
             guard let id = ViewerInbound.integer(item["id"]), let name = item["name"] as? String else { throw .malformed }
             out.append(.init(id: id, name: DesktopBarAvailability.cleanName(name)))
+        }
+        return out
+    }
+
+    /// The optional map is read softly (T-04-31): a bad entry is skipped, never failing the rights (which gate Control).
+    private static func shortcuts(_ value: Any?) -> [String: HostShortcut]? {
+        guard let map = value as? [String: Any] else { return nil }
+        let code = { (s: String) in (1...32).contains(s.count) && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }
+        var out: [String: HostShortcut] = [:]
+        for (name, entry) in map where out.count < 64 {
+            guard let entry = entry as? [String: Any], let keys = entry["keys"] as? [String], keys.count <= 6,
+                  keys.allSatisfy(code), let enabled = try? bool(entry["enabled"])
+            else { continue }
+            out[name] = HostShortcut(keys: keys, enabled: enabled)
         }
         return out
     }
