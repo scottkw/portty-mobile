@@ -20,9 +20,24 @@ struct ActivityAndHapticTests {
         ActivityCenter(isForeground: { foreground }, now: { clock.now })
     }
 
-    private static func model(_ center: ActivityCenter, sessionID: String = "s1") -> TerminalSessionModel {
+    private static func model(
+        _ center: ActivityCenter = center(), haptics: any HapticSink = RecordingHaptics(), sessionID: String = "s1"
+    ) -> TerminalSessionModel {
         let route = SessionRoute(host: host, sessionID: sessionID, sessionName: "build")
-        return TerminalSessionModel(route: route, backend: ScriptedMacBackend(script: .demo), activity: center)
+        return TerminalSessionModel(route: route, backend: ScriptedMacBackend(script: .demo), activity: center, haptics: haptics)
+    }
+
+    final class RecordingHaptics: HapticSink {
+        enum Kind { case impact, selection, success, warning }
+        var requests: [Kind] = []
+        func impact() { requests.append(.impact) }
+        func selection() { requests.append(.selection) }
+        func success() { requests.append(.success) }
+        func warning() { requests.append(.warning) }
+    }
+
+    private static func keyBar(_ model: TerminalSessionModel) throws -> KeyBar {
+        try #require(model.terminalView.inputAccessoryView as? KeyBar)
     }
 
     private static func ref(_ id: String) -> SurfaceRef { SurfaceRef(host: host, kind: .session(id: id)) }
@@ -112,5 +127,51 @@ struct ActivityAndHapticTests {
         center.activate(try #require(center.current), in: workspace)
         #expect(center.current == nil)
         #expect(workspace.surface == Self.ref("b"))
+    }
+
+    // MARK: Haptics
+
+    @Test func keyBarPressesGiveImpactAndModifiersGiveSelection() throws {
+        let haptics = RecordingHaptics()
+        let model = Self.model(haptics: haptics)
+        let bar = try Self.keyBar(model)
+        try #require(bar.button(for: .escape)).sendActions(for: .touchUpInside)
+        try #require(bar.button(for: .up)).sendActions(for: .touchUpInside)
+        bar.hideButton.sendActions(for: .touchUpInside)
+        #expect(haptics.requests == [.impact, .impact, .impact])
+        haptics.requests = []
+        for key in [KeyBarKey.ctrl, .ctrl, .opt, .shift] {
+            try #require(bar.button(for: key)).sendActions(for: .touchUpInside)
+        }
+        #expect(haptics.requests == [.selection, .selection, .selection, .selection])
+    }
+
+    @Test func recoveryAfterTheBannerGivesSuccessOnce() {
+        let haptics = RecordingHaptics()
+        let model = Self.model(haptics: haptics)
+        model.handle(.state(.open))
+        model.handle(.state(.reconnecting))
+        #expect(haptics.requests.isEmpty)
+        model.handle(.bannerVisible(true))
+        model.handle(.state(.open))
+        model.handle(.state(.open))
+        #expect(haptics.requests == [.success])
+    }
+
+    @Test func finalStateGivesWarning() {
+        let haptics = RecordingHaptics()
+        let model = Self.model(haptics: haptics)
+        model.handle(.state(.final(.sessionEnded)))
+        #expect(haptics.requests == [.warning])
+    }
+
+    @Test func noHapticForHardwareKeysBellsOrAttempts() {
+        let haptics = RecordingHaptics()
+        let model = Self.model(haptics: haptics)
+        model.handle(.state(.open))
+        model.send(source: model.terminalView, data: ArraySlice([0x61]))
+        model.bell(source: model.terminalView)
+        for _ in 0..<3 { model.handle(.state(.reconnecting)) }
+        #expect(haptics.requests.isEmpty)
     }
 }
