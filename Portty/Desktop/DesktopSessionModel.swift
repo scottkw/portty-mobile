@@ -156,7 +156,8 @@ final class DesktopSessionModel {
     /// A transfer slower than this shows its progress toast until the outcome (UI-SPEC Toasts).
     @ObservationIgnored var clipSlowAfter: Duration = .milliseconds(400)
     @ObservationIgnored private var clipSerial = 0
-    @ObservationIgnored private var zoomCount = 0
+    /// Zoom events so far: the HUD's id, and (DEBUG) `desktop.zoomEvents`, since the HUD itself lives only 1 s.
+    private(set) var zoomCount = 0
     @ObservationIgnored private let touchStore: DesktopTouchModeStore
     /// Success on Back online after Reconnecting, warning on a final state; the key row reads it too (CONTEXT D-22).
     @ObservationIgnored let haptics: any HapticSink

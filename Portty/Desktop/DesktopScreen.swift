@@ -121,6 +121,13 @@ struct DesktopScreen: View {
                     .accessibilityValue(model.inputProbes.joined(separator: " "))
                     .accessibilityIdentifier("desktop.inputProbe")
                     .allowsHitTesting(false)
+                // The zoom HUD lives 1 s, too short to poll: rows read how many zoom events (HUD shows) there were.
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel("Zoom events")
+                    .accessibilityValue("\(model.zoomCount)")
+                    .accessibilityIdentifier("desktop.zoomEvents")
+                    .allowsHitTesting(false)
             }
             #endif
         }

@@ -59,14 +59,14 @@ export function createZoom(video: HTMLVideoElement, post: (scale: number, fit: b
     post(next.scale, fit)
   }
 
-  // The coordinates change under a zoom when the device turns, so it goes back to 1x (upstream DesktopPhoneLayer).
-  const portrait = () => win.innerHeight >= win.innerWidth
-  let wasPortrait = portrait()
-  win.addEventListener('resize', () => {
-    const now = portrait()
-    if (now !== wasPortrait && z.scale > MIN_ZOOM) apply(FIT, true)
-    wasPortrait = now
-  })
+  // Any change of the stage's size (rotation, Split View, Stage Manager, Phase 6's laptop layout) re-fits here, so no
+  // caller calls fit() for a resize. At 1x object-fit: contain already letterboxes the picture: only the transform resets.
+  // Silent: no zoom event (so no HUD), no animation, nothing toward the Mac; the Mac's resolution never changes (D-17).
+  new ResizeObserver(() => {
+    if (z.scale > MIN_ZOOM) return
+    z = FIT
+    video.style.transform = videoTransform(FIT)
+  }).observe(video)
 
   return {
     get state() {

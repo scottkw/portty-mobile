@@ -13,6 +13,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    setupFiles: ['src/__tests__/setup.ts'],
     // Lists every file and test, so logs name the suite that ran (the plan's verify greps bridge.test).
     reporters: ['verbose'],
   },
