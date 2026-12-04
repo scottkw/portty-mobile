@@ -186,7 +186,8 @@ struct HostSectionView: View {
     }
 }
 
-/// iPad only (CONTEXT D-04): Open in New Window from the context menu or VoiceOver. iPhone gets nothing.
+/// iPad only (CONTEXT D-04): Open in New Window from the context menu or VoiceOver, or drag the row out to make a
+/// window. iPhone gets nothing.
 private struct OpensInNewWindow: ViewModifier {
     let surface: SurfaceRef
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
@@ -201,6 +202,7 @@ private struct OpensInNewWindow: ViewModifier {
                     Button("Open in New Window", systemImage: "macwindow.badge.plus") { opener.open(surface) }
                 }
                 .accessibilityAction(named: "Open in New Window") { opener.open(surface) }
+                .onDrag { WindowOpener.itemProvider(for: surface) }
         } else {
             content
         }

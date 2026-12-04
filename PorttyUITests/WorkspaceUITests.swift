@@ -190,4 +190,29 @@ final class WorkspaceUITests: PorttyUITestCase {
         report("W6", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
+
+    /// UI-SPEC Sidebar and windows: the window title is Macs with nothing open, then the session name. The DEBUG
+    /// element reads back UIScene.title from the scene itself; XCUITest's own window label is recorded alongside.
+    func testW7_WindowTitleFollowsSurface() throws {
+        guard isPad else { throw XCTSkip("iPad only: titles label windows in Stage Manager and the switcher") }
+        launch(reset: true, extra: Self.scripted)
+        let title = element("workspace.windowTitle").firstMatch
+        let before = title.waitForExistence(timeout: 5) ? title.value as? String ?? "" : "<missing>"
+        let windowLabelBefore = app.windows.firstMatch.label
+        addTypedMac(Self.mac)
+        tapWhenReady(sessionRow(Self.session), timeout: 20)
+        XCTAssertTrue(live.waitForExistence(timeout: 20), "never Live")
+        var after = ""
+        let deadline = Date().addingTimeInterval(5)
+        repeat {
+            after = title.value as? String ?? ""
+            if after == Self.session { break }
+            usleep(250_000)
+        } while Date() < deadline
+        let windowLabelAfter = app.windows.firstMatch.label
+        let ok = before == "Macs" && after == Self.session
+        let detail = "scene title with nothing open '\(before)', after opening the session '\(after)'; XCUITest window label '\(windowLabelBefore)' then '\(windowLabelAfter)'"
+        report("W7", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }

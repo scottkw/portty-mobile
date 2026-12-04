@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor
 struct WindowOpener {
     static let refusedText = "Couldn't open a new window. Close a window, then try again."
+    /// Declared in NSUserActivityTypes; carries only the encoded SurfaceRef (CONTEXT D-03).
+    static let activityType = "app.portty.mobile.surface"
 
     let openWindow: OpenWindowAction
     /// The requesting window, which shows the toast if the system refuses.
@@ -29,5 +31,22 @@ struct WindowOpener {
                 workspace.showToast(Self.refusedText, for: .seconds(4))
             }
         }
+    }
+
+    /// The drag-out payload: dropped at the screen edge it makes a window that continues this activity.
+    static func activity(for surface: SurfaceRef) -> NSUserActivity {
+        let activity = NSUserActivity(activityType: activityType)
+        activity.userInfo = ["surface": surface.encoded()]
+        // Never leaves this device: no Handoff, Spotlight or Siri suggestions.
+        activity.isEligibleForHandoff = false
+        activity.isEligibleForSearch = false
+        activity.isEligibleForPrediction = false
+        return activity
+    }
+
+    static func itemProvider(for surface: SurfaceRef) -> NSItemProvider {
+        let provider = NSItemProvider()
+        provider.registerObject(activity(for: surface), visibility: .all)  // the system reads it to make the new window
+        return provider
     }
 }

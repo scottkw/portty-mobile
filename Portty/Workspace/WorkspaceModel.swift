@@ -72,6 +72,31 @@ final class WorkspaceModel {
         await directory.refresh()
     }
 
+    struct WindowTitle: Equatable {
+        var title: String
+        var subtitle: String?
+    }
+
+    /// UI-SPEC: Stage Manager and the app switcher label each window by what it shows.
+    var windowTitle: WindowTitle {
+        guard let surface else { return WindowTitle(title: "Macs", subtitle: nil) }
+        switch surface.kind {
+        case .desktop: return WindowTitle(title: "Desktop", subtitle: surface.host.displayName)
+        case .session: return WindowTitle(title: sessionRoute(for: surface)?.sessionName ?? "", subtitle: surface.host.displayName)
+        }
+    }
+
+    /// The window's scene, once its view is in a window (the quick-action router and lock covers use it later).
+    @ObservationIgnored weak var windowScene: UIWindowScene?
+
+    /// A dropped row (untrusted input, T-04-04): only this app's type, and only a payload SurfaceRef accepts.
+    func open(activity: NSUserActivity) {
+        guard activity.activityType == WindowOpener.activityType,
+              let data = activity.userInfo?["surface"] as? Data,
+              let ref = SurfaceRef.decode(data) else { return }
+        open(ref)
+    }
+
     func open(_ ref: SurfaceRef) {
         guard ref != surface else { return }
         stopCurrent()

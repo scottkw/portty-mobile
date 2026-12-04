@@ -39,6 +39,7 @@ struct WorkspaceRoot: View {
                 .accessibilityIdentifier("workspace.windowCount")
         }
         #endif
+        .background { SceneAccessor(workspace: workspace, title: workspace.windowTitle.title) }
         .environment(workspace)
         .environment(workspace.store)
         // Above the size-class switch, so a swap keeps an open sheet.
@@ -55,6 +56,8 @@ struct WorkspaceRoot: View {
             if window.surface != workspace.surface { window.surface = workspace.surface }
         }
         .onDisappear { workspace.close() }
+        // A row dragged out to the screen edge (CONTEXT D-04): the new window continues the activity.
+        .onContinueUserActivity(WindowOpener.activityType) { workspace.open(activity: $0) }
         .onChange(of: scenePhase) { _, phase in workspace.scene(phase) }
         .onChange(of: workspace.surface) { _, surface in
             if window.surface != surface { window.surface = surface }
