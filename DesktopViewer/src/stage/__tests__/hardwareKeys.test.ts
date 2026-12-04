@@ -203,3 +203,67 @@ describe('hardwareKeys: keyEvent through the upstream encoder', () => {
     expect(document.activeElement).toBe(document.body)
   })
 })
+
+describe('hardwareKeys: held keys, repeat, Cmd chords and release', () => {
+  const kinds = () => client.wire.map((s) => (JSON.parse(s) as { t: string }).t)
+
+  it('a held key gives hb every 1000 ms until its up', async () => {
+    await loadPage()
+    key('KeyA', 'a', true)
+    vi.advanceTimersByTime(3000)
+    expect(kinds()).toEqual(['key', 'hb', 'hb', 'hb'])
+    key('KeyA', 'a', false)
+    vi.advanceTimersByTime(3000)
+    expect(kinds()).toEqual(['key', 'hb', 'hb', 'hb', 'key'])
+  })
+
+  it('releaseKeys gives RELEASE and stops the heartbeat; a later up of the held key sends nothing', async () => {
+    await loadPage()
+    key('ShiftLeft', 'Shift', true, { shift: true })
+    key('KeyA', 'A', true, { shift: true })
+    client.wire.length = 0
+    receive(cmd('releaseKeys', { reason: 'chord' }))
+    expect(client.wire).toEqual([vector('release')])
+    vi.advanceTimersByTime(3000)
+    key('KeyA', 'a', false)
+    key('ShiftLeft', 'Shift', false)
+    expect(client.wire).toEqual([vector('release')])
+  })
+
+  it('releaseKeys with an unknown reason is dropped', async () => {
+    await loadPage()
+    receive(cmd('releaseKeys', { reason: 'whenever' }))
+    receive(cmd('releaseKeys', {}))
+    expect(client.wire).toEqual([])
+  })
+
+  it('every upstream reason native sends is accepted', async () => {
+    await loadPage()
+    for (const reason of ['chord', 'blur', 'hidden', 'disconnect', 'lock', 'view-only', 'menu'])
+      receive(cmd('releaseKeys', { reason }))
+    expect(kinds()).toEqual(Array(7).fill('release'))
+  })
+
+  it('keyEvent with repeat true gives r true, like the key-repeat vector', async () => {
+    await loadPage()
+    key('ArrowDown', 'ArrowDown', true)
+    key('ArrowDown', 'ArrowDown', true, { repeat: true })
+    expect(noTs(client.wire.slice(1))).toEqual([vectorNoTs('key-repeat')])
+  })
+
+  it('Cmd+C with MetaLeft held gives KeyC down then up at once (a tap), and only MetaLeft stays held', async () => {
+    await loadPage()
+    key('MetaLeft', 'Meta', true, { meta: true })
+    key('KeyC', 'c', true, { meta: true })
+    const frames = client.wire.map((s) => JSON.parse(s) as { code: string; d: boolean; m: number })
+    expect(frames.map((f) => [f.code, f.d, f.m])).toEqual([
+      ['MetaLeft', true, 8],
+      ['KeyC', true, 8],
+      ['KeyC', false, 8],
+    ])
+    key('KeyC', 'c', false, { meta: true })
+    key('MetaLeft', 'Meta', false)
+    expect(client.wire.length).toBe(4)
+    expect((JSON.parse(client.wire[3]) as { code: string; d: boolean }).d).toBe(false)
+  })
+})

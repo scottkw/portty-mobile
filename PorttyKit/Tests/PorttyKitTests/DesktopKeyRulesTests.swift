@@ -62,3 +62,62 @@ struct HIDKeyCodesTests {
         #expect(!HIDKeyCodes.isModifier(usage: 0x04))
     }
 }
+
+/// Key capture routing (plan 04-11, CONTEXT D-14, D-15, O-1): the release chord, forward or app shortcut, the Cmd hint.
+@Suite("KeyCaptureRulesTests")
+struct KeyCaptureRulesTests {
+    private static let chord = KeyMods(ctrl: true, alt: true, meta: true)
+    private static let cmd = KeyMods(meta: true)
+
+    @Test func theReleaseChordIsControlOptionCommandReturn() {
+        #expect(KeyCaptureRules.isReleaseChord(usage: 0x28, mods: Self.chord))
+        // The Mac viewer does not check Shift either.
+        #expect(KeyCaptureRules.isReleaseChord(usage: 0x28, mods: KeyMods(shift: true, ctrl: true, alt: true, meta: true)))
+        #expect(!KeyCaptureRules.isReleaseChord(usage: 0x28, mods: KeyMods(ctrl: true, meta: true)))
+        #expect(!KeyCaptureRules.isReleaseChord(usage: 0x28, mods: KeyMods(alt: true, meta: true)))
+        #expect(!KeyCaptureRules.isReleaseChord(usage: 0x28, mods: KeyMods(ctrl: true, alt: true)))
+        // The keypad's Enter has its own code (NumpadEnter), as in the Mac viewer.
+        #expect(!KeyCaptureRules.isReleaseChord(usage: 0x58, mods: Self.chord))
+        #expect(!KeyCaptureRules.isReleaseChord(usage: 0x29, mods: Self.chord))
+    }
+
+    @Test func withCaptureOffCmdChordsAreTheAppsAndOtherKeysForward() {
+        #expect(KeyCaptureRules.route(usage: 0x06, mods: Self.cmd, captureOn: false, canControl: true) == .appShortcut)
+        #expect(KeyCaptureRules.route(usage: 0xE3, mods: Self.cmd, captureOn: false, canControl: true) == .appShortcut)
+        #expect(KeyCaptureRules.route(usage: 0x28, mods: Self.chord, captureOn: false, canControl: true) == .appShortcut)
+        #expect(KeyCaptureRules.route(usage: 0x04, mods: KeyMods(), captureOn: false, canControl: true) == .forward)
+        #expect(KeyCaptureRules.route(usage: 0x29, mods: KeyMods(), captureOn: false, canControl: true) == .forward)
+        #expect(KeyCaptureRules.route(usage: 0x04, mods: KeyMods(ctrl: true, alt: true), captureOn: false, canControl: true) == .forward)
+    }
+
+    @Test func withCaptureOnEverythingForwardsExceptTheReleaseChord() {
+        #expect(KeyCaptureRules.route(usage: 0x06, mods: Self.cmd, captureOn: true, canControl: true) == .forward)
+        #expect(KeyCaptureRules.route(usage: 0xE3, mods: Self.cmd, captureOn: true, canControl: true) == .forward)
+        #expect(KeyCaptureRules.route(usage: 0x04, mods: KeyMods(), captureOn: true, canControl: true) == .forward)
+        #expect(KeyCaptureRules.route(usage: 0x28, mods: Self.chord, captureOn: true, canControl: true) == .releaseChord)
+    }
+
+    @Test func inViewOnlyOrWhileLockedNothingForwards() {
+        #expect(KeyCaptureRules.route(usage: 0x04, mods: KeyMods(), captureOn: false, canControl: false) == .ignore)
+        #expect(KeyCaptureRules.route(usage: 0x06, mods: Self.cmd, captureOn: true, canControl: false) == .ignore)
+        // Cmd chords stay the app's, and the chord still gives the keyboard back.
+        #expect(KeyCaptureRules.route(usage: 0x06, mods: Self.cmd, captureOn: false, canControl: false) == .appShortcut)
+        #expect(KeyCaptureRules.route(usage: 0x28, mods: Self.chord, captureOn: true, canControl: false) == .releaseChord)
+    }
+
+    @Test func theCmdHintShowsForCmdChordsThatAreNotWindowOrGoShortcuts() {
+        #expect(KeyCaptureRules.showsCmdHint(usage: 0x0E, mods: Self.cmd, captureOn: false)) // Cmd+K
+        #expect(KeyCaptureRules.showsCmdHint(usage: 0x06, mods: Self.cmd, captureOn: false)) // Cmd+C
+        #expect(KeyCaptureRules.showsCmdHint(usage: 0x27, mods: Self.cmd, captureOn: false)) // Cmd+0 (terminal only)
+        #expect(KeyCaptureRules.showsCmdHint(usage: 0x2F, mods: Self.cmd, captureOn: false)) // Cmd+[ without Shift
+        #expect(!KeyCaptureRules.showsCmdHint(usage: 0x11, mods: Self.cmd, captureOn: false)) // New Window
+        #expect(!KeyCaptureRules.showsCmdHint(usage: 0x1A, mods: Self.cmd, captureOn: false)) // Close Window
+        for usage in 0x1E...0x26 { #expect(!KeyCaptureRules.showsCmdHint(usage: usage, mods: Self.cmd, captureOn: false)) }
+        let shiftCmd = KeyMods(shift: true, meta: true)
+        #expect(!KeyCaptureRules.showsCmdHint(usage: 0x2F, mods: shiftCmd, captureOn: false)) // Previous Item
+        #expect(!KeyCaptureRules.showsCmdHint(usage: 0x30, mods: shiftCmd, captureOn: false)) // Next Item
+        #expect(!KeyCaptureRules.showsCmdHint(usage: 0x0E, mods: Self.cmd, captureOn: true))
+        #expect(!KeyCaptureRules.showsCmdHint(usage: 0x0E, mods: KeyMods(), captureOn: false))
+        #expect(!KeyCaptureRules.showsCmdHint(usage: 0xE3, mods: Self.cmd, captureOn: false)) // Cmd alone
+    }
+}
