@@ -16,22 +16,38 @@ final class WorkspaceModel {
     }
 
     let directory: HostDirectory
+    /// The window's nonce (WindowValue.id): a new-window request checks that this window connected.
+    let windowID: UUID
     /// One per window: each window owns its own session models and their views (RESEARCH Pitfall 2).
     let store = TerminalSessionStore()
     private(set) var surface: SurfaceRef?
     var presentedSheet: Sheet?
     /// "Manage in Settings" in Add Macs: Settings opens once that sheet has gone.
     var settingsAfterAdd = false
+    /// A bottom toast in the detail column, for example a refused new window.
+    private(set) var toast: String?
 
     @ObservationIgnored private var didFirstRefresh = false
     @ObservationIgnored private var backgrounded = false
     /// Starts and stops run in order, so a quick A then B never leaves A running.
     @ObservationIgnored private var lifecycle: Task<Void, Never>?
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
 
     /// No side effects: SwiftUI may build and drop several of these before keeping one (`activate()` does the work).
-    init(directory: HostDirectory, surface: SurfaceRef? = nil) {
+    init(directory: HostDirectory, surface: SurfaceRef? = nil, windowID: UUID = UUID()) {
         self.directory = directory
         self.surface = surface
+        self.windowID = windowID
+    }
+
+    func showToast(_ text: String, for duration: Duration) {
+        toast = text
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
     }
 
     /// The compact NavigationStack path: a view of `surface`, so writing the current value back does nothing.
@@ -73,6 +89,7 @@ final class WorkspaceModel {
     /// The window is gone. Only the open surface runs (opening another stops it, eviction stops the rest).
     func close() {
         stopCurrent()
+        SceneRegistry.shared.changed()
     }
 
     /// Nil for a desktop. The store keeps the model, so the same instance (and its view) comes back every time.
@@ -121,17 +138,31 @@ final class WorkspaceModel {
 }
 
 /// Every live window, held weakly, so the one app-wide network monitor reaches each window's sessions.
-@MainActor
+@MainActor @Observable
 final class SceneRegistry {
     static let shared = SceneRegistry()
 
-    private let models = NSHashTable<WorkspaceModel>.weakObjects()
+    @ObservationIgnored private let models = NSHashTable<WorkspaceModel>.weakObjects()
+    /// Observed stand-in for the weak table, which Observation cannot see: bumped when a window comes or closes.
+    private var revision = 0
 
-    var all: [WorkspaceModel] { models.allObjects }
+    var all: [WorkspaceModel] {
+        _ = revision
+        return models.allObjects
+    }
     var count: Int { all.count }
+
+    func contains(windowID: UUID) -> Bool {
+        all.contains { $0.windowID == windowID }
+    }
 
     func register(_ model: WorkspaceModel) {
         models.add(model)
+        revision += 1
+    }
+
+    func changed() {
+        revision += 1
     }
 
     func wakeAll(_ signal: WakeSignal) {

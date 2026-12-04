@@ -16,17 +16,29 @@ struct WorkspaceRoot: View {
         var restored = window.wrappedValue.surface
         #if DEBUG
         // UI tests start clean; onAppear writes the nil back to the scene value.
-        if ProcessInfo.processInfo.arguments.contains("-uitest-reset") { restored = nil }
+        if ProcessInfo.processInfo.arguments.contains("-uitest-reset"),
+           !WindowOpener.openedThisRun.contains(window.wrappedValue.id) { restored = nil }
         #endif
-        _workspace = State(initialValue: WorkspaceModel(directory: directory, surface: restored))
+        _workspace = State(initialValue: WorkspaceModel(
+            directory: directory, surface: restored, windowID: window.wrappedValue.id))
     }
 
     var body: some View {
         // A ZStack, not a Group: a Group hands its modifiers to each child, so a size-class swap fired onDisappear
         // (closing the connection) and dropped the sheet.
         ZStack {
-            if sizeClass == .regular { split } else { stack }
+            if sizeClass == .regular { split } else { stack.toastOverlay(workspace.toast) }
         }
+        #if DEBUG
+        .overlay(alignment: .topLeading) {
+            // UI tests read how many windows are connected (XCUITest has no window API, RESEARCH Q5).
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityLabel("Windows")
+                .accessibilityValue("\(SceneRegistry.shared.count)")
+                .accessibilityIdentifier("workspace.windowCount")
+        }
+        #endif
         .environment(workspace)
         .environment(workspace.store)
         // Above the size-class switch, so a swap keeps an open sheet.
@@ -62,11 +74,14 @@ struct WorkspaceRoot: View {
                 .accessibilityIdentifier("workspace.sidebar")
                 .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 400)
         } detail: {
-            if let ref = workspace.surface {
-                surfaceView(ref).id(ref)
-            } else {
-                DetailPlaceholder(hasMacs: !directory.entries.isEmpty)
+            Group {
+                if let ref = workspace.surface {
+                    surfaceView(ref).id(ref)
+                } else {
+                    DetailPlaceholder(hasMacs: !directory.entries.isEmpty)
+                }
             }
+            .toastOverlay(workspace.toast)
         }
     }
 
@@ -108,5 +123,20 @@ struct WorkspaceRoot: View {
             .presentationDetents([.medium, .large])
             .presentationSizing(.form)
         }
+    }
+}
+
+private extension View {
+    /// UI-SPEC toast: glass capsule, bottom center of the detail column, 16 pt above the safe area.
+    func toastOverlay(_ text: String?) -> some View {
+        overlay(alignment: .bottom) {
+            if let text {
+                TerminalToast(text: text)
+                    .accessibilityIdentifier("toast.text")
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: text)
     }
 }

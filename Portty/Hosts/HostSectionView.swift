@@ -102,6 +102,7 @@ struct HostSectionView: View {
                 .accessibilityLabel("Desktop, \(entry.host.displayName)")
                 .accessibilityAddTraits(.isButton)
                 .removable(entry, from: directory)
+                .modifier(OpensInNewWindow(surface: SurfaceRef(host: entry.host, kind: .desktop)))
             }
             if entry.state == .ready {
                 ForEach(entry.sessions, id: \.id) { session in
@@ -133,7 +134,8 @@ struct HostSectionView: View {
 
     private func sessionRow(_ session: CachedSession) -> some View {
         let readOnly = store.isKnownReadOnly(fqdn: entry.id, sessionID: session.id)
-        return NavigationLink(value: SurfaceRef(host: entry.host, kind: .session(id: session.id))) {
+        let ref = SurfaceRef(host: entry.host, kind: .session(id: session.id))
+        return NavigationLink(value: ref) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.name)
                     .lineLimit(nameLines)
@@ -150,6 +152,7 @@ struct HostSectionView: View {
         .accessibilityLabel(readOnly ? "\(session.name), \(entry.host.displayName), read-only" : "\(session.name), \(entry.host.displayName)")
         .accessibilityAddTraits(.isButton)
         .removable(entry, from: directory)
+        .modifier(OpensInNewWindow(surface: ref))
     }
 
     private func header(_ row: HostRowContent) -> some View {
@@ -179,6 +182,27 @@ struct HostSectionView: View {
         .textCase(nil)
         .contextMenu {
             Button("Copy Name", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.id }
+        }
+    }
+}
+
+/// iPad only (CONTEXT D-04): Open in New Window from the context menu or VoiceOver. iPhone gets nothing.
+private struct OpensInNewWindow: ViewModifier {
+    let surface: SurfaceRef
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    @Environment(\.openWindow) private var openWindow
+    @Environment(WorkspaceModel.self) private var workspace
+
+    func body(content: Content) -> some View {
+        if supportsMultipleWindows {
+            let opener = WindowOpener(openWindow: openWindow, workspace: workspace)
+            content
+                .contextMenu {
+                    Button("Open in New Window", systemImage: "macwindow.badge.plus") { opener.open(surface) }
+                }
+                .accessibilityAction(named: "Open in New Window") { opener.open(surface) }
+        } else {
+            content
         }
     }
 }
