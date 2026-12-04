@@ -127,6 +127,40 @@ final class WorkspaceModel {
         openTerminalModel?.requestFind()
     }
 
+    /// Font shortcuts (Cmd+Plus, Cmd+Minus, Cmd+0): the overflow-menu rule, a local size that never claims (TERM-05).
+    func adjustFont(_ delta: Int) {
+        openTerminalModel?.adjustFontSize(delta)
+    }
+
+    func resetFont() {
+        openTerminalModel?.resetFontSize()
+    }
+
+    // MARK: Go menu (CONTEXT D-12)
+
+    var sidebarItems: [SidebarItem] { SidebarOrder.items(entries: directory.entries) }
+
+    /// Cmd+1...Cmd+9: `index` is zero-based; a row past the end does nothing.
+    func openSidebarItem(_ index: Int) {
+        let items = sidebarItems
+        guard items.indices.contains(index) else { return }
+        open(items[index].surface)
+    }
+
+    func selectNextItem() {
+        if let ref = SidebarOrder.neighbour(of: surface, in: sidebarItems, forward: true) { open(ref) }
+    }
+
+    func selectPreviousItem() {
+        if let ref = SidebarOrder.neighbour(of: surface, in: sidebarItems, forward: false) { open(ref) }
+    }
+
+    /// The title of Go item `n` (one-based, as in Cmd+n); "Item n" when the sidebar has no nth row.
+    func goItemTitle(_ n: Int) -> String {
+        let items = sidebarItems
+        return items.indices.contains(n - 1) ? items[n - 1].goTitle : "Item \(n)"
+    }
+
     private var openTerminalModel: TerminalSessionModel? {
         guard hasTerminalSurface, let surface else { return nil }
         return terminalModel(for: surface)

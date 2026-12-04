@@ -89,26 +89,11 @@ struct HostSectionView: View {
     var body: some View {
         let row = HostRowContent.make(entry: entry)
         Section {
-            if entry.showsDesktopRow {
-                NavigationLink(value: SurfaceRef(host: entry.host, kind: .desktop)) {
-                    Label {
-                        Text("Desktop")
-                    } icon: {
-                        Image(systemName: "display").foregroundStyle(.secondary)
-                    }
-                    .frame(minHeight: 44)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Desktop, \(entry.host.displayName)")
-                .accessibilityAddTraits(.isButton)
-                .removable(entry, from: directory)
-                .modifier(OpensInNewWindow(surface: SurfaceRef(host: entry.host, kind: .desktop)))
+            // The same rows, in the same order, as the Go menu items (SidebarOrder).
+            ForEach(SidebarOrder.items(for: entry), id: \.surface) { item in
+                if case .session(let id) = item.surface.kind { sessionRow(item, id: id) } else { desktopRow(item) }
             }
-            if entry.state == .ready {
-                ForEach(entry.sessions, id: \.id) { session in
-                    sessionRow(session)
-                }
-            } else if let explanation = row.explanation {
+            if entry.state != .ready, let explanation = row.explanation {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(explanation)
                         .foregroundStyle(.secondary)
@@ -132,12 +117,28 @@ struct HostSectionView: View {
         }
     }
 
-    private func sessionRow(_ session: CachedSession) -> some View {
-        let readOnly = store.isKnownReadOnly(fqdn: entry.id, sessionID: session.id)
-        let ref = SurfaceRef(host: entry.host, kind: .session(id: session.id))
+    private func desktopRow(_ item: SidebarItem) -> some View {
+        NavigationLink(value: item.surface) {
+            Label {
+                Text("Desktop")
+            } icon: {
+                Image(systemName: "display").foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Desktop, \(entry.host.displayName)")
+        .accessibilityAddTraits(.isButton)
+        .removable(entry, from: directory)
+        .modifier(OpensInNewWindow(surface: item.surface))
+    }
+
+    private func sessionRow(_ item: SidebarItem, id: String) -> some View {
+        let readOnly = store.isKnownReadOnly(fqdn: entry.id, sessionID: id)
+        let ref = item.surface
         return NavigationLink(value: ref) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(session.name)
+                Text(item.title)
                     .lineLimit(nameLines)
                     .truncationMode(.tail)
                 if readOnly {
@@ -149,7 +150,7 @@ struct HostSectionView: View {
             .frame(minHeight: 44)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(readOnly ? "\(session.name), \(entry.host.displayName), read-only" : "\(session.name), \(entry.host.displayName)")
+        .accessibilityLabel(readOnly ? "\(item.title), \(entry.host.displayName), read-only" : "\(item.title), \(entry.host.displayName)")
         .accessibilityAddTraits(.isButton)
         .removable(entry, from: directory)
         .modifier(OpensInNewWindow(surface: ref))
