@@ -9,7 +9,7 @@ final class DesktopKeyInput: UIView, UIKeyInput {
     private(set) weak var model: DesktopSessionModel?
     /// One-shot Ctrl, Opt and Cmd from the key row; the next key or character takes them all.
     private(set) var modifiers = DesktopModifierState()
-    private(set) lazy var keyRow = DesktopKeyRow(input: self)
+    private(set) lazy var keyRow = DesktopKeyRow(input: self, haptics: model?.haptics ?? LiveHapticSink.shared)
 
     init(model: DesktopSessionModel) {
         self.model = model

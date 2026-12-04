@@ -50,13 +50,16 @@ final class DesktopKeyRow: UIInputView {
     static let height: CGFloat = 52
 
     private weak var input: DesktopKeyInput?
+    /// Light impact per key press, selection when Ctrl, Opt or Cmd arms or disarms (CONTEXT D-22).
+    private let haptics: any HapticSink
     let scrollView = UIScrollView()
     private var keys: [(DesktopRowKey, KeyButton)] = []
     let sendKeysButton = KeyButton(key: nil, face: ("", "command.square", "Send Keys", 44))
     let hideButton = KeyButton(key: nil)
 
-    init(input: DesktopKeyInput) {
+    init(input: DesktopKeyInput, haptics: any HapticSink) {
         self.input = input
+        self.haptics = haptics
         super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height), inputViewStyle: .default)
         autoresizingMask = .flexibleWidth
         // The iOS 26 keyboard material does not reach behind an accessory, so a .keyboard row was clear over the black
@@ -152,10 +155,12 @@ final class DesktopKeyRow: UIInputView {
 
     @objc private func keyTapped(_ sender: KeyButton) {
         guard let key = keys.first(where: { $0.1 === sender })?.0 else { return }
+        if key.modifier != nil { haptics.selection() } else { haptics.impact() }
         if let modifier = key.modifier { input?.toggle(modifier) } else if let code = key.code { input?.tap(code) }
     }
 
     @objc private func hideKeyboard() {
+        haptics.impact()
         _ = input?.resignFirstResponder()
     }
 }

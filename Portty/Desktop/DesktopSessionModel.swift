@@ -158,6 +158,9 @@ final class DesktopSessionModel {
     @ObservationIgnored private var clipSerial = 0
     @ObservationIgnored private var zoomCount = 0
     @ObservationIgnored private let touchStore: DesktopTouchModeStore
+    /// Success on Back online after Reconnecting, warning on a final state; the key row reads it too (CONTEXT D-22).
+    @ObservationIgnored let haptics: any HapticSink
+    @ObservationIgnored private let timing: LaunchTiming
     /// A lock was seen and the Mac has not reported unlocked since. Reconnects and backgrounding do not end it.
     @ObservationIgnored private var lockEpisode = false
     /// The sheet presented itself in this episode; after that only the lock card's button opens it.
@@ -183,9 +186,14 @@ final class DesktopSessionModel {
     private static let debugProbe = false
     #endif
 
-    init(host: MacHost, backend: any MacBackend, touchStore: DesktopTouchModeStore = DesktopTouchModeStore()) {
+    init(
+        host: MacHost, backend: any MacBackend, touchStore: DesktopTouchModeStore = DesktopTouchModeStore(),
+        haptics: any HapticSink = LiveHapticSink.shared, timing: LaunchTiming = .shared
+    ) {
         self.host = host
         self.touchStore = touchStore
+        self.haptics = haptics
+        self.timing = timing
         touchMode = touchStore.mode
         let relay = DesktopSignalRelay(backend: backend)
         self.relay = relay
@@ -321,7 +329,10 @@ final class DesktopSessionModel {
             switch page {
             case .connecting: setStatus(.connecting)
             case .streaming:
-                if status.isReconnecting { backOnline = true }
+                if status.isReconnecting {
+                    backOnline = true
+                    haptics.success()
+                }
                 setStatus(.live)
             case .reconnecting, .unreachable:
                 setStatus(page == .reconnecting ? .reconnecting : .unreachable)
@@ -334,6 +345,8 @@ final class DesktopSessionModel {
             case .unknown: break
             }
         case .picture(let on):
+            // Launch to live ends at a desktop surface's first video frame (CONTEXT D-18); timing logs only once.
+            if on, !hasPicture { timing.firstFrame(kind: "desktop") }
             hasPicture = on
             // A picture proves the path; the watcher of the connection that blocked never clears on its own.
             if on { localNetworkBlocked = false }
@@ -737,6 +750,7 @@ final class DesktopSessionModel {
         showingUnlock = false
         resetNotices()
         setStatus(.final(final))
+        haptics.warning()
         post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
     }
 

@@ -278,6 +278,14 @@ final class DesktopChecklistUITests: XCTestCase {
 
     func testD4_BackToMacs() {
         activate()
+        // Plan 04-08 (CONTEXT D-01): at regular width the desktop opens beside the sidebar, with no pushed screen and no
+        // Back button, so a visible sidebar is being back at Macs (the first bar button there would be Add Mac).
+        if app.descendants(matching: .any)["workspace.sidebar"].exists {
+            let macs = app.navigationBars["Macs"].exists
+            report("D4", macs ? "pass" : "fail", macs ? "Macs sidebar shown beside the desktop (no Back at regular width)" : "Macs sidebar not shown")
+            XCTAssertTrue(macs, "Macs sidebar not shown")
+            return
+        }
         let back = app.navigationBars.buttons["BackButton"].exists
             ? app.navigationBars.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy: 0)
         tapWhenReady(back)

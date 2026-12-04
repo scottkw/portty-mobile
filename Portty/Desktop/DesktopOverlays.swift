@@ -53,6 +53,8 @@ struct DesktopPresentation: Equatable {
     let finalContent: FinalContent?
     let stageCard: StageCard?
     var lockCard: LockCard? = nil
+    /// The ActivityBanner slot, last in the top stack (QUICK-04): hidden while reconnecting and when two banners show.
+    var showsActivityBanner = false
 
     static let reconnecting = Banner(
         title: "Reconnecting...", body: "The picture comes back when the Mac answers.", role: .attention)
@@ -117,10 +119,12 @@ struct DesktopPresentation: Equatable {
         }
         // Any other card or a final state outranks the lock card (the Mac viewer's showUnlock); it stays while reconnecting.
         let lock: LockCard? = locked && final == nil && stage == nil ? (canUnlock ? .unlockHere : .atMac) : nil
+        let shown = Array(notices.prefix(banner == nil ? 2 : 1))
         return DesktopPresentation(
-            statusWord: word, dotRole: role, banner: banner, notices: Array(notices.prefix(banner == nil ? 2 : 1)),
+            statusWord: word, dotRole: role, banner: banner, notices: shown,
             showsConnectingCard: card, connectingText: "Connecting to \(macName)...", finalContent: final,
-            stageCard: stage, lockCard: lock)
+            stageCard: stage, lockCard: lock,
+            showsActivityBanner: !status.isReconnecting && (banner == nil ? 0 : 1) + shown.count < 2)
     }
 
     private static func cantReach(_ macName: String) -> StageCard {

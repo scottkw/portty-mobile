@@ -183,7 +183,8 @@ struct DesktopWorkspaceTests {
 
     @Test func keyRowHaptics() throws {
         let haptics = ActivityAndHapticTests.RecordingHaptics()
-        let input = DesktopKeyInput(model: try Self.model(haptics: haptics))
+        let model = try Self.model(haptics: haptics)  // the input holds it weakly
+        let input = DesktopKeyInput(model: model)
         input.keyRow.button(for: .escape).sendActions(for: .touchUpInside)
         input.keyRow.button(for: .left).sendActions(for: .touchUpInside)
         #expect(haptics.requests == [.impact, .impact])
@@ -191,6 +192,7 @@ struct DesktopWorkspaceTests {
             input.keyRow.button(for: key).sendActions(for: .touchUpInside)
         }
         #expect(haptics.requests == [.impact, .impact, .selection, .selection, .selection])
+        withExtendedLifetime(model) {}
     }
 
     @Test func firstPictureEndsLaunchTiming() throws {

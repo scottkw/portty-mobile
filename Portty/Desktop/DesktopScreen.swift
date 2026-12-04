@@ -128,6 +128,8 @@ struct DesktopScreen: View {
                 ForEach(presentation.notices, id: \.self) { notice in
                     DesktopNoticeBanner(notice: notice) { model.dismissSlow() }.transition(transition)
                 }
+                // Activity from any connected session goes last (UI-SPEC Overlay stacking, CONTEXT D-21).
+                if presentation.showsActivityBanner { ActivityBanner() }
             }
             .padding(.top, 8)
             .padding(.horizontal, 16)

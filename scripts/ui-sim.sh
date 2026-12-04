@@ -68,6 +68,10 @@ answer() {
     "keys  ") xxd -p /tmp/pmkeys.bin 2>/dev/null | tr -d '\n' ;;
     "vim  ") cat /tmp/pmvim.txt 2>/dev/null ;;
     "ctr  ") cat /tmp/pmctr 2>/dev/null ;;
+    "launchms  ") # the app's own launch-to-live time of its latest desktop launch (LaunchTiming, read-only)
+      xcrun simctl spawn "$udid" log show --last 3m --style compact \
+        --predicate 'subsystem == "app.portty.mobile" AND category == "launch"' 2>/dev/null |
+        grep -o 'launch to live [0-9]* ms desktop' | tail -1 | awk '{print $4}' ;;
     "appearance light " | "appearance dark ") xcrun simctl ui "$udid" appearance "$2" && echo ok ;;
     "pbcopy  ") # about 100 KB of 78-byte lines (a canonical tty caps a line at 1024 bytes); prints the byte count
       local i text=$OUT/paste.txt x
