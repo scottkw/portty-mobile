@@ -259,3 +259,47 @@ describe('stage', () => {
     expect(pictures).toEqual([true, false])
   })
 })
+
+describe("the hello's shortcuts", () => {
+  // HOST-SHORTCUTS-SPEC: the Ctrl+Cmd+Arrow Mac from the Phase 3 device check.
+  const remapped = {
+    spaceLeft: { keys: ['ControlLeft', 'MetaLeft', 'ArrowLeft'], enabled: true },
+    spaceRight: { keys: ['ControlLeft', 'MetaLeft', 'ArrowRight'], enabled: true },
+  }
+  const withShortcuts = (shortcuts: unknown) => JSON.stringify({ ...(JSON.parse(helloServer) as object), shortcuts })
+  const rightsAfter = async (hello: string) => {
+    window.porttyBridge?.receive(cmd('suspend')) // a page from earlier in the same test must not redial
+    const receive = await loadPage()
+    receive(signal('opened', 1))
+    receive(signal('frame', 1, { text: hello }))
+    await vi.waitFor(() => expect(ofType('event').some((m) => m.e === 'rights')).toBe(true))
+    return ofType('event').find((m) => m.e === 'rights')!.d as Record<string, unknown>
+  }
+
+  it("forwards the hello's shortcuts with the rights event", async () => {
+    const d = await rightsAfter(withShortcuts(remapped))
+    expect(d.shortcuts).toEqual(remapped)
+    expect(d.control).toBe(true)
+  })
+
+  it('forwards no shortcuts for a v2.0.1 hello', async () => {
+    const d = await rightsAfter(helloServer)
+    expect('shortcuts' in d).toBe(false)
+    expect(d).toEqual({ control: true, clipboard: true, surface: true, unlock: false, audio: false })
+  })
+
+  it('drops malformed shortcut entries', async () => {
+    const d = await rightsAfter(
+      withShortcuts({
+        ...remapped,
+        missionControl: { keys: ['ControlLeft', 'ArrowUp'], enabled: 'yes' },
+        spotlight: { keys: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], enabled: true },
+      }),
+    )
+    expect(d.shortcuts).toEqual(remapped)
+    // Nothing usable left: no shortcuts at all, and the rights still go through.
+    const bad = await rightsAfter(withShortcuts({ spotlight: { keys: [1], enabled: true } }))
+    expect('shortcuts' in bad).toBe(false)
+    expect(bad.control).toBe(true)
+  })
+})

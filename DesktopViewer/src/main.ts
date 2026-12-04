@@ -15,7 +15,16 @@ import { attachUnlock, unlockEvent } from './stage/unlock'
 import { createMouseInput } from './stage/mouseInput'
 import { attachHardwareKeys } from './stage/hardwareKeys'
 import { zoomedRect } from './upstream/desktopCoords'
-import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
+import {
+  askBeforeRedial,
+  askCheck,
+  bridgeTransport,
+  createInbox,
+  helloShortcuts,
+  type HostShortcuts,
+  nativePost,
+  type PageMessage,
+} from './bridge/bridge'
 
 const post = nativePost(window)
 const fire = (m: PageMessage) => void post(m).catch(() => {})
@@ -115,8 +124,21 @@ function startClient() {
   chrome.setLocked(false)
   live = false
   gateChanged()
+  // This connection's latest hello's shortcut map; each hello replaces it, so one without the field forwards none.
+  let shortcuts: HostShortcuts | undefined
   const c = createDesktopClient({
-    transport: () => bridgeTransport(post, ++n, inbox),
+    // src/upstream stays byte-identical, so the hello's shortcuts are read off the raw frame before the client sees it.
+    transport: () => {
+      const t = bridgeTransport(post, ++n, inbox)
+      return {
+        ...t,
+        onMessage: (cb) =>
+          t.onMessage((m) => {
+            if ((m as { type?: unknown } | null)?.type === 'hello') shortcuts = helloShortcuts(m)
+            cb(m)
+          }),
+      }
+    },
     check: () => askCheck(post),
     beforeRedial: () => askBeforeRedial(post),
     guest: false,
@@ -160,7 +182,11 @@ function startClient() {
   c.on('caps', (caps) => {
     if (c !== client) return
     chrome.setAudio(caps.audio)
-    fire({ t: 'event', e: 'rights', d: { ...rights, unlock: caps.unlock, audio: caps.audio } })
+    fire({
+      t: 'event',
+      e: 'rights',
+      d: { ...rights, unlock: caps.unlock, audio: caps.audio, ...(shortcuts ? { shortcuts } : {}) },
+    })
   })
   // What the Mac now shows, and a refused pick, for the Show menu.
   c.on('surface', ({ e, kind, id, name, reason }) => {

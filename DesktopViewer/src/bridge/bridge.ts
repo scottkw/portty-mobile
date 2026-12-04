@@ -8,7 +8,8 @@
  *   state, and whether it is locked: the locked flag or the locked state),
  *   quality {slow}, control {heldAtMac} (someone at the Mac holds the input lease), localNetwork {blocked} (the media
  *   path looks blocked, or cleared), sound {on,refused,unavailable} (unmute played, was refused, or there is no
- *   sound to play), rights {control,clipboard,surface,unlock,audio} (each hello's rights and caps),
+ *   sound to play), rights {control,clipboard,surface,unlock,audio,shortcuts?} (each hello's rights and caps; shortcuts
+ *   is the Mac's reported shortcut map, absent when the hello has none),
  *   surface {kind,id,name,reason} (what the Mac shows), surfaces {displays,windows} (each [{id,name}]), surfacesFailed {},
  *   selectFailed {}, inputBlocked {reason:"viewOnly"|"locked"} (input dropped in View Only or on a locked Mac, each
  *   reason at most once per 10 s),
@@ -63,6 +64,32 @@ export interface Probe {
   frames: number
 }
 
+/** The Mac's optional hello `shortcuts` (HOST-SHORTCUTS-SPEC): action name to W3C codes, modifiers first. */
+export type HostShortcuts = Record<string, { keys: string[]; enabled: boolean }>
+
+const NAME = /^[A-Za-z0-9]{1,40}$/
+const CODE = /^[A-Za-z0-9]{1,32}$/
+
+/** A hello's shortcut map, validated (T-04-31): bad entries are dropped, at most 64 kept; undefined when none is left. */
+export function helloShortcuts(msg: unknown): HostShortcuts | undefined {
+  if (typeof msg !== 'object' || msg === null) return undefined
+  const { type, shortcuts } = msg as { type?: unknown; shortcuts?: unknown }
+  if (type !== 'hello' || typeof shortcuts !== 'object' || shortcuts === null || Array.isArray(shortcuts))
+    return undefined
+  const out: HostShortcuts = {}
+  let count = 0
+  for (const [name, entry] of Object.entries(shortcuts)) {
+    if (count === 64) break
+    if (!NAME.test(name) || typeof entry !== 'object' || entry === null) continue
+    const { keys, enabled } = entry as { keys?: unknown; enabled?: unknown }
+    if (typeof enabled !== 'boolean' || !Array.isArray(keys) || keys.length > 6) continue
+    if (!keys.every((k) => typeof k === 'string' && CODE.test(k))) continue
+    out[name] = { keys: keys as string[], enabled }
+    count++
+  }
+  return count ? out : undefined
+}
+
 export type PageMessage =
   | { t: 'ready' }
   | { t: 'signal.open'; n: number }
@@ -81,7 +108,14 @@ export type PageMessage =
   | {
       t: 'event'
       e: 'rights'
-      d: { control: boolean; clipboard: boolean; surface: boolean; unlock: boolean; audio: boolean }
+      d: {
+        control: boolean
+        clipboard: boolean
+        surface: boolean
+        unlock: boolean
+        audio: boolean
+        shortcuts?: HostShortcuts
+      }
     }
   | { t: 'event'; e: 'surface'; d: { kind: SurfaceKind; id: number; name: string; reason: SurfaceReason } }
   | {
