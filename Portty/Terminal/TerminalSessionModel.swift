@@ -61,6 +61,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
     @ObservationIgnored private var palette = TerminalPalette.light
     @ObservationIgnored private var bannerWasShown = false
     @ObservationIgnored private let activity: ActivityCenter
+    @ObservationIgnored private let haptics: any HapticSink
     /// When the relay last opened; activity just after it is the replay of history, not news.
     @ObservationIgnored private var liveSince: ContinuousClock.Instant?
     @ObservationIgnored private var progressRule = ProgressBannerRule()
@@ -84,22 +85,27 @@ final class TerminalSessionModel: TerminalViewDelegate {
     var surface: SurfaceRef { SurfaceRef(host: route.host, kind: .session(id: route.sessionID)) }
 
     convenience init(
-        route: SessionRoute, backend: any MacBackend, defaults: UserDefaults = .standard, activity: ActivityCenter = .shared
+        route: SessionRoute, backend: any MacBackend, defaults: UserDefaults = .standard, activity: ActivityCenter = .shared,
+        haptics: any HapticSink = LiveHapticSink.shared
     ) {
         self.init(
             route: route, relay: RelayConnection(backend: backend, sessionID: route.sessionID), defaults: defaults,
-            activity: activity)
+            activity: activity, haptics: haptics)
     }
 
-    init(route: SessionRoute, relay: RelayConnection, defaults: UserDefaults = .standard, activity: ActivityCenter = .shared) {
+    init(
+        route: SessionRoute, relay: RelayConnection, defaults: UserDefaults = .standard, activity: ActivityCenter = .shared,
+        haptics: any HapticSink = LiveHapticSink.shared
+    ) {
         self.route = route
         self.relay = relay
         self.defaults = defaults
         self.activity = activity
+        self.haptics = haptics
         fontSize = TerminalFontSize.effectiveSize(macSize: nil, defaults: defaults)
         container = GridScrollContainer(terminalView: terminalView)
         terminalView.terminalDelegate = self
-        terminalView.keyBar = KeyBar(terminalView: terminalView)
+        terminalView.keyBar = KeyBar(terminalView: terminalView, haptics: haptics)
         terminalView.onBlockedInput = { [weak self] in self?.toast = "This session is read-only." }
         terminalView.onCopied = { [weak self] in self?.toast = "Copied" }
         terminalView.onPaste = { [weak self] bytes in
@@ -182,13 +188,17 @@ final class TerminalSessionModel: TerminalViewDelegate {
             case .open:
                 status = .live
                 liveSince = .now
-                if bannerWasShown { backOnline = true }
+                if bannerWasShown {
+                    backOnline = true
+                    haptics.success()
+                }
                 bannerWasShown = false
             case .reconnecting:
                 status = .reconnecting
             case .final(let reason):
                 status = .final(reason)
                 bannerWasShown = false
+                haptics.warning()
                 _ = terminalView.resignFirstResponder()
             }
         case .output(let payload):

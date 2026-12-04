@@ -8,11 +8,13 @@ final class KeyBar: UIInputView {
     static let height: CGFloat = 52
 
     private weak var terminalView: PorttyTerminalView?
+    private let haptics: any HapticSink
     private(set) var keyButtons: [KeyButton] = []
     let hideButton = KeyButton(key: nil)
 
-    init(terminalView: PorttyTerminalView) {
+    init(terminalView: PorttyTerminalView, haptics: any HapticSink) {
         self.terminalView = terminalView
+        self.haptics = haptics
         super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height), inputViewStyle: .default)
         autoresizingMask = .flexibleWidth
         // Keeps the 52 pt bar at the largest accessibility sizes; the keys carry full VoiceOver labels.
@@ -76,10 +78,12 @@ final class KeyBar: UIInputView {
 
     @objc private func keyTapped(_ sender: KeyButton) {
         guard let key = sender.key else { return }
+        if key.modifier != nil { haptics.selection() } else { haptics.impact() }
         terminalView?.press(key)
     }
 
     @objc private func hideKeyboard() {
+        haptics.impact()
         _ = terminalView?.resignFirstResponder()
     }
 

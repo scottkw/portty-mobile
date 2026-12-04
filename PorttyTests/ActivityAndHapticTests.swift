@@ -150,7 +150,7 @@ struct ActivityAndHapticTests {
         let haptics = RecordingHaptics()
         let model = Self.model(haptics: haptics)
         model.handle(.state(.open))
-        model.handle(.state(.reconnecting))
+        model.handle(.state(.reconnecting(attempt: 1)))
         #expect(haptics.requests.isEmpty)
         model.handle(.bannerVisible(true))
         model.handle(.state(.open))
@@ -171,7 +171,7 @@ struct ActivityAndHapticTests {
         model.handle(.state(.open))
         model.send(source: model.terminalView, data: ArraySlice([0x61]))
         model.bell(source: model.terminalView)
-        for _ in 0..<3 { model.handle(.state(.reconnecting)) }
+        for attempt in 1...3 { model.handle(.state(.reconnecting(attempt: attempt))) }
         #expect(haptics.requests.isEmpty)
     }
 }
