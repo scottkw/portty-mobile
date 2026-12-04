@@ -9,6 +9,7 @@ struct WorkspaceRoot: View {
     @State private var workspace: WorkspaceModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
+    private let lock = LockCoordinator.shared
 
     init(window: Binding<WindowValue>, directory: HostDirectory) {
         _window = window
@@ -38,8 +39,18 @@ struct WorkspaceRoot: View {
                 .accessibilityValue("\(SceneRegistry.shared.count)")
                 .accessibilityIdentifier("workspace.windowCount")
         }
+        .overlay(alignment: .topTrailing) {
+            // A scripted match lifts the lock cover within 0.3 s, often between two XCUITest snapshots.
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityLabel("Locks")
+                .accessibilityValue("\(lock.lockCount)")
+                .accessibilityIdentifier("lock.count")
+        }
         #endif
         .background { SceneAccessor(workspace: workspace, title: workspace.windowTitle.title) }
+        // The app lock's cover for this window (QUICK-03); it never gates opening a surface.
+        .background { LockCoverHost(kind: lock.coverKind(phase: scenePhase)) }
         .environment(workspace)
         .environment(workspace.store)
         // The menu commands act on the focused window only (WorkspaceCommands).
@@ -61,6 +72,7 @@ struct WorkspaceRoot: View {
         // A row dragged out to the screen edge (CONTEXT D-04): the new window continues the activity.
         .onContinueUserActivity(WindowOpener.activityType) { workspace.open(activity: $0) }
         .onChange(of: scenePhase) { _, phase in workspace.scene(phase) }
+        .onChange(of: scenePhase, initial: true) { _, phase in if phase == .active { lock.sceneBecameActive() } }
         .onChange(of: workspace.surface) { _, surface in
             if window.surface != surface { window.surface = surface }
         }

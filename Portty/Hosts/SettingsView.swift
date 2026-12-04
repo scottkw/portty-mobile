@@ -70,7 +70,7 @@ struct SettingsCredentialRow: Equatable {
     }
 }
 
-/// Settings sheet: the Tailscale credential, the terminal font size, Diagnostics (Diagnostics builds only) and licences.
+/// Settings sheet: the Tailscale credential, the terminal font size, the app lock, Diagnostics (Diagnostics builds only) and licences.
 struct SettingsView: View {
     let directory: HostDirectory
     @State private var path = NavigationPath()
@@ -102,6 +102,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Pinch in a session to change this too.")
                 }
+                securitySection
                 Section {
                     #if DIAGNOSTICS
                     NavigationLink("Diagnostics") { DiagnosticsView() }
@@ -131,6 +132,22 @@ struct SettingsView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationSizing(.form)
+    }
+
+    /// UI-SPEC Settings > Security: the toggle turns on only after the owner confirms once (CONTEXT D-20).
+    private var securitySection: some View {
+        let lock = LockCoordinator.shared
+        return Section {
+            Toggle(lock.availability.toggleTitle, isOn: Binding(
+                get: { lock.isEnabled },
+                set: { on in Task { await lock.setEnabled(on) } }))
+                .disabled(lock.toggleDisabled)
+                .accessibilityIdentifier("settings.lock.toggle")
+        } header: {
+            Text("Security")
+        } footer: {
+            Text(lock.footer)
+        }
     }
 
     private var tailscaleSection: some View {
