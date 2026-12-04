@@ -166,4 +166,28 @@ final class WorkspaceUITests: PorttyUITestCase {
         report("W5", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
+
+    /// CONTEXT D-05: after relaunch each restored window re-mints and reconnects to its own surface. iOS reconnects
+    /// only foreground scenes, so the window count after relaunch is recorded, not asserted above 1.
+    func testW6_SeveralWindowsRestore() throws {
+        guard isPad else { throw XCTSkip("iPad only: several windows") }
+        openSession()
+        XCTAssertTrue(live.waitForExistence(timeout: 20), "never Live")
+        let base = windowCount
+        openInNewWindow(sessionRow(Self.session))
+        let two = waitForWindowCount(base + 1) && waitForLiveTerminals(Self.session, 2)
+        XCUIDevice.shared.press(.home)
+        sleep(3)  // SwiftUI saves scene state on background
+        app.terminate()
+        launch(reset: false, extra: Self.scripted)
+        let restored = terminal(Self.session).waitForExistence(timeout: 20)
+        let liveAgain = live.waitForExistence(timeout: 20)
+        let sidebar = element("workspace.sidebar").exists
+        let after = windowCount
+        shot("w6-restored")
+        let ok = two && restored && liveAgain && sidebar
+        let detail = "two windows on the session before relaunch \(two); relaunch -> terminal restored \(restored), Live with no tap \(liveAgain), sidebar visible \(sidebar); windows connected after relaunch \(after)"
+        report("W6", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }

@@ -127,7 +127,8 @@ final class HostDirectory {
 
     static func live() -> HostDirectory {
         HostDirectory(
-            makeBackend: { LiveMacBackend(host: $0) },
+            // Windows restoring at once share one in-flight mint per Mac and surface (CONTEXT D-02).
+            makeBackend: { BrokeredMacBackend(inner: LiveMacBackend(host: $0), host: $0, broker: .shared) },
             credentialStore: KeychainCredentialStore(),
             cacheFile: HostCacheFile(url: HostCacheFile.defaultURL),
             makeDirectory: { LiveTailscaleDirectory(credential: $0) },
