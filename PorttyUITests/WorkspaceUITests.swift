@@ -43,4 +43,67 @@ final class WorkspaceUITests: PorttyUITestCase {
         report("W1", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
+
+    func testW2_CompactStackUnchanged() throws {
+        guard !isPad else { throw XCTSkip("iPhone only: compact width keeps the Phase 2 stack") }
+        launch(reset: true, extra: Self.scripted)
+        addTypedMac(Self.mac)
+        let noSidebar = !element("workspace.sidebar").exists
+        let macsBar = app.navigationBars["Macs"]
+        // The large title sits in the bar's own static text, taller than an inline title.
+        let largeTitle = macsBar.staticTexts["Macs"].frame.height > 30 || macsBar.frame.height > 90
+        tapWhenReady(sessionRow(Self.session), timeout: 20)
+        let pushed = terminal(Self.session).waitForExistence(timeout: 20) && live.waitForExistence(timeout: 20)
+        let back = app.navigationBars.buttons.matching(NSPredicate(format: "label == 'Macs' OR identifier == 'BackButton'")).firstMatch
+        tapWhenReady(back)
+        let popped = macsBar.waitForExistence(timeout: 5) && waitForNonExistence(terminal(Self.session), timeout: 5)
+        let ok = noSidebar && largeTitle && pushed && popped
+        let detail = "no sidebar \(noSidebar); large title Macs \(largeTitle); row pushes Live terminal \(pushed); back returns to Macs \(popped)"
+        report("W2", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    /// The fake Mac fails the connection on any grid claim, so a claim would show Reconnecting... (CONTEXT D-06).
+    func testW3_RotationKeepsSessionAndGrid() throws {
+        guard isPad else { throw XCTSkip("iPad only: the session in the detail column") }
+        openSession()
+        XCTAssertTrue(live.waitForExistence(timeout: 20), "never Live")
+        var sawReconnecting = false
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            let until = Date().addingTimeInterval(5)
+            while Date() < until {
+                if element(labelContains: "Reconnecting...").exists { sawReconnecting = true }
+                usleep(250_000)
+            }
+        }
+        shot("w3-after-rotation")
+        let stillLive = live.exists
+        let kept = terminal(Self.session).exists && element("workspace.sidebar").exists
+        // Control: an explicit claim (Fit to Screen, sent to the fake Mac only) must show Reconnecting..., or the check
+        // above proves nothing.
+        tapWhenReady(app.buttons["Terminal Options"])
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fit to Screen")).firstMatch)
+        let claimCaught = element(labelContains: "Reconnecting...").waitForExistence(timeout: 10)
+        let ok = !sawReconnecting && stillLive && kept && claimCaught
+        let detail = "rotate landscape and back: Reconnecting... seen \(sawReconnecting); still Live \(stillLive); terminal and sidebar kept \(kept); control: Fit to Screen claim -> Reconnecting... \(claimCaught)"
+        report("W3", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    /// The attic fake Mac turns sharing off after the session opens (stands in for an unshare on the real Mac).
+    func testW4_BackToMacsShowsPlaceholder() throws {
+        guard isPad else { throw XCTSkip("iPad only: the placeholder is the regular-width detail") }
+        openSession("tools", on: "attic.example")
+        let ended = app.staticTexts["Sharing was turned off"].waitForExistence(timeout: 40)
+        tapWhenReady(app.buttons["Back to Macs"])
+        let placeholder = element("workspace.placeholder").waitForExistence(timeout: 5)
+        let sidebar = element("workspace.sidebar").exists
+        let terminalGone = waitForNonExistence(terminal("tools"), timeout: 5)
+        shot("w4-placeholder")
+        let ok = ended && placeholder && sidebar && terminalGone
+        let detail = "Sharing was turned off shown \(ended); Back to Macs -> placeholder \(placeholder), sidebar kept \(sidebar), terminal gone \(terminalGone)"
+        report("W4", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }

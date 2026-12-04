@@ -27,6 +27,7 @@ enum UITestMacs {
         switch host.displayName {
         case "studio": ScriptedMacBackend(script: ready)
         case desktopMac: ScriptedMacBackend(script: desktopOnly)
+        case "attic": ScriptedMacBackend(script: unsharesWhileOpen)
         case "mini": ScriptedMacBackend(script: MacScript(probe: MacProbe(sessions: [], desktopAlways: false),
                                                           sessionCaps: [:], desktopCap: nil, terminal: [], desktop: []))
         default: LiveMacBackend(host: host)  // a .example name never resolves: Can't reach
@@ -63,10 +64,36 @@ enum UITestMacs {
             .server(.binary(Data([0x01]) + Data("studio$ ".utf8))),
             .server(.binary(Data([0x20]) + Data(#"{"offset":8}"#.utf8))),  // replay complete: the session goes Live
         ] + (0..<5_000).flatMap { _ in
-            // Any key, ping or resize frame gets a pong, so the session stays Live while the test types.
-            [ScriptStep.expectClient("any", { _ in true }), .server(.binary(Data([0x04])))]
+            // Any key, ping or size report gets a pong, so the session stays Live while the test types. A grid claim
+            // fails the connection, so the screen shows Reconnecting... (WorkspaceUITests: a resize never claims).
+            [ScriptStep.expectClient("no grid claim", { !isClaim($0) }), .server(.binary(Data([0x04])))]
         },
         desktop: []
     )
+
+    /// Goes Live, then the first frame from the app (a ping or size report) is answered like a Mac whose user turned
+    /// sharing off: the screen shows Sharing was turned off (WorkspaceUITests W4).
+    private static let unsharesWhileOpen = MacScript(
+        probe: MacProbe(sessions: [
+            SessionMeta(id: "tools", name: "tools", status: "running", url: "https://attic.example:7444/sessions/tools"),
+        ], desktopAlways: false),
+        sessionCaps: ["tools": "UITEST-CAP-TOOLS"],
+        desktopCap: nil,
+        terminal: [
+            .server(.binary(Data([0x02, 0x00, 0x50, 0x00, 0x18]))),
+            .server(.binary(Data([0x20]) + Data(#"{"replay":"full"}"#.utf8))),
+            .server(.binary(Data([0x01]) + Data("attic$ ".utf8))),
+            .server(.binary(Data([0x20]) + Data(#"{"offset":7}"#.utf8))),
+            .expectClient("any", { _ in true }),
+            .close(code: 1000, reason: "share stopped"),
+        ],
+        desktop: []
+    )
+
+    /// Resize2 (0x11) with bit 0 of the flags byte: the viewer takes the Mac's grid.
+    private nonisolated static func isClaim(_ message: WireMessage) -> Bool {
+        guard case .binary(let data) = message, data.first == 0x11, data.count >= 6 else { return false }
+        return data[data.startIndex + 5] & 0x01 != 0
+    }
 }
 #endif
