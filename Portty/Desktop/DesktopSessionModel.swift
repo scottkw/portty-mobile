@@ -134,7 +134,7 @@ final class DesktopSessionModel {
 
     /// Delivers one bridge message to the page; ViewerWebHost sets it.
     @ObservationIgnored var post: (String) -> Void = { _ in }
-    /// Shows or hides the soft keyboard; DesktopKeyInputHost sets it. Only the Keyboard toggle and the Hide key call it.
+    /// Shows or hides the soft keyboard; ViewerWebHost sets it. Only the Keyboard toggle and the Hide key call it.
     @ObservationIgnored var setKeyboard: (Bool) -> Void = { _ in }
     /// The hardware key handler shared by the capture view and the soft-keyboard responder (one set of held keys).
     @ObservationIgnored let hardwareKeys = DesktopHardwareKeys()

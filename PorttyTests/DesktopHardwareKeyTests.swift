@@ -405,7 +405,7 @@ struct DesktopHardwareKeyTests {
         #expect(!Self.webViewHoldsKeys(web))
     }
 
-    // MARK: Plan 04-12 toasts
+    // MARK: Plan 04-12 toasts and the soft keyboard across a container swap
 
     /// UI-SPEC: a Cmd chord with no app command and capture off shows the hint at most once per 10 s, on iPad only.
     @Test func theCmdHintShowsAtMostOncePer10sOnIPadOnly() async throws {
@@ -460,5 +460,38 @@ struct DesktopHardwareKeyTests {
         #expect(!model.captureKeyboard)
         model.scene(.active)
         #expect(model.toast?.text == DesktopSessionModel.releasedToast && model.toast?.id != toast.id)
+    }
+
+    /// Plan 04-08 note: a size-class change re-parents the soft keyboard's responder; the keyboard that was up comes back.
+    @Test func theSoftKeyboardStaysUpAcrossAContainerSwap() async throws {
+        let (model, _, _) = try await Self.model()
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        let split = UIView(), stack = UIView()
+        window.addSubview(split)
+        window.addSubview(stack)
+        let input = DesktopKeyInput(model: model)
+        split.addSubview(input)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        #expect(input.becomeFirstResponder())
+        // Old container torn down first, then the new one adds the same view.
+        input.removeFromSuperview()
+        #expect(!input.isFirstResponder)
+        stack.addSubview(input)
+        await Self.settle()
+        #expect(input.isFirstResponder)
+        #expect(model.keyboardUp)
+        // Moved straight into the new container.
+        split.addSubview(input)
+        await Self.settle()
+        #expect(input.isFirstResponder)
+        // Hidden on purpose: a swap does not raise it.
+        input.show(false)
+        input.removeFromSuperview()
+        stack.addSubview(input)
+        await Self.settle()
+        #expect(!input.isFirstResponder)
     }
 }

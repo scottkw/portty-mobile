@@ -18,6 +18,8 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     private var pointer: DesktopPointerLayer?
     /// The hardware keyboard's first responder, inside this host's view so it moves with it between containers (D-14).
     private(set) var keyCapture: DesktopKeyCaptureView?
+    /// The soft keyboard's hidden responder, one per desktop so a container swap keeps it (DesktopKeyInputHost shows it).
+    let keyInput: DesktopKeyInput
 
     private static let log = Logger(subsystem: "app.portty.mobile", category: "desktop")
 
@@ -30,6 +32,7 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         // Nothing from the page outlives the screen.
         configuration.websiteDataStore = .nonPersistent()
         webView = WKWebView(frame: .zero, configuration: configuration)
+        keyInput = DesktopKeyInput(model: model)
         super.init()
         // Retained strongly by the content controller: tearDown() removes it (RESEARCH Pitfall 15).
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "portty")
@@ -52,6 +55,7 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         webView.addSubview(capture)
         keyCapture = capture
         model.claimKeys = { [weak capture] in capture?.claim() }
+        model.setKeyboard = { [weak keyInput] up in keyInput?.show(up) }
         loadPage()
     }
 

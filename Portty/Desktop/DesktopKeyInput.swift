@@ -31,6 +31,30 @@ final class DesktopKeyInput: UIView, UIKeyInput {
 
     override var canBecomeFirstResponder: Bool { true }
 
+    /// A container swap (size-class change) takes this view out of the window, and UIKit resigns it before it leaves;
+    /// the keyboard that was up comes back when the view is in a window again (plan 04-08 note).
+    private var restoreKeyboard = false
+    /// Set while the Keyboard toggle, the Hide key, capture or View Only hides the keyboard: that is never restored.
+    private var hiding = false
+
+    /// The model's show and hide switch (setKeyboard).
+    func show(_ up: Bool) {
+        if up { _ = becomeFirstResponder(); return }
+        hiding = true
+        _ = resignFirstResponder()
+        hiding = false
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, restoreKeyboard else { return }
+        restoreKeyboard = false
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let model = self.model, model.mode == .control, !model.captureKeyboard else { return }
+            _ = self.becomeFirstResponder()
+        }
+    }
+
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         if became { model?.keyboardUp = true }
@@ -45,6 +69,11 @@ final class DesktopKeyInput: UIView, UIKeyInput {
             setModifiers(DesktopModifierState())
             // The hardware keyboard goes back to the capture view, unless something else took the first responder.
             DispatchQueue.main.async { [weak model] in model?.claimKeys() }
+            if !hiding {
+                // Kept only if the view left the window (a swap); another responder taking over is not restored.
+                restoreKeyboard = true
+                DispatchQueue.main.async { [weak self] in if self?.window != nil { self?.restoreKeyboard = false } }
+            }
         }
         return resigned
     }
@@ -125,18 +154,12 @@ final class DesktopKeyInput: UIView, UIKeyInput {
     }
 }
 
-/// Hosts the responder in the desktop screen and gives the model its show and hide switch.
+/// Hosts the window-owned responder (ViewerWebHost.keyInput) in the desktop screen: a container swap re-parents the
+/// same view, as ViewerWebView does with the web view.
 struct DesktopKeyInputHost: UIViewRepresentable {
-    let model: DesktopSessionModel
+    let web: ViewerWebHost
 
-    func makeUIView(context: Context) -> DesktopKeyInput {
-        let input = DesktopKeyInput(model: model)
-        model.setKeyboard = { [weak input] up in
-            guard let input else { return }
-            _ = up ? input.becomeFirstResponder() : input.resignFirstResponder()
-        }
-        return input
-    }
+    func makeUIView(context: Context) -> DesktopKeyInput { web.keyInput }
 
     func updateUIView(_ input: DesktopKeyInput, context: Context) {}
 }
