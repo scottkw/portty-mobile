@@ -72,6 +72,8 @@ final class FindController {
 /// 52 pt bar docked above the key bar or keyboard: query field, count, previous, next and Close Find.
 struct FindBar: View {
     @Bindable var find: FindController
+    /// Cmd+F while the bar is open puts the cursor back in the field.
+    let focusRequest: Int
     let background: SwiftUI.Color
     let close: () -> Void
     @FocusState private var focused: Bool
@@ -105,6 +107,7 @@ struct FindBar: View {
         .frame(height: 52)
         .background(background)
         .onAppear { focused = true }
+        .onChange(of: focusRequest) { focused = true }
     }
 
     private func barButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {

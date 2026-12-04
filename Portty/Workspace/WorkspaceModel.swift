@@ -117,6 +117,21 @@ final class WorkspaceModel {
         SceneRegistry.shared.changed()
     }
 
+    /// Terminal menu commands are enabled only while this window shows a session.
+    var hasTerminalSurface: Bool {
+        if case .session = surface?.kind { true } else { false }
+    }
+
+    /// Find in Scrollback (Cmd+F) for the open terminal; nothing for a desktop or no surface.
+    func requestFind() {
+        openTerminalModel?.requestFind()
+    }
+
+    private var openTerminalModel: TerminalSessionModel? {
+        guard hasTerminalSurface, let surface else { return nil }
+        return terminalModel(for: surface)
+    }
+
     /// Nil for a desktop. The store keeps the model, so the same instance (and its view) comes back every time.
     func terminalModel(for ref: SurfaceRef) -> TerminalSessionModel? {
         guard let route = sessionRoute(for: ref) else { return nil }

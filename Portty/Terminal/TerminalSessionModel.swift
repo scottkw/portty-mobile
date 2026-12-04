@@ -41,6 +41,8 @@ final class TerminalSessionModel: TerminalViewDelegate {
     private(set) var prefersDarkChrome = false
     /// "{n} pt" while pinching, then "{cols} × {rows}" for a second after the claim is sent.
     private(set) var pinchHUD: String?
+    /// Bumped by Find in Scrollback (Cmd+F); the screen opens the find bar with its field focused.
+    private(set) var findRequests = 0
     /// Between `run()` and `stop()`; the store wakes only running sessions.
     @ObservationIgnored private(set) var isRunning = false
 
@@ -280,6 +282,10 @@ final class TerminalSessionModel: TerminalViewDelegate {
     func fitToScreen() {
         let viewport = container.viewportSize
         claim(FitMaths.fit(viewportWidth: viewport.width, viewportHeight: viewport.height, cell: container.cellSize))
+    }
+
+    func requestFind() {
+        findRequests += 1
     }
 
     /// Font Size Larger and Smaller: a local font change stored for this device. Never claims.

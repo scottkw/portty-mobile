@@ -42,6 +42,8 @@ struct WorkspaceRoot: View {
         .background { SceneAccessor(workspace: workspace, title: workspace.windowTitle.title) }
         .environment(workspace)
         .environment(workspace.store)
+        // The menu commands act on the focused window only (WorkspaceCommands).
+        .focusedSceneValue(workspace)
         // Above the size-class switch, so a swap keeps an open sheet.
         .sheet(item: $workspace.presentedSheet, onDismiss: {
             if workspace.settingsAfterAdd {

@@ -50,6 +50,10 @@ struct TerminalScreen: View {
             }
         }
         .toolbarColorScheme(model.prefersDarkChrome ? .dark : .light, for: .navigationBar)
+        // Cmd+F is declared once, in the Terminal menu (WorkspaceCommands).
+        .onChange(of: model.findRequests) {
+            if find == nil { find = FindController(terminalView: model.terminalView) }
+        }
     }
 
     /// Trailing toolbar in UI-SPEC order: Find, soft-keyboard toggle (not in read-only), overflow menu.
@@ -60,7 +64,6 @@ struct TerminalScreen: View {
         } label: {
             Image(systemName: "magnifyingglass")
         }
-        .keyboardShortcut("f", modifiers: .command)
         .accessibilityLabel("Find in Scrollback")
         .help("Find in Scrollback")
         if !model.isReadOnly {
@@ -148,6 +151,7 @@ struct TerminalScreen: View {
             if let find {
                 FindBar(
                     find: find,
+                    focusRequest: model.findRequests,
                     background: Color(uiColor: model.terminalView.keyBar?.backgroundColor ?? .secondarySystemBackground),
                     close: closeFind)
             }

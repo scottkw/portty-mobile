@@ -48,5 +48,6 @@ struct PorttyApp: App {
         } defaultValue: {
             WindowValue(id: UUID(), surface: nil)
         }
+        .commands { WorkspaceCommands() }
     }
 }
