@@ -61,4 +61,43 @@ struct SendKeysChordTests {
         ])
         #expect(SendKeysChord.allCases.map(\.subtitle) == [nil, nil, nil, nil, nil, "Ctrl+Cmd+Q"])
     }
+
+    /// HOST-SHORTCUTS-SPEC: the Ctrl+Cmd+Arrow Mac from the Phase 3 device check.
+    static let remapped: [String: HostShortcut] = [
+        "spaceLeft": HostShortcut(keys: ["ControlLeft", "MetaLeft", "ArrowLeft"], enabled: true),
+        "spaceRight": HostShortcut(keys: ["ControlLeft", "MetaLeft", "ArrowRight"], enabled: true),
+    ]
+
+    @Test func withNoMapTheChordsAreTheV201Constants() {
+        for chord in SendKeysChord.allCases {
+            #expect(chord.resolve(nil) == .send(chord.codes))
+            #expect(chord.resolve([:]) == .send(chord.codes))
+        }
+    }
+
+    @Test func aRemappedSpaceUsesTheMacsChord() {
+        #expect(SendKeysChord.previousSpace.resolve(Self.remapped) == .send(["ControlLeft", "MetaLeft", "ArrowLeft"]))
+        #expect(SendKeysChord.nextSpace.resolve(Self.remapped) == .send(["ControlLeft", "MetaLeft", "ArrowRight"]))
+        for chord in [SendKeysChord.cmdTab, .cmdSpace, .missionControl, .lockScreen] {
+            #expect(chord.resolve(Self.remapped) == .send(chord.codes))
+        }
+    }
+
+    @Test func anActionTheMacTurnedOffIsOff() {
+        let map = ["spaceLeft": HostShortcut(keys: [], enabled: false)]
+        #expect(SendKeysChord.previousSpace.resolve(map) == .off)
+        #expect(SendKeysChord.nextSpace.resolve(map) == .send(["ControlLeft", "ArrowRight"]))
+        #expect(SendKeysChord.offCaption == "Turned off on this Mac")
+    }
+
+    @Test func enabledWithNoKeysFallsBack() {
+        let map = ["missionControl": HostShortcut(keys: [], enabled: true)]
+        #expect(SendKeysChord.missionControl.resolve(map) == .send(["ControlLeft", "ArrowUp"]))
+    }
+
+    @Test func actionNames() {
+        #expect(SendKeysChord.allCases.map(\.action) == [
+            "appSwitcher", "spotlight", "missionControl", "spaceLeft", "spaceRight", "lockScreen",
+        ])
+    }
 }

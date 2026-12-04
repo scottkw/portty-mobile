@@ -81,6 +81,44 @@ struct ViewerEventTests {
             == .rights(DesktopRights(control: true, clipboard: false, surface: true, unlock: false, audio: true)))
     }
 
+    private static let rightsFields = #""control":true,"clipboard":false,"surface":true,"unlock":false,"audio":true"#
+
+    private static func shortcuts(_ json: String) throws -> [String: HostShortcut]? {
+        guard case .rights(let rights) = try ViewerEvent.decode(name: "rights", json: "{\(rightsFields),\(json)}")
+        else { Issue.record("not a rights event"); return nil }
+        return rights.shortcuts
+    }
+
+    @Test func rightsWithoutShortcutsHaveNone() throws {
+        guard case .rights(let rights) = try ViewerEvent.decode(name: "rights", json: "{\(Self.rightsFields)}") else {
+            Issue.record("not a rights event"); return
+        }
+        #expect(rights.shortcuts == nil)
+    }
+
+    @Test func rightsCarryTheMacsShortcuts() throws {
+        let json = #""shortcuts":{"spaceLeft":{"keys":["ControlLeft","MetaLeft","ArrowLeft"],"enabled":true},"spaceRight":{"keys":["ControlLeft","MetaLeft","ArrowRight"],"enabled":true}}"#
+        #expect(try Self.shortcuts(json) == [
+            "spaceLeft": HostShortcut(keys: ["ControlLeft", "MetaLeft", "ArrowLeft"], enabled: true),
+            "spaceRight": HostShortcut(keys: ["ControlLeft", "MetaLeft", "ArrowRight"], enabled: true),
+        ])
+    }
+
+    @Test func rightsKeepGoodShortcutsAndSkipBadOnes() throws {
+        let json = #""shortcuts":{"spaceLeft":{"keys":[],"enabled":false},"a":{"keys":[1],"enabled":true},"b":{"keys":["KeyA"],"enabled":1},"c":{"keys":["A","B","C","D","E","F","G"],"enabled":true},"d":{"keys":["Key A"],"enabled":true},"e":{"enabled":true},"f":"x"}"#
+        #expect(try Self.shortcuts(json) == ["spaceLeft": HostShortcut(keys: [], enabled: false)])
+        // Not an object: no map, and the rights still decode.
+        #expect(try Self.shortcuts(#""shortcuts":[1,2]"#) == nil)
+        #expect(try Self.shortcuts(#""shortcuts":"x""#) == nil)
+    }
+
+    @Test func rightsBooleansStayStrictWithShortcuts() {
+        #expect(throws: ViewerBridgeError.malformed) {
+            try ViewerEvent.decode(
+                name: "rights", json: #"{"control":1,"clipboard":false,"surface":true,"unlock":false,"audio":true,"shortcuts":{}}"#)
+        }
+    }
+
     @Test func surfacesAreDecodedWithCleanedNames() throws {
         let json = #"{"displays":[{"id":1,"name":"Main Display","w":1470,"h":956,"main":true}],"windows":[{"id":4242,"name":"Terminal\u0007 \u2014  zsh"}]}"#
         #expect(try ViewerEvent.decode(name: "surfaces", json: json) == .surfaces(DesktopSurfaceList(
