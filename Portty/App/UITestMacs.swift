@@ -192,4 +192,20 @@ enum UITestMacs {
         return data[data.startIndex + 5] & 0x01 != 0
     }
 }
+
+/// A Home Screen quick action launches the app with no arguments, so a UI test launch with `-uitest-sticky` keeps
+/// its test arguments (`-uitest-scripted`, `-uitest-biometrics`) for those launches. This launch's own arguments come
+/// first and win; the next `-uitest-reset` clears the kept ones with the rest of the defaults.
+enum UITestArguments {
+    private static let key = "uitest.stickyArguments"
+
+    static func current() -> [String] {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard !arguments.contains("-uitest-sticky") else {
+            UserDefaults.standard.set(arguments.dropFirst().filter { $0 != "-uitest-sticky" && $0 != "-uitest-reset" }, forKey: key)
+            return arguments
+        }
+        return arguments + (UserDefaults.standard.stringArray(forKey: key) ?? [])
+    }
+}
 #endif

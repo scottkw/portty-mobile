@@ -142,6 +142,70 @@ struct QuickCheckTests {
         #expect(none.isEmpty)
     }
 
+    // MARK: Quick actions (QUICK-02, CONTEXT D-19)
+
+    private static func item(_ ref: SurfaceRef) -> UIApplicationShortcutItem {
+        AppRouter.shortcutItem(for: QuickActionItem(title: "t", subtitle: "s", symbolName: "terminal", surface: ref))
+    }
+
+    /// CONTEXT D-03, D-19: the userInfo has one key and its value is exactly the encoded surface.
+    @Test func shortcutUserInfoHoldsOnlyTheSurface() throws {
+        let shortcut = AppRouter.shortcutItem(for: QuickActionItem(
+            title: "shell", subtitle: "studio", symbolName: "terminal", surface: Self.ref("a")))
+        let info = try #require(shortcut.userInfo)
+        #expect(Array(info.keys) == ["surface"])
+        #expect(SurfaceRef.decode(try #require(info["surface"] as? Data)) == Self.ref("a"))
+        #expect(shortcut.type == AppRouter.shortcutType)
+        #expect(shortcut.localizedTitle == "shell")
+        #expect(shortcut.localizedSubtitle == "studio")
+    }
+
+    @Test func warmActionOpensInTheReceivingWindow() {
+        let router = Self.router(isPhone: true)
+        let workspace = WorkspaceModel(directory: HostDirectory { _ in ScriptedMacBackend(script: .demo) }, router: router)
+        workspace.open(Self.ref("a"))
+        #expect(router.perform(Self.item(Self.ref("b")), in: workspace))
+        #expect(workspace.surface == Self.ref("b"))
+        workspace.close()
+    }
+
+    /// Cold launch: the action is the launch surface, ahead of the last surface on iPhone and also used on iPad, and
+    /// only one window takes it.
+    @Test func coldActionBecomesTheLaunchSurface() {
+        for isPhone in [true, false] {
+            let router = Self.router(isPhone: isPhone)
+            router.recordOpened(Self.ref("last"))
+            #expect(router.perform(Self.item(Self.ref("b")), in: nil))
+            let first = UUID()
+            #expect(router.launchSurface(windowID: first, restored: Self.ref("restored")) == Self.ref("b"))
+            #expect(router.launchSurface(windowID: first, restored: nil) == Self.ref("b"))
+            #expect(router.launchSurface(windowID: UUID(), restored: nil) == (isPhone ? Self.ref("last") : nil))
+            router.windowStarted(first, surface: Self.ref("b"))
+            #expect(router.history.lastSurface == Self.ref("b"))
+            #expect(router.launchSurface(windowID: first, restored: nil) == (isPhone ? Self.ref("b") : nil))
+        }
+    }
+
+    /// T-04-13: another type, a missing or unreadable payload does nothing.
+    @Test func foreignOrForgedActionsDoNothing() {
+        let router = Self.router(isPhone: true)
+        let workspace = WorkspaceModel(directory: HostDirectory { _ in ScriptedMacBackend(script: .demo) }, router: router)
+        let bad = [
+            UIApplicationShortcutItem(type: "other", localizedTitle: "x", localizedSubtitle: nil, icon: nil,
+                                      userInfo: ["surface": Self.ref("a").encoded() as NSData]),
+            UIApplicationShortcutItem(type: AppRouter.shortcutType, localizedTitle: "x"),
+            UIApplicationShortcutItem(type: AppRouter.shortcutType, localizedTitle: "x", localizedSubtitle: nil, icon: nil,
+                                      userInfo: ["surface": Data(#"{"v":9,"host":"mac.example.invalid","kind":"desktop"}"#.utf8) as NSData]),
+        ]
+        for item in bad {
+            #expect(!router.perform(item, in: workspace))
+            #expect(!router.perform(item, in: nil))
+        }
+        #expect(workspace.surface == nil)
+        #expect(router.launchSurface(windowID: UUID(), restored: nil) == nil)
+        workspace.close()
+    }
+
     @Test func processStartIsBeforeNow() {
         let start = LaunchTiming.processStartTime()
         #expect(start < Date())

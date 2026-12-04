@@ -67,8 +67,9 @@ struct ScriptedAuthenticator: Authenticator {
 #endif
 
 @MainActor
-func makeDefaultAuthenticator(arguments: [String] = ProcessInfo.processInfo.arguments) -> any Authenticator {
+func makeDefaultAuthenticator(arguments: [String]? = nil) -> any Authenticator {
     #if DEBUG
+    let arguments = arguments ?? UITestArguments.current()
     if let index = arguments.firstIndex(of: "-uitest-biometrics"), index + 1 < arguments.count {
         return ScriptedAuthenticator(succeeds: arguments[index + 1] == "match")
     }

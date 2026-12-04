@@ -41,10 +41,10 @@ struct SurfaceHistoryTests {
 
     private static var hosts: [QuickActionHost] {
         [
-            QuickActionHost(host: a, sessions: [CachedSession(id: "s1", name: "build"), CachedSession(id: "s2", name: "shell")],
+            QuickActionHost(host: a, displayName: "a", sessions: [CachedSession(id: "s1", name: "build"), CachedSession(id: "s2", name: "shell")],
                             desktopCapable: true),
-            QuickActionHost(host: b, sessions: [], desktopCapable: true),
-            QuickActionHost(host: c, sessions: [], desktopCapable: true),
+            QuickActionHost(host: b, displayName: "b", sessions: [], desktopCapable: true),
+            QuickActionHost(host: c, displayName: "c", sessions: [], desktopCapable: true),
         ]
     }
 
@@ -78,12 +78,12 @@ struct SurfaceHistoryTests {
             SurfaceRef(host: Self.a, kind: .session(id: "ended")), SurfaceRef(host: gone, kind: .session(id: "s1")),
             SurfaceRef(host: gone, kind: .desktop),
         ]
-        let hosts = [QuickActionHost(host: Self.a, sessions: [], desktopCapable: false)]
+        let hosts = [QuickActionHost(host: Self.a, displayName: "a", sessions: [], desktopCapable: false)]
         #expect(ShortcutItemBuilder.items(history: Self.history(recents), hosts: hosts).isEmpty)
     }
 
     @Test func noHistoryAndNoDesktopsGivesNoItems() {
-        let hosts = [QuickActionHost(host: Self.a, sessions: [CachedSession(id: "s1", name: "build")], desktopCapable: false)]
+        let hosts = [QuickActionHost(host: Self.a, displayName: "a", sessions: [CachedSession(id: "s1", name: "build")], desktopCapable: false)]
         #expect(ShortcutItemBuilder.items(history: SurfaceHistory(), hosts: hosts).isEmpty)
         #expect(ShortcutItemBuilder.items(history: SurfaceHistory(), hosts: []).isEmpty)
     }

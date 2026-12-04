@@ -3,6 +3,8 @@ import PorttyKit
 
 @main
 struct PorttyApp: App {
+    // Home Screen quick actions (QUICK-02): the scene delegate that receives them.
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var directory: HostDirectory
     /// One app-wide monitor; every live window's sessions get the wake (SceneRegistry).
     @State private var pathMonitor: PathMonitor?
@@ -15,7 +17,7 @@ struct PorttyApp: App {
         if ProcessInfo.processInfo.arguments.contains("-uitest-reset") { Self.resetLocalState() }
         #endif
         #if DEBUG
-        let scripted = ProcessInfo.processInfo.arguments.contains("-uitest-scripted")
+        let scripted = UITestArguments.current().contains("-uitest-scripted")
         let directory = scripted ? UITestMacs.directory() : HostDirectory.live()
         #else
         let directory = HostDirectory.live()
