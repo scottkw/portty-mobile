@@ -305,4 +305,52 @@ struct DesktopKeyboardTests {
         #expect(windowShare.allSatisfy { $0.attributes.contains(.disabled) })
         #expect(windowShare.last?.title == DesktopSessionModel.windowShareCaption)
     }
+
+    // MARK: The Mac's reported shortcuts (04-14)
+
+    private static func rights(shortcuts: String?) -> String {
+        let fields = #""control":true,"clipboard":true,"surface":true,"unlock":false,"audio":false"#
+        return event("rights", "{\(fields)\(shortcuts.map { #","shortcuts":\#($0)"# } ?? "")}")
+    }
+
+    /// HOST-SHORTCUTS-SPEC: the Ctrl+Cmd+Arrow Mac from the Phase 3 device check (plus a Lock Screen chord to prove the
+    /// alert's confirm resolves too).
+    private static let remapped = #"{"spaceLeft":{"keys":["ControlLeft","MetaLeft","ArrowLeft"],"enabled":true},"spaceRight":{"keys":["ControlLeft","MetaLeft","ArrowRight"],"enabled":true},"lockScreen":{"keys":["ControlLeft","MetaLeft","KeyL"],"enabled":true}}"#
+
+    @Test func sendKeysUsesTheMacsReportedChords() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.rights(shortcuts: Self.remapped))
+        model.sendKeys(.previousSpace)
+        model.sendKeys(.nextSpace)
+        model.sendKeys(.missionControl)
+        model.sendKeys(.lockScreen)
+        model.confirmLock()
+        #expect(Self.chords(posted) == [
+            ["ControlLeft", "MetaLeft", "ArrowLeft"], ["ControlLeft", "MetaLeft", "ArrowRight"], ["ControlLeft", "ArrowUp"],
+            ["ControlLeft", "MetaLeft", "KeyL"],
+        ])
+    }
+
+    @Test func aTurnedOffItemIsDisabledAndSendsNothing() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.rights(shortcuts: #"{"spaceLeft":{"keys":[],"enabled":false}}"#))
+        let actions = DesktopKeyRow.sendKeysMenu(model).flatMap { ($0 as? UIMenu)?.children ?? [$0] }.compactMap { $0 as? UIAction }
+        let previous = actions.first { $0.title == "Previous Space" }
+        #expect(previous?.attributes.contains(.disabled) == true)
+        #expect(previous?.subtitle == "Turned off on this Mac")
+        #expect(actions.filter { $0.title != "Previous Space" }.allSatisfy { !$0.attributes.contains(.disabled) })
+        #expect(model.isOff(.previousSpace))
+        #expect(!model.isOff(.nextSpace))
+        model.sendKeys(.previousSpace)
+        #expect(Self.chords(posted).isEmpty)
+    }
+
+    /// The map belongs to one hello: a later hello without the field puts every item back on the v2.0.1 chords.
+    @Test func aNewHelloWithoutShortcutsRestoresTheDefaults() async throws {
+        let (model, posted) = try await Self.model()
+        _ = await model.handle(Self.rights(shortcuts: Self.remapped))
+        _ = await model.handle(Self.rights(shortcuts: nil))
+        model.sendKeys(.previousSpace)
+        #expect(Self.chords(posted) == [["ControlLeft", "ArrowLeft"]])
+    }
 }

@@ -136,10 +136,11 @@ final class DesktopKeyRow: UIInputView {
     static func sendKeysMenu(_ model: DesktopSessionModel?) -> [UIMenuElement] {
         guard let model, let state = model.sendKeys else { return [] }
         func action(_ chord: SendKeysChord) -> UIAction {
-            let item = UIAction(title: chord.title, attributes: state.enabled ? [] : .disabled) { [weak model] _ in
+            let off = model.isOff(chord)
+            let item = UIAction(title: chord.title, attributes: state.enabled && !off ? [] : .disabled) { [weak model] _ in
                 model?.sendKeys(chord)
             }
-            item.subtitle = chord.subtitle
+            item.subtitle = off ? SendKeysChord.offCaption : chord.subtitle
             return item
         }
         var sections: [UIMenuElement] = [

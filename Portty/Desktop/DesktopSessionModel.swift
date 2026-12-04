@@ -586,17 +586,26 @@ final class DesktopSessionModel {
         title: "Lock This Mac", message: "The Mac will lock. To unlock it from here, you'll need the Mac's password.",
         confirm: "Lock Screen", cancel: "Don't Lock")
 
-    /// A Send Keys item: the chord at once, except Lock Screen..., which asks first.
+    /// Whether this Mac reported the item's action as turned off (its menu item is disabled with `offCaption`).
+    /// The map rides in each hello's rights, so it belongs to this connection and a hello without it restores defaults.
+    func isOff(_ chord: SendKeysChord) -> Bool { chord.resolve(rights?.shortcuts) == .off }
+
+    /// A Send Keys item: this Mac's chord at once, except Lock Screen..., which asks first. An off item sends nothing.
     func sendKeys(_ chord: SendKeysChord) {
-        guard sendKeys?.enabled == true else { return }
-        if chord == .lockScreen { confirmingLock = true } else { sendInput("chord", ["codes": chord.codes]) }
+        guard sendKeys?.enabled == true, !isOff(chord) else { return }
+        if chord == .lockScreen { confirmingLock = true } else { send(chord) }
     }
 
     /// The Lock This Mac alert's Lock Screen button. A window share never sends it, even from an alert already up.
     func confirmLock() {
         confirmingLock = false
         guard sendKeys?.enabled == true else { return }
-        sendInput("chord", ["codes": SendKeysChord.lockScreen.codes])
+        send(.lockScreen)
+    }
+
+    private func send(_ chord: SendKeysChord) {
+        guard case .send(let codes) = chord.resolve(rights?.shortcuts) else { return }
+        sendInput("chord", ["codes": codes])
     }
 
     static let unlockedByPortty = "Mac unlocked. It locks again after you disconnect."

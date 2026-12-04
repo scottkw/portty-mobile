@@ -174,17 +174,22 @@ struct DesktopSendKeysItems: View {
     var body: some View {
         let state = model.sendKeys
         Group {
-            ForEach(SendKeysChord.allCases.filter { $0 != .lockScreen }, id: \.self) { chord in
-                Button(chord.title) { model.sendKeys(chord) }
-            }
+            ForEach(SendKeysChord.allCases.filter { $0 != .lockScreen }, id: \.self) { item($0) }
             Divider()
-            Button { model.sendKeys(.lockScreen) } label: {
-                Text(SendKeysChord.lockScreen.title)
-                if let subtitle = SendKeysChord.lockScreen.subtitle { Text(subtitle) }
-            }
+            item(.lockScreen)
         }
         .disabled(state?.enabled != true)
         if let caption = state?.caption { Text(caption) }
+    }
+
+    /// An item this Mac turned off is disabled, with the caption as its second line.
+    private func item(_ chord: SendKeysChord) -> some View {
+        let off = model.isOff(chord)
+        return Button { model.sendKeys(chord) } label: {
+            Text(chord.title)
+            if let subtitle = off ? SendKeysChord.offCaption : chord.subtitle { Text(subtitle) }
+        }
+        .disabled(off)
     }
 }
 
