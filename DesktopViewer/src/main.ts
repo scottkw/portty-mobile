@@ -13,6 +13,7 @@ import { createZoom } from './stage/zoom'
 import { attachKeyCommands, createKeyInput } from './stage/keyInput'
 import { attachUnlock, unlockEvent } from './stage/unlock'
 import { createMouseInput } from './stage/mouseInput'
+import { attachHardwareKeys } from './stage/hardwareKeys'
 import { zoomedRect } from './upstream/desktopCoords'
 import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
 
@@ -222,6 +223,12 @@ inbox.onCommand('touchMode', (m) => {
 })
 inbox.onCommand('pasteToMac', (m) => chrome.pasteToMac(m.text))
 attachKeyCommands(inbox, keys)
+// Hardware keys from native's capture responder, into the mouse path's upstream instance (one held state, one heartbeat).
+attachHardwareKeys(inbox, {
+  target: mouse.keyTarget,
+  live: streaming,
+  allowInput: (notify) => chrome.allowInput(notify),
+})
 // Native's Unlock This Mac sheet: the password goes out once on the data channel, then its bytes are zeroed.
 attachUnlock(
   inbox,

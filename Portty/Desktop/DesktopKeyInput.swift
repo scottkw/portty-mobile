@@ -43,6 +43,8 @@ final class DesktopKeyInput: UIView, UIKeyInput {
             model?.keyboardUp = false
             // Nothing waits for a key that cannot come (the Mac viewer's keyboardDown).
             setModifiers(DesktopModifierState())
+            // The hardware keyboard goes back to the capture view, unless something else took the first responder.
+            DispatchQueue.main.async { [weak model] in model?.claimKeys() }
         }
         return resigned
     }

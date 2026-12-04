@@ -157,4 +157,41 @@ final class DesktopInputUITests: PorttyUITestCase {
         report("P3", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
+
+    // MARK: K3 hardware keys without capture
+
+    /// Plan 04-11: with the desktop shown in Control, the native capture responder holds the keyboard (no tap, no soft
+    /// keyboard) and each hardware key reaches the page's Mac encoder as a down and an up (dry input: nothing is sent).
+    /// The Simulator's typeKey cannot type Escape (plan 04-04 note), so Tab stands in when Escape gives nothing, and the
+    /// Escape half is a device row (plan 04-13).
+    func testK3_TypingWithoutCapture() {
+        guard openDryDesktop("K3") else { return }
+        var before = frames.count
+        app.typeKey("a", modifierFlags: [])
+        var letter = waitForFrames(["key:KeyA:d", "key:KeyA:u"], since: before, seconds: 3)
+        if !letter.contains("key:KeyA:u") {
+            // A key typed before the fake Mac's hello has put the page in Control is dropped there; the second counts.
+            before = frames.count
+            app.typeKey("a", modifierFlags: [])
+            letter = waitForFrames(["key:KeyA:d", "key:KeyA:u"], since: before)
+        }
+        let letterOK = letter.filter { $0.hasPrefix("key:") } == ["key:KeyA:d", "key:KeyA:u"]
+        before = frames.count
+        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        let escape = waitForFrames(["key:Escape:d", "key:Escape:u"], since: before, seconds: 3).filter { $0.hasPrefix("key:") }
+        var named = "Escape"
+        var namedOK = escape == ["key:Escape:d", "key:Escape:u"]
+        if escape.isEmpty {
+            named = "Tab (Escape gives nothing in the Simulator: device row)"
+            before = frames.count
+            app.typeKey(XCUIKeyboardKey.tab.rawValue, modifierFlags: [])
+            let tab = waitForFrames(["key:Tab:d", "key:Tab:u"], since: before).filter { $0.hasPrefix("key:") }
+            namedOK = tab == ["key:Tab:d", "key:Tab:u"]
+        }
+        let keyboard = app.keyboards.count > 0
+        let ok = letterOK && namedOK && !keyboard
+        let detail = "a \(letterOK ? "down and up" : "gave \(letter.joined(separator: " "))"); \(named) \(namedOK ? "down and up" : "missing"); soft keyboard \(keyboard ? "shown" : "none"); probe: \(frames.suffix(10).joined(separator: " "))"
+        report("K3", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }

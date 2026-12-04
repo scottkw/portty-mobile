@@ -130,6 +130,10 @@ final class DesktopSessionModel {
     @ObservationIgnored var post: (String) -> Void = { _ in }
     /// Shows or hides the soft keyboard; DesktopKeyInputHost sets it. Only the Keyboard toggle and the Hide key call it.
     @ObservationIgnored var setKeyboard: (Bool) -> Void = { _ in }
+    /// The hardware key handler shared by the capture view and the soft-keyboard responder (one set of held keys).
+    @ObservationIgnored let hardwareKeys = DesktopHardwareKeys()
+    /// Makes the capture view first responder when nothing else in the window holds the keyboard; its host sets it.
+    @ObservationIgnored var claimKeys: () -> Void = {}
     /// Every decoded page message, before it is handled (tests).
     @ObservationIgnored var onPageMessage: ((ViewerInbound) -> Void)?
 
@@ -203,6 +207,7 @@ final class DesktopSessionModel {
         touchMode = touchStore.mode
         let relay = DesktopSignalRelay(backend: backend)
         self.relay = relay
+        hardwareKeys.model = self
         // Both loops live as long as the model. The Mac's frames go to the page in the relay's order.
         let events = relay.events
         Task { [weak self] in
@@ -499,6 +504,15 @@ final class DesktopSessionModel {
         sendInput("key", ["code": code, "mods": mods.codes])
     }
 
+    /// A hardware key down or up for the page's Mac encoder (CONTEXT D-14). The payload may be the Mac's password typed
+    /// at its lock screen: it is posted to the page only, never logged or kept.
+    func keyEvent(code: String, key: String, down: Bool, repeat isRepeat: Bool, mods: KeyMods) {
+        sendInput("keyEvent", [
+            "code": code, "key": key, "down": down, "repeat": isRepeat, "shift": mods.shift, "ctrl": mods.ctrl,
+            "alt": mods.alt, "meta": mods.meta, "caps": mods.caps,
+        ])
+    }
+
     /// The Send Keys menus (key row, iPad toolbar, iPhone Desktop Options); nil hides them (View Only, no control right).
     var sendKeys: SendKeysAvailability? {
         let item = availability(.sendKeys)
@@ -608,7 +622,7 @@ final class DesktopSessionModel {
     /// Keys only in Control; the page's own gate also drops them while locked or not streaming.
     private func sendInput(_ name: String, _ fields: [String: Any]) {
         guard mode == .control else { return }
-        // Strings and string arrays always serialize.
+        // Strings, string arrays and booleans always serialize.
         let json = try! JSONSerialization.data(withJSONObject: fields)
         post(ViewerOutbound.command(name: name, json: String(decoding: json, as: UTF8.self)).encode())
     }

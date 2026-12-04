@@ -91,6 +91,9 @@ struct DesktopScreen: View {
             // The soft keyboard's hidden responder, behind the stage and never hit. The stage keeps the safe area,
             // so the keyboard and key row shrink it and the page re-fits the video (the Mac's resolution never changes).
             DesktopKeyInputHost(model: model).frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true)
+            // The hardware keyboard's first responder (no soft keyboard, never the web view): keys go to the Mac (D-14).
+            DesktopKeyCaptureHost(model: model, webView: web.webView)
+                .frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true)
             ViewerWebView(web: web)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(host.displayName) desktop")
