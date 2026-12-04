@@ -182,6 +182,11 @@ final class DesktopSessionModel {
 
     #if DEBUG
     private static let debugProbe = true
+    /// UI rows' dry input (`-uitest-dry-input`): the page keeps every input frame, unlock and paste back from the Mac
+    /// and reports a name-free summary instead (run rule 3).
+    let dryInput = ProcessInfo.processInfo.arguments.contains("-uitest-dry-input")
+    /// The last 40 summaries, for the DEBUG element desktop.inputProbe.
+    private(set) var inputProbes: [String] = []
     #else
     private static let debugProbe = false
     #endif
@@ -235,6 +240,9 @@ final class DesktopSessionModel {
         switch message {
         case .ready:
             post(ViewerOutbound.command(name: "init", json: Self.debugProbe ? #"{"debug":true}"# : #"{"debug":false}"#).encode())
+            #if DEBUG
+            if dryInput { post(ViewerOutbound.command(name: "testMode", json: #"{"dryInput":true}"#).encode()) }
+            #endif
             // A loaded (or reloaded) page starts in trackpad mode.
             sendTouchMode()
             // A page reloaded in the background or behind a final state (content process crash) must not stream.
@@ -425,6 +433,13 @@ final class DesktopSessionModel {
             post(ViewerOutbound.command(name: "play", json: "{}").encode())
         case .probe(let probe):
             self.probe = probe
+        #if DEBUG
+        case .inputProbe(let summary):
+            inputProbes = Array((inputProbes + [summary]).suffix(40))
+        #else
+        case .inputProbe:
+            break
+        #endif
         case .unknown:
             break
         }

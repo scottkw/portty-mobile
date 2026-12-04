@@ -33,6 +33,8 @@ export interface AbsoluteInputDeps {
   pi: PhoneInput
   zoom: Zoom
   client(): DesktopClient | null
+  /** The page's gated input send. */
+  send(msg: object, droppable?: boolean): boolean
   live(): boolean
   allowInput(notify: boolean): boolean
   ripple(x: number, y: number): void
@@ -73,7 +75,7 @@ export function createAbsoluteInput(deps: AbsoluteInputDeps): AbsoluteInput {
       const e = client()?.currentEpoch() ?? null
       if (e === null) return
       deps.onAbsolute()
-      client()?.sendInput(encodeMove(p.x, p.y, e), true)
+      deps.send(encodeMove(p.x, p.y, e), true)
     },
     up(x, y, ts) {
       dropped = false

@@ -139,6 +139,36 @@ describe('unlock: the password crosses the data channel once', () => {
   })
 })
 
+describe('unlock: DEBUG dry input', () => {
+  it('dryUnlockSendsNothing: sendUnlock is never called, the probe gets unlock, nothing typed reaches native', async () => {
+    await loadPage()
+    const encode = await import('../../upstream/unlockSecret')
+    const zero = vi.spyOn(encode, 'zeroBytes')
+    receive(cmd('init', { debug: true }))
+    receive(cmd('testMode', { dryInput: true }))
+    receive(cmd('unlock', { password: FAKE }))
+    expect(client.sent.length).toBe(0)
+    // The encoded bytes were still zeroed.
+    expect(zero).toHaveBeenCalledTimes(1)
+    expect(zero.mock.calls[0][0].every((b: number) => b === 0)).toBe(true)
+    const probes = raw
+      .map((s) => JSON.parse(s) as { e?: string; d?: { s?: string } })
+      .filter((m) => m.e === 'inputProbe')
+    expect(probes.map((m) => m.d?.s)).toEqual(['unlock'])
+    expect(unlockEvents().map((m) => m.d)).toEqual([
+      { state: 'error', failures: 0, waitMs: 0, reason: '', byPortty: false },
+    ])
+    expect(raw.some((s) => s.includes(FAKE) || s.includes('fake-pw'))).toBe(false)
+  })
+
+  it('testMode without a debug init leaves unlock sending', async () => {
+    await loadPage()
+    receive(cmd('testMode', { dryInput: true }))
+    receive(cmd('unlock', { password: FAKE }))
+    expect(client.sent.length).toBe(1)
+  })
+})
+
 describe('unlock: the Mac unlock progress goes to native', () => {
   it('each unlock message is an unlock event with only the protocol fields', async () => {
     await loadPage()

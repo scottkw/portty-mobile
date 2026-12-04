@@ -122,6 +122,16 @@ struct ViewerEventTests {
             == .clip(op: .paste, outcome: .failed, text: nil))
     }
 
+    @Test func inputProbeKeepsOnlyAShortNameFreeSummary() throws {
+        for summary in ["move", "btn:0:d", "key:KeyA:u", "text:12", "unlock", "paste", "hb", String(repeating: "a", count: 64)] {
+            #expect(try ViewerEvent.decode(name: "inputProbe", json: #"{"s":"\#(summary)"}"#) == .inputProbe(summary))
+        }
+        for json in [#"{"s":""}"#, #"{"s":3}"#, "{}", #"{"s":"key a"}"#, #"{"s":"text:héllo"}"#, #"{"s":"a/b"}"#,
+                     #"{"s":"\#(String(repeating: "a", count: 65))"}"#] {
+            #expect(throws: ViewerBridgeError.malformed) { try ViewerEvent.decode(name: "inputProbe", json: json) }
+        }
+    }
+
     @Test func unknownNameIsIgnoredNotRejected() throws {
         #expect(try ViewerEvent.decode(name: "preview", json: #"{"x":1}"#) == .unknown("preview"))
     }

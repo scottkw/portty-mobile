@@ -153,6 +153,8 @@ export interface TrackpadInputDeps {
   /** The stage's zoom: pinch and two-finger double-tap drive it, and every coordinate goes through it. */
   zoom: Zoom
   client(): DesktopClient | null
+  /** The page's one input send (dry-input aware); every frame from touch, Pencil and keys goes through it. */
+  send(msg: object, droppable?: boolean): boolean
   /** The current client is streaming; otherwise input is paused with no ripple and no notice. */
   live(): boolean
   /** The page's gate: false in View Only or while the Mac is locked, posting that notice when `notify`. */
@@ -179,6 +181,8 @@ export interface TrackpadInput {
   abs: AbsoluteInput
   /** The phone input itself, for native's keys (keyInput.ts) on the same release state. */
   pi: PhoneInput
+  /** Something absolute (a mouse) was sent: the view stops following the Mac pointer until the next relative move. */
+  absolute(): void
 }
 
 // What one finger does: penDirect's own in direct mode.
@@ -195,7 +199,7 @@ const ONE_FINGER = new Set<FingerIntent['kind']>([
 export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
   const { zoom, client, win } = deps
   const pi = createPhoneInput({
-    sendInput: (msg, droppable) => client()?.sendInput(msg, droppable) ?? false,
+    sendInput: deps.send,
     epoch: () => client()?.currentEpoch() ?? null,
     now: () => performance.now(),
     setInterval: (fn, ms) => win.setInterval(fn, ms),
@@ -255,6 +259,7 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
     pi,
     zoom,
     client,
+    send: deps.send,
     live: deps.live,
     allowInput: deps.allowInput,
     ripple: deps.ripple,
@@ -342,5 +347,8 @@ export function createTrackpadInput(deps: TrackpadInputDeps): TrackpadInput {
     },
     abs,
     pi,
+    absolute: () => {
+      followPointer = false
+    },
   }
 }

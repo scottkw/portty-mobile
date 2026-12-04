@@ -50,6 +50,8 @@ export function createChrome(
   video: HTMLVideoElement,
   fire: (m: PageMessage) => void,
   client: () => DesktopClient | null,
+  /** DEBUG dry input: Paste to Mac never reaches the client; the probe gets `paste` and the paste reports failed. */
+  dry: () => boolean = () => false,
 ): Chrome {
   let audio = false
   // View Only until native says Control, which it does only after a hello that grants it.
@@ -165,6 +167,10 @@ export function createChrome(
     copyFromMac: () => transfer('copy', (c) => c.copyFromMac()),
     pasteToMac: (text) => {
       if (viewOnly || typeof text !== 'string') return clip('paste', 'failed')
+      if (dry()) {
+        fire({ t: 'event', e: 'inputProbe', d: { s: 'paste' } })
+        return clip('paste', 'failed')
+      }
       transfer('paste', (c) => c.pasteToMac(text))
     },
   }

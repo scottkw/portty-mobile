@@ -186,6 +186,8 @@ public enum ViewerEvent: Sendable, Equatable {
     /// The stage's local zoom changed: `scale` 1 to 5 (clamped here), `fit` when a fit set it.
     case zoom(scale: Double, fit: Bool)
     case probe(ViewerProbe)
+    /// DEBUG dry input only: a name-free summary of one frame the page kept back (`move`, `btn:0:d`, `key:KeyA:u`...).
+    case inputProbe(String)
     /// An event name this build does not handle. Ignored; its payload is never kept or logged.
     case unknown(String)
 
@@ -258,6 +260,12 @@ public enum ViewerEvent: Sendable, Equatable {
                 waitMs: ViewerInbound.integer(fields["waitMs"]) ?? 0,
                 reason: (fields["reason"] as? String).flatMap(UnlockStatus.Reason.init) ?? .none,
                 byPortty: fields["byPortty"] == nil ? false : try bool(fields["byPortty"])))
+        case "inputProbe":
+            // At most 64 characters of letters, digits and `:._-`; anything else is dropped.
+            guard let summary = fields["s"] as? String, (1...64).contains(summary.count),
+                  summary.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ":._-".contains($0)) })
+            else { throw .malformed }
+            return .inputProbe(summary)
         case "probe":
             guard let probe = try? JSONDecoder().decode(ViewerProbe.self, from: data) else { throw .malformed }
             return .probe(probe)

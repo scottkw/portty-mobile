@@ -16,8 +16,14 @@ export function unlockEvent(m: DesktopUnlockMsg): PageMessage {
 // The Mac panel shows a send that could not go out with the same line as the Mac's own error state.
 const NOT_SENT: DesktopUnlockMsg = { state: 'error', failures: 0, waitMs: 0, reason: '', byPortty: false }
 
-/** Registers native's `unlock` {password} command. */
-export function attachUnlock(inbox: Inbox, client: () => DesktopClient | null, fire: (m: PageMessage) => void) {
+/** Registers native's `unlock` {password} command. In DEBUG dry input (`dry()`) nothing is sent: the bytes are still
+ * zeroed, the probe gets `unlock` (no length) and native hears the usual could-not-send. */
+export function attachUnlock(
+  inbox: Inbox,
+  client: () => DesktopClient | null,
+  fire: (m: PageMessage) => void,
+  dry: () => boolean = () => false,
+) {
   inbox.onCommand('unlock', (m) => {
     const text = m.password
     // Off the parsed command at once; the local is the only reference left, and it ends with this call.
@@ -26,10 +32,11 @@ export function attachUnlock(inbox: Inbox, client: () => DesktopClient | null, f
     const bytes = encodeUnlock(text)
     let sent: boolean
     try {
-      sent = client()?.sendUnlock(bytes) ?? false
+      sent = dry() ? false : (client()?.sendUnlock(bytes) ?? false)
     } finally {
       zeroBytes(bytes)
     }
+    if (dry()) fire({ t: 'event', e: 'inputProbe', d: { s: 'unlock' } })
     if (!sent) fire(unlockEvent(NOT_SENT))
   })
 }

@@ -112,6 +112,17 @@ struct DesktopScreen: View {
             if let final = presentation.finalContent {
                 DesktopFinalView(content: final, perform: perform)
             }
+            #if DEBUG
+            if model.dryInput {
+                // UI rows check this exists (dry input is on) before they touch the stage, then read the frames kept back.
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel("Input probe")
+                    .accessibilityValue(model.inputProbes.joined(separator: " "))
+                    .accessibilityIdentifier("desktop.inputProbe")
+                    .allowsHitTesting(false)
+            }
+            #endif
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Hides the unlock sheet and the Mac's screen from the app-switcher snapshot (D-22).

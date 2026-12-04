@@ -258,13 +258,16 @@ describe('touch: trackpad input', () => {
     expect(client.wire).toEqual([])
   })
 
-  it('a mouse produces nothing here', async () => {
+  it('a mouse never drives the trackpad: it clicks where it points, not at the Mac pointer', async () => {
     await loadPage()
-    ptr('pointerdown', 8, 100, 100, 'mouse')
+    ptr('pointerdown', 8, 100, 100, 'mouse', 1)
     ptr('pointerup', 8, 100, 100, 'mouse')
     vi.advanceTimersByTime(1000)
-    expect(client.wire).toEqual([])
-    expect(ripples()).toBe(0)
+    const frames = client.wire.map((s) => JSON.parse(s) as { t: string; x?: number; y?: number })
+    expect(frames.map((f) => [f.t, f.x, f.y])).toEqual([
+      ['btn', 0.25, 0.25],
+      ['btn', 0.25, 0.25],
+    ])
   })
 })
 

@@ -62,3 +62,30 @@ export function createStage(doc: Document, onPicture: (on: boolean) => void): St
     },
   }
 }
+
+/** Where the stage's pointer input goes: mouse pointers and wheel to the mouse path (touch and pen have their own). */
+export interface MouseRoute {
+  routePointer(e: PointerEvent): void
+  routeWheel(e: WheelEvent): void
+}
+
+/** The stage's pointer router: pointerType mouse events and every wheel go to `mouse`; the touch and Pencil adapters
+ * listen on the stage for their own pointer types. It listens on the stage's document, because WebKit may target a mouse
+ * press at <html> rather than the video under it, and only while the stage is in that document. The page's own context
+ * menu is always prevented. */
+export function attachMouseRouter(stage: HTMLElement, mouse: MouseRoute): void {
+  const doc = stage.ownerDocument
+  const route = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && stage.isConnected) mouse.routePointer(e)
+  }
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
+    doc.addEventListener(type, route as EventListener)
+  doc.addEventListener(
+    'wheel',
+    (e) => {
+      if (stage.isConnected) mouse.routeWheel(e)
+    },
+    { passive: false },
+  )
+  doc.addEventListener('contextmenu', (e) => e.preventDefault())
+}

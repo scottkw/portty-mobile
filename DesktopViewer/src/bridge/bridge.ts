@@ -17,7 +17,9 @@
  *   set it; at most once per tenth of a step while pinching),
  *   unlock {state,failures,waitMs,reason,byPortty} (the Mac's unlock progress, enums and integers only; state error also
  *   when the page could not send the unlock message),
- *   probe {secure,rtc,h264,frames} (only after init with debug)
+ *   probe {secure,rtc,h264,frames} (only after init with debug),
+ *   inputProbe {s} (DEBUG dry input only: a name-free frame summary: move, rmove, btn:{b}:d|u, wheel, key:{code}:d|u,
+ *   hb, release, text:{length}, unlock, paste; never text content)
  * Native to page, window.porttyBridge.receive(json):
  *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}  {v:1,t:"cmd",c:"play"}
  *   {v:1,t:"cmd",c:"wake",reason:"external"}  {v:1,t:"cmd",c:"suspend"}  {v:1,t:"cmd",c:"resume"}
@@ -29,6 +31,10 @@
  *   key row and Send Keys; mods are the armed "ControlLeft"|"AltLeft"|"MetaLeft", codes are KeyboardEvent codes)
  *   {v:1,t:"cmd",c:"unlock",password} (the Unlock This Mac sheet: sent once on the data channel as 0x01 + UTF-8, never
  *   stored, logged or echoed; the page zeroes the bytes)
+ *   {v:1,t:"cmd",c:"testMode",dryInput} (honoured only after a debug init: no input, unlock or paste leaves the page)
+ *   {v:1,t:"cmd",c:"secondaryClick",x,y} (the native pointer layer's right click at a stage point)
+ *   {v:1,t:"cmd",c:"zoomGesture",phase:"began"|"changed"|"ended",scale,x,y} (a trackpad pinch: scale relative to its
+ *   start, anchored at the stage point; never gated by View Only)
  *
  * `frame` and `text` are protocol JSON relayed untouched. No message carries a capability, a URL or console
  * output: the page never learns where the Mac is (CONTEXT D-06, D-23). `n` is the transport generation;
@@ -89,6 +95,7 @@ export type PageMessage =
       d: { state: UnlockStateName; failures: number; waitMs: number; reason: UnlockReason; byPortty: boolean }
     }
   | { t: 'event'; e: 'probe'; d: Probe }
+  | { t: 'event'; e: 'inputProbe'; d: { s: string } }
 
 /** Sends one message to native and resolves with native's reply. */
 export type Post = (m: PageMessage) => Promise<unknown>

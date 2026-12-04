@@ -5,13 +5,15 @@
  */
 import { createDesktopClient, type DesktopClient } from './upstream/desktopClient'
 import { LOCAL_NETWORK_MS, realClock, watchLocalNetwork } from './upstream/peerDesktop'
-import { createStage } from './stage/stage'
+import { attachMouseRouter, createStage } from './stage/stage'
 import { createChrome } from './stage/chrome'
 import { attachPointerTrackpad, createTrackpadInput, realClock as fingerClock } from './stage/pointerTrackpad'
 import { attachPenDirect, type TouchMode } from './stage/penDirect'
 import { createZoom } from './stage/zoom'
 import { attachKeyCommands, createKeyInput } from './stage/keyInput'
 import { attachUnlock, unlockEvent } from './stage/unlock'
+import { createMouseInput } from './stage/mouseInput'
+import { zoomedRect } from './upstream/desktopCoords'
 import { askBeforeRedial, askCheck, bridgeTransport, createInbox, nativePost, type PageMessage } from './bridge/bridge'
 
 const post = nativePost(window)
@@ -20,7 +22,18 @@ const inbox = createInbox()
 window.porttyBridge = { receive: inbox.receive }
 
 const stage = createStage(document, (on) => fire({ t: 'event', e: 'picture', d: { on } }))
-const chrome = createChrome(document, stage.video, fire, () => client)
+
+// DEBUG dry input (-uitest-dry-input): set only by a testMode command after a debug init. No input frame, unlock or
+// paste then leaves the page; each reports a name-free summary to native instead (run rule 3, RESEARCH Q5).
+let debug = false
+let dry = false
+const chrome = createChrome(
+  document,
+  stage.video,
+  fire,
+  () => client,
+  () => dry,
+)
 
 let pc: RTCPeerConnection | null = null
 // The transport generation runs across clients, so a stopped client's late messages never match the current one.
@@ -33,12 +46,32 @@ let live = false
 // Desktop Options > Touch, sent by native after every ready and hello; the page starts in trackpad mode.
 let touchMode: TouchMode = 'trackpad'
 
+/** A frame's name-free summary for the dry-input probe: never text content. */
+function summary(m: { t?: unknown; b?: unknown; d?: unknown; code?: unknown; s?: unknown }): string {
+  const ud = m.d ? 'd' : 'u'
+  if (m.t === 'btn') return `btn:${m.b}:${ud}`
+  if (m.t === 'key') return `key:${m.code}:${ud}`
+  if (m.t === 'text') return `text:${typeof m.s === 'string' ? m.s.length : 0}`
+  return String(m.t)
+}
+/** The page's one input send: touch, Pencil, keys and mouse all reach it behind their own live and allowInput gate. */
+const send = (msg: object, droppable?: boolean): boolean => {
+  if (!dry) return client?.sendInput(msg, droppable) ?? false
+  fire({ t: 'event', e: 'inputProbe', d: { s: summary(msg) } })
+  // As if sent, so the encoders keep their normal held-button state.
+  return true
+}
+// Fake Macs never stream, so dry input also stands in for a picture (streaming, epoch 1, the whole stage as the picture):
+// UI rows reach the encoders with nothing sent.
+const streaming = () => live || dry
+
 // Fingers and Pencil on the stage become the Mac's input, encoded here and sent on the client's data channel.
 const zoom = createZoom(stage.video, (scale, fit) => fire({ t: 'event', e: 'zoom', d: { scale, fit } }), window)
 const touch = createTrackpadInput({
   zoom,
   client: () => client,
-  live: () => live,
+  send,
+  live: streaming,
   allowInput: (notify) => chrome.allowInput(notify),
   ripple: stage.ripple,
   direct: () => touchMode === 'direct',
@@ -47,11 +80,30 @@ const touch = createTrackpadInput({
 })
 const pen = attachPenDirect(stage.video, touch.abs, () => touchMode === 'direct', fingerClock)
 attachPointerTrackpad(stage.video, touch.onIntent, fingerClock, pen.penDown)
+// A mouse or trackpad pointer: always absolute, through the Mac viewer's own encoder (CONTEXT D-16). The one instance
+// also carries the hardware-key path's target (plan 04-11).
+const mouse = createMouseInput(stage.video, {
+  send,
+  getRect: () => {
+    const r = zoomedRect(zoom.rect1x(), zoom.state)
+    return dry && r.width <= 0 ? { x: 0, y: 0, width: stage.video.clientWidth, height: stage.video.clientHeight } : r
+  },
+  getEpoch: () => client?.currentEpoch() ?? (dry ? 1 : null),
+  live: streaming,
+  allowInput: (notify) => chrome.allowInput(notify),
+  ripple: stage.ripple,
+  onAbsolute: () => touch.absolute(),
+  win: window,
+  doc: document,
+})
+attachMouseRouter(stage.video, mouse)
 // Native's soft keyboard, key row and Send Keys: encoded here, behind the same gate as touch.
-const keys = createKeyInput({ pi: touch.pi, live: () => live, allowInput: (notify) => chrome.allowInput(notify) })
+const keys = createKeyInput({ pi: touch.pi, live: streaming, allowInput: (notify) => chrome.allowInput(notify) })
 /** View Only, a lock or a lost stream under a held button lets go of it. */
 const gateChanged = () => {
-  if (!live || !chrome.allowInput(false)) touch.release()
+  const allowed = chrome.allowInput(false)
+  if (!streaming() || !allowed) touch.release()
+  mouse.gate(streaming(), allowed)
 }
 
 /** A new client: stop() is final, so every resume builds one (RESEARCH Pattern 6). The client owns redial and wake. */
@@ -171,7 +223,30 @@ inbox.onCommand('touchMode', (m) => {
 inbox.onCommand('pasteToMac', (m) => chrome.pasteToMac(m.text))
 attachKeyCommands(inbox, keys)
 // Native's Unlock This Mac sheet: the password goes out once on the data channel, then its bytes are zeroed.
-attachUnlock(inbox, () => client, fire)
+attachUnlock(
+  inbox,
+  () => client,
+  fire,
+  () => dry,
+)
+/** A native stage point: both numbers finite, clamped to the stage; null otherwise. */
+const stagePoint = (x: unknown, y: unknown) => {
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null
+  const clamp = (v: number, max: number) => Math.min(Math.max(v, 0), max)
+  return { x: clamp(x, stage.video.clientWidth), y: clamp(y, stage.video.clientHeight) }
+}
+// The native pointer layer: a secondary click (WebKit's own is dropped, so it is sent once) and a trackpad pinch, which
+// drives the same local zoom as a touch pinch and so works in View Only (CONTEXT D-16, D-17).
+inbox.onCommand('secondaryClick', (m) => {
+  const p = stagePoint(m.x, m.y)
+  if (p) mouse.secondaryClick(p.x, p.y)
+})
+inbox.onCommand('zoomGesture', (m) => {
+  const p = stagePoint(m.x, m.y)
+  if (!p || typeof m.scale !== 'number' || !Number.isFinite(m.scale) || m.scale <= 0) return
+  if (m.phase === 'began' || m.phase === 'changed') zoom.pinch(m.scale, p.x, p.y)
+  else if (m.phase === 'ended') zoom.pinchEnd()
+})
 // Native's foreground and network signals; the page keeps its own visibilitychange, pageshow and online sources.
 inbox.onCommand('wake', () => client?.wake('external'))
 // Background: stop the client, which closes the peer connection, so the Mac's encoder stops.
@@ -190,6 +265,7 @@ inbox.onCommand('resume', () => {
 let probeTimer: ReturnType<typeof setInterval> | null = null
 inbox.onCommand('init', (m) => {
   if (m.debug !== true || probeTimer !== null) return
+  debug = true
   const h264 =
     typeof RTCRtpReceiver !== 'undefined' &&
     !!RTCRtpReceiver.getCapabilities?.('video')?.codecs.some((c) => c.mimeType.toLowerCase() === 'video/h264')
@@ -208,6 +284,13 @@ inbox.onCommand('init', (m) => {
       d: { secure: window.isSecureContext, rtc: typeof RTCPeerConnection === 'function', h264, frames },
     })
   }, 1000)
+})
+
+// DEBUG only: honoured after a debug init, never before (a Release build's native never sends debug true).
+inbox.onCommand('testMode', (m) => {
+  if (!debug || m.dryInput !== true) return
+  dry = true
+  gateChanged()
 })
 
 fire({ t: 'ready' })
