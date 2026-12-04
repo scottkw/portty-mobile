@@ -5,6 +5,7 @@ import SwiftUI
 /// text is plain `Text` only, never a link or an action (T-04-07).
 struct ActivityBanner: View {
     var center = ActivityCenter.shared
+    @Environment(WorkspaceModel.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -31,9 +32,10 @@ struct ActivityBanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture { center.dismiss(id: content.id) }
+            .onTapGesture { center.activate(content, in: workspace) }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { center.activate(content, in: workspace) }
             Button { center.dismiss(id: content.id) } label: {
                 Image(systemName: "xmark").frame(width: 44, height: 44)
             }

@@ -43,31 +43,27 @@ struct ActivityRulesTests {
     }
 
     @Test func progressBannersOnlyOnStateChanges() {
+        let steps: [(ProgressState, Int?, ActivityKind?)] = [
+            (.set, 10, .progressStarted), (.set, 20, nil), (.set, 30, nil),
+            (.set, 100, .progressComplete), (.set, 100, nil), (.remove, nil, nil),
+            (.indeterminate, nil, .progressStarted), (.error, 50, .progressError(percent: 50)), (.error, 60, nil),
+            (.pause, nil, .progressPaused(percent: nil)), (.set, 70, nil), (.pause, 70, .progressPaused(percent: 70)),
+            (.remove, nil, nil), (.set, 5, .progressStarted),
+        ]
         var rule = ProgressBannerRule()
-        #expect(rule.next(.set, percent: 10) == .progressStarted)
-        #expect(rule.next(.set, percent: 20) == nil)
-        #expect(rule.next(.set, percent: 30) == nil)
-        #expect(rule.next(.set, percent: 100) == .progressComplete)
-        #expect(rule.next(.set, percent: 100) == nil)
-        #expect(rule.next(.remove, percent: nil) == nil)
-        #expect(rule.next(.indeterminate, percent: nil) == .progressStarted)
-        #expect(rule.next(.error, percent: 50) == .progressError(percent: 50))
-        #expect(rule.next(.error, percent: 60) == nil)
-        #expect(rule.next(.pause, percent: nil) == .progressPaused(percent: nil))
-        #expect(rule.next(.set, percent: 70) == nil)
-        #expect(rule.next(.pause, percent: 70) == .progressPaused(percent: 70))
-        #expect(rule.next(.remove, percent: nil) == nil)
-        #expect(rule.next(.set, percent: 5) == .progressStarted)
+        for (index, (state, percent, expected)) in steps.enumerated() {
+            let kind = rule.next(state, percent: percent)
+            #expect(kind == expected, "step \(index)")
+        }
     }
 
     @Test func bellsCoalescePerSessionFor5Seconds() {
-        var bells = BellCoalescer<String>()
         let t0 = ContinuousClock.now
-        #expect(bells.shouldPost("a", at: t0))
-        #expect(!bells.shouldPost("a", at: t0.advanced(by: .seconds(1))))
-        #expect(!bells.shouldPost("a", at: t0.advanced(by: .seconds(4.9))))
-        #expect(bells.shouldPost("b", at: t0.advanced(by: .seconds(2))))
-        #expect(bells.shouldPost("a", at: t0.advanced(by: .seconds(5))))
-        #expect(!bells.shouldPost("b", at: t0.advanced(by: .seconds(6))))
+        let steps: [(String, Double, Bool)] = [("a", 0, true), ("a", 1, false), ("a", 4.9, false), ("b", 2, true), ("a", 5, true), ("b", 6, false)]
+        var bells = BellCoalescer<String>()
+        for (key, seconds, expected) in steps {
+            let posted = bells.shouldPost(key, at: t0.advanced(by: .seconds(seconds)))
+            #expect(posted == expected, "\(key) at \(seconds) s")
+        }
     }
 }

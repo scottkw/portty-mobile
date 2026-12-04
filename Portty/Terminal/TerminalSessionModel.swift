@@ -63,6 +63,9 @@ final class TerminalSessionModel: TerminalViewDelegate {
     @ObservationIgnored private let activity: ActivityCenter
     /// When the relay last opened; activity just after it is the replay of history, not news.
     @ObservationIgnored private var liveSince: ContinuousClock.Instant?
+    @ObservationIgnored private var progressRule = ProgressBannerRule()
+    /// Keeps the OSC 9 observation alive for the model's life.
+    @ObservationIgnored private var oscObservation: TerminalOscObservation?
     @ObservationIgnored private let outbound = AsyncStream<Outbound>.makeStream()
 
     private enum Outbound: Sendable {
@@ -114,6 +117,14 @@ final class TerminalSessionModel: TerminalViewDelegate {
         }
         container.onPinchProgress = { [weak self] size in self?.pinchHUD = size.map { "\($0) pt" } }
         container.onPinchEnded = { [weak self] size in self?.pinchEnded(fontSize: size) }
+        // Passive: SwiftTerm still draws its own 9;4 progress bar (RESEARCH Q3, Pattern 5).
+        oscObservation = terminalView.observeOscEvents(codes: [9]) { [weak self] event in
+            let payload = event.payload
+            Task { @MainActor in
+                guard let self, self.acceptsActivity else { return }
+                self.handleOSC9(payload)
+            }
+        }
 
         // Both loops live as long as the model: cancelling a task that iterates an AsyncStream ends the stream, and
         // the same model is reopened from the session store.
@@ -322,6 +333,21 @@ final class TerminalSessionModel: TerminalViewDelegate {
     private var acceptsActivity: Bool {
         guard status == .live, let liveSince else { return false }
         return ContinuousClock.now - liveSince >= Self.replayGrace
+    }
+
+    /// An OSC 9 payload: a program message, or a progress report that shows a banner only on a state change.
+    func handleOSC9(_ payload: [UInt8]) {
+        let kind: ActivityKind?
+        switch OSC9Payload.classify(payload) {
+        case .text(let raw):
+            let text = ActivityText.sanitize(raw)
+            kind = text.isEmpty ? nil : .message(text)
+        case .progress(let state, let percent):
+            kind = progressRule.next(state, percent: percent)
+        case .ignored:
+            kind = nil
+        }
+        if let kind { activity.post(surface: surface, sessionName: route.sessionName, kind: kind) }
     }
 
     private func postActivity(_ kind: ActivityKind) {

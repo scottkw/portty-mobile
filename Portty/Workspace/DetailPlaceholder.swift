@@ -17,5 +17,9 @@ struct DetailPlaceholder: View {
                 : "Add a Mac in the list first. Then choose a session or desktop here.")
         }
         .accessibilityIdentifier("workspace.placeholder")
+        // Banners from sessions open in other windows still show here (CONTEXT D-21).
+        .overlay(alignment: .top) {
+            ActivityBanner().padding(.top, 8).padding(.horizontal, 16)
+        }
     }
 }
