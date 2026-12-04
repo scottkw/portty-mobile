@@ -450,6 +450,22 @@ final class DesktopSessionModel {
         post(ViewerOutbound.command(name: soundOn ? "mute" : "unmute", json: "{}").encode())
     }
 
+    /// The native pointer layer's right click at a stage point. The page gates it (View Only and a locked Mac show their
+    /// notice), so it is posted in every mode.
+    func secondaryClick(at point: CGPoint) {
+        post(ViewerOutbound.command(name: "secondaryClick", json: #"{"x":\#(Double(point.x)),"y":\#(Double(point.y))}"#).encode())
+    }
+
+    enum ZoomPhase: String {
+        case began, changed, ended
+    }
+
+    /// A trackpad pinch from the native pointer layer: the page zooms as for a touch pinch, in View Only too (D-17).
+    func zoomGesture(phase: ZoomPhase, scale: CGFloat, at point: CGPoint) {
+        let json = #"{"phase":"\#(phase.rawValue)","scale":\#(Double(scale)),"x":\#(Double(point.x)),"y":\#(Double(point.y))}"#
+        post(ViewerOutbound.command(name: "zoomGesture", json: json).encode())
+    }
+
     /// Desktop Options > Fit to Screen: the page animates to 1x and answers with a zoom event.
     func fitToScreen() {
         post(ViewerOutbound.command(name: "fit", json: "{}").encode())

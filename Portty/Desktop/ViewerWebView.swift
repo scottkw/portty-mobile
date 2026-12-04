@@ -6,7 +6,7 @@ import WebKit
 /// app-owned origin that is never the Mac's (CONTEXT D-03, DESK-13). The page reaches the Mac only through the bridge
 /// handler "portty"; signalling is native's and media is the page's own RTCPeerConnection (D-02, D-05).
 @MainActor
-final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
     /// A reserved host (.invalid never resolves), so the page is not same-origin with any Mac.
     static let baseURL = URL(string: "https://viewer.portty.invalid/")!
 
@@ -14,6 +14,8 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     private weak var model: DesktopSessionModel?
     /// Set before each load of the page; the one navigation it allows clears it.
     private var loadPending = false
+    /// Secondary click and trackpad pinch, installed once on this host's view (it moves with it between containers).
+    private var pointer: DesktopPointerLayer?
 
     private static let log = Logger(subsystem: "app.portty.mobile", category: "desktop")
 
@@ -30,6 +32,7 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         // Retained strongly by the content controller: tearDown() removes it (RESEARCH Pitfall 15).
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "portty")
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.isScrollEnabled = false
@@ -41,6 +44,7 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         webView.isInspectable = true
         #endif
         model.post = { [weak self] json in self?.deliver(json) }
+        pointer = DesktopPointerLayer(view: webView, model: model)
         loadPage()
     }
 
@@ -48,6 +52,7 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     func tearDown() {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "portty", contentWorld: .page)
         webView.navigationDelegate = nil
+        webView.uiDelegate = nil
         webView.stopLoading()
         webView.loadHTMLString("", baseURL: nil)
     }
@@ -82,6 +87,14 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         }
         loadPending = false
         return .allow
+    }
+
+    /// No long-press or secondary-click menu over the stage: the native pointer layer sends the right click.
+    func webView(
+        _ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+        completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void
+    ) {
+        completionHandler(nil)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

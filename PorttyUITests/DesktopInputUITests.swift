@@ -99,4 +99,62 @@ final class DesktopInputUITests: PorttyUITestCase {
         }
         judge("P1", got.contains("move") && !viaTouch(got), got, how)
     }
+
+    // MARK: P2 click and right click
+
+    /// No context menu of any kind over the stage.
+    private var menuShown: Bool { app.menus.count > 0 || app.menuItems.count > 0 }
+
+    /// The right click is the native pointer layer's (a secondary-button tap recognizer) and runs in the Simulator. The
+    /// Simulator's click() gives the page a mouse press with no location (clientX and clientY -1, aimed at <html>) and a
+    /// touch tap (probe run 2026-12-04): the page rightly drops a press off the picture, so with no frame at all the left
+    /// click half is a device row (plan 04-13). Any partial left-click frames fail the row.
+    func testP2_ClickAndRightClick() throws {
+        guard openDryDesktop("P2") else { return }
+        var before = frames.count
+        point(0.25, 0.8).click()
+        let click = waitForFrames(["btn:0:d", "btn:0:u"], since: before, seconds: 3).filter { $0.hasPrefix("btn") }
+        before = frames.count
+        point(0.3, 0.8).rightClick()
+        let right = waitForFrames(["btn:2:d", "btn:2:u"], since: before, seconds: 3)
+        sleep(1)
+        let menu = menuShown
+        let rightOnce = Array(frames.dropFirst(before)).filter { $0.hasPrefix("btn") } == ["btn:2:d", "btn:2:u"]
+        let clickOK = click == ["btn:0:d", "btn:0:u"]
+        let clickDevice = click.isEmpty
+        let ok = (clickOK || clickDevice) && rightOnce && !menu
+        let clickText = clickOK ? "click btn 0 down and up" : clickDevice
+            ? "click: the Simulator's press has no location, dropped by the page (device row)"
+            : "click gave \(click.joined(separator: " "))"
+        let detail = "\(clickText); right click \(rightOnce ? "btn 2 down and up once (native layer)" : "not once: \(right.joined(separator: " "))"); menu \(menu ? "shown" : "none")"
+        report("P2", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    // MARK: P3 scroll and drag
+
+    /// The Simulator's scroll gesture gives the page one mouse pointermove and no wheel, and its press-and-drag gives a
+    /// location-less press and touch moves (probe run 2026-12-04). With neither a wheel nor any button frame the row is a
+    /// device row (skipped, reported "device"); any partial frames (a press without its release) fail it.
+    func testP3_ScrollAndDrag() throws {
+        guard openDryDesktop("P3") else { return }
+        var before = frames.count
+        point(0.3, 0.75).scroll(byDeltaX: 0, deltaY: -120)
+        let scroll = waitForFrames(["wheel"], since: before, seconds: 3)
+        before = frames.count
+        point(0.2, 0.8).click(forDuration: 0.3, thenDragTo: point(0.35, 0.7))
+        let drag = waitForFrames(["btn:0:d", "move", "btn:0:u"], since: before, seconds: 3)
+        let wheel = scroll.contains("wheel")
+        let buttons = drag.filter { $0.hasPrefix("btn") }
+        let down = drag.firstIndex(of: "btn:0:d"), up = drag.lastIndex(of: "btn:0:u")
+        let dragOK = buttons == ["btn:0:d", "btn:0:u"] && down! < up! && drag[down!..<up!].contains("move")
+        let detail = "scroll \(wheel ? "gave wheel" : "gave no wheel (\(scroll.joined(separator: " ")))"); drag \(dragOK ? "btn 0 down, move, btn 0 up" : "gave \(drag.isEmpty ? "nothing" : drag.joined(separator: " "))")"
+        if !wheel && buttons.isEmpty {
+            report("P3", "device", "XCUITest gives no wheel and no located press in the Simulator; \(detail)")
+            throw XCTSkip("P3 is a device row: \(detail)")
+        }
+        let ok = wheel && dragOK
+        report("P3", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }
