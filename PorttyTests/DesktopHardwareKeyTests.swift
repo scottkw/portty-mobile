@@ -350,8 +350,11 @@ struct DesktopHardwareKeyTests {
         #expect(!posted.all.contains { $0["c"] as? String == "text" })
     }
 
+    /// WebKit's own views hold the keyboard (the capture view inside the web view does not count).
     private static func webViewHoldsKeys(_ web: UIView) -> Bool {
-        func walk(_ view: UIView) -> Bool { view.isFirstResponder || view.subviews.contains(where: walk) }
+        func walk(_ view: UIView) -> Bool {
+            !(view is DesktopKeyCaptureView) && (view.isFirstResponder || view.subviews.contains(where: walk))
+        }
         return walk(web)
     }
 
@@ -372,8 +375,9 @@ struct DesktopHardwareKeyTests {
         model.claimKeys = { [weak capture] in capture?.claim() }
         let input = DesktopKeyInput(model: model)
         model.setKeyboard = { [weak input] up in _ = up ? input?.becomeFirstResponder() : input?.resignFirstResponder() }
+        // As ViewerWebHost installs it: inside the web view.
+        web.addSubview(capture)
         window.addSubview(web)
-        window.addSubview(capture)
         window.addSubview(input)
         window.makeKeyAndVisible()
         defer { window.isHidden = true }

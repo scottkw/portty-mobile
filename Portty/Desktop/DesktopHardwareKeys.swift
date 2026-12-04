@@ -1,5 +1,4 @@
 import PorttyKit
-import SwiftUI
 import UIKit
 
 /// One hardware key press or release as plain values (tests build these; the capture view maps each UIKey).
@@ -145,7 +144,8 @@ final class DesktopHardwareKeys {
 }
 
 /// The first responder over the desktop stage. It adopts no text-input protocol, so it raises no soft keyboard and the
-/// web view never takes the keyboard (CONTEXT D-14, RESEARCH Pitfall 6).
+/// web view never takes the keyboard (CONTEXT D-14, RESEARCH Pitfall 6). ViewerWebHost installs it inside its web view, so
+/// it moves with the page between containers.
 final class DesktopKeyCaptureView: UIView {
     let keys: DesktopHardwareKeys
     /// The stage's web view: if it ever takes first responder from this view, this view takes it back.
@@ -153,8 +153,10 @@ final class DesktopKeyCaptureView: UIView {
 
     init(keys: DesktopHardwareKeys) {
         self.keys = keys
-        super.init(frame: .zero)
+        super.init(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         isAccessibilityElement = false
+        // Presses reach the first responder without hit testing; touches stay the web view's.
+        isUserInteractionEnabled = false
     }
 
     @available(*, unavailable)
@@ -266,21 +268,4 @@ extension UIResponder {
     }
 
     @objc private func recordFirstResponder() { UIResponder.found = self }
-}
-
-/// Hosts the capture view in the desktop screen and gives the model its claim switch.
-struct DesktopKeyCaptureHost: UIViewRepresentable {
-    let model: DesktopSessionModel
-    let webView: UIView
-
-    func makeUIView(context: Context) -> DesktopKeyCaptureView {
-        let view = DesktopKeyCaptureView(keys: model.hardwareKeys)
-        view.webView = webView
-        model.claimKeys = { [weak view] in view?.claim() }
-        return view
-    }
-
-    func updateUIView(_ view: DesktopKeyCaptureView, context: Context) {
-        view.webView = webView
-    }
 }

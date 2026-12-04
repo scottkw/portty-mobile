@@ -16,6 +16,8 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     private var loadPending = false
     /// Secondary click and trackpad pinch, installed once on this host's view (it moves with it between containers).
     private var pointer: DesktopPointerLayer?
+    /// The hardware keyboard's first responder, inside this host's view so it moves with it between containers (D-14).
+    private(set) var keyCapture: DesktopKeyCaptureView?
 
     private static let log = Logger(subsystem: "app.portty.mobile", category: "desktop")
 
@@ -45,6 +47,11 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         #endif
         model.post = { [weak self] json in self?.deliver(json) }
         pointer = DesktopPointerLayer(view: webView, model: model)
+        let capture = DesktopKeyCaptureView(keys: model.hardwareKeys)
+        capture.webView = webView
+        webView.addSubview(capture)
+        keyCapture = capture
+        model.claimKeys = { [weak capture] in capture?.claim() }
         loadPage()
     }
 

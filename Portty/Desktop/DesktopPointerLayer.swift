@@ -53,4 +53,16 @@ final class DesktopPointerLayer: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool { true }
+
+    /// The right click goes on the secondary button's press, read from the event the tap recognizer is offered (the Mac
+    /// opens context menus on press too). With the hardware-key responder first responder (plan 04-11) the tap itself
+    /// intermittently failed in the Simulator although its secondary-button event arrived, so the tap never runs.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive event: UIEvent) -> Bool {
+        guard gestureRecognizer === secondaryTap else { return true }
+        if event.buttonMask.contains(.secondary),
+           let touch = event.allTouches?.first(where: { $0.phase == .began && $0.type == .indirectPointer }) {
+            secondaryTapped(state: .ended, at: touch.location(in: gestureRecognizer.view))
+        }
+        return false
+    }
 }
