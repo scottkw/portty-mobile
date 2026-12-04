@@ -26,7 +26,7 @@ enum UITestMacs {
 
     static func backend(for host: MacHost) -> any MacBackend {
         switch host.displayName {
-        case "studio": ScriptedMacBackend(script: ready)
+        case "studio": Studio(scripted: ScriptedMacBackend(script: ready))
         case desktopMac: ScriptedMacBackend(script: desktopOnly)
         case "attic": ScriptedMacBackend(script: unsharesWhileOpen)
         case "mini": ScriptedMacBackend(script: MacScript(probe: MacProbe(sessions: [], desktopAlways: false),
@@ -66,16 +66,45 @@ enum UITestMacs {
             .server(.binary(Data([0x20]) + Data(#"{"offset":8}"#.utf8))),  // replay complete: the session goes Live
         ] + (0..<5_000).map { _ in
             // Any key, ping or size report gets a pong, so the session stays Live while the test types. A grid claim
-            // fails the connection, so the screen shows Reconnecting... (WorkspaceUITests: a resize never claims).
+            // fails the connection and studio refuses every later dial, so the screen stays on Reconnecting...
+            // (WorkspaceUITests W3: a resize never claims).
             ScriptStep.respond("no grid claim", answer)
         },
         desktop: []
     )
 
     private nonisolated static let typedLine = TypedLine()
+    /// Set by a grid claim. The scripted redial would reopen in about 1 s (the first backoff), a flash XCUITest missed.
+    private nonisolated static let claimed = Atomic(false)
+
+    /// The `ready` script, except that every dial after a grid claim fails with a retryable error.
+    private struct Studio: MacBackend {
+        let scripted: ScriptedMacBackend
+
+        func openTerminal(sessionID: String, cap: Capability, resume: UInt64?) async throws -> any WireConnection {
+            guard !claimed.load(ordering: .relaxed) else { throw MacBackendError.unreachable(.connectionLost) }
+            return try await scripted.openTerminal(sessionID: sessionID, cap: cap, resume: resume)
+        }
+
+        func probe() async throws -> MacProbe { try await scripted.probe() }
+        func mintSessionCap(sessionID: String) async throws -> Capability {
+            try await scripted.mintSessionCap(sessionID: sessionID)
+        }
+        func mintDesktopCap() async throws -> Capability { try await scripted.mintDesktopCap() }
+        func openDesktopSignal(cap: Capability) async throws -> any WireConnection {
+            try await scripted.openDesktopSignal(cap: cap)
+        }
+        func sessionInfo(sessionID: String, cap: Capability) async throws -> SessionInfo {
+            try await scripted.sessionInfo(sessionID: sessionID, cap: cap)
+        }
+        func pluginConfig(cap: Capability) async throws -> TerminalFont? { try await scripted.pluginConfig(cap: cap) }
+    }
 
     private nonisolated static func answer(_ message: WireMessage) -> [WireMessage]? {
-        guard !isClaim(message) else { return nil }
+        guard !isClaim(message) else {
+            claimed.store(true, ordering: .relaxed)
+            return nil
+        }
         var replies = [WireMessage.binary(Data([0x04]))]
         if case .binary(let data) = message, data.first == 0x10, let output = typedLine.printf(data.dropFirst()) {
             replies.append(.binary(Data([0x01]) + output))

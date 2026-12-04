@@ -63,7 +63,8 @@ final class WorkspaceUITests: PorttyUITestCase {
         XCTAssertTrue(ok, detail)
     }
 
-    /// The fake Mac fails the connection on any grid claim, so a claim would show Reconnecting... (CONTEXT D-06).
+    /// The fake Mac fails the connection on any grid claim and refuses every later dial, so a claim leaves the session
+    /// on Reconnecting..., never Live again (CONTEXT D-06).
     func testW3_RotationKeepsSessionAndGrid() throws {
         guard isPad else { throw XCTSkip("iPad only: the session in the detail column") }
         openSession()
