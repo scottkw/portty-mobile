@@ -339,6 +339,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Portty;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Portty connects to your Mac over your Tailscale network.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Portty uses Face ID to keep your sessions private when you open the app.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -365,6 +366,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Portty;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Portty connects to your Mac over your Tailscale network.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Portty uses Face ID to keep your sessions private when you open the app.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

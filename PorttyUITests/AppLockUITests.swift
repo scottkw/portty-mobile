@@ -73,4 +73,21 @@ final class AppLockUITests: PorttyUITestCase {
                "turned on \(on); fail: cover \(covered), failure line \(failedLine), Unlock Portty \(button), list hidden \(hidden); match: locked at launch \(lockedAtLaunch), cover lifted \(lifted), list reachable \(reachable)")
         XCTAssertTrue(ok)
     }
+
+    func testL2_RelockAfterBackground() {
+        let on = turnLockOn()
+        XCTAssertTrue(on, "the lock did not turn on")
+        let before = lockCount
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        let relocked = waitFor(10) { lockCount == before + 1 }
+        let lifted = waitForNonExistence(cover, timeout: 10)
+        let reachable = settingsOpens()
+
+        let ok = on && before == 0 && relocked && lifted && reachable
+        report("L2", ok ? "pass" : "fail",
+               "turned on \(on) without locking \(before == 0); after Home and return: relocked \(relocked), cover lifted on a match \(lifted), list reachable \(reachable)")
+        XCTAssertTrue(ok)
+    }
 }
