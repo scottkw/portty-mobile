@@ -267,3 +267,13 @@ describe('hardwareKeys: held keys, repeat, Cmd chords and release', () => {
     expect((JSON.parse(client.wire[3]) as { code: string; d: boolean }).d).toBe(false)
   })
 })
+
+describe('hardwareKeys: keys native dropped', () => {
+  it('keyBlocked in View Only posts the View Only notice once and sends nothing', async () => {
+    await loadPage({ mode: 'view' })
+    receive(cmd('keyBlocked'))
+    receive(cmd('keyBlocked'))
+    expect(events('inputBlocked')).toEqual([{ reason: 'viewOnly' }])
+    expect(client.wire).toEqual([])
+  })
+})

@@ -228,6 +228,7 @@ attachHardwareKeys(inbox, {
   target: mouse.keyTarget,
   live: streaming,
   allowInput: (notify) => chrome.allowInput(notify),
+  releaseAll: (reason) => mouse.releaseAll(reason),
 })
 // Native's Unlock This Mac sheet: the password goes out once on the data channel, then its bytes are zeroed.
 attachUnlock(

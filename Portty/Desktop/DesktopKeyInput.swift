@@ -90,6 +90,39 @@ final class DesktopKeyInput: UIView, UIKeyInput {
     func deleteBackward() {
         tap("Backspace")
     }
+
+    // MARK: Hardware keys while the soft keyboard is up: the same handler as the capture view, never text
+
+    /// One hardware press or release through the shared handler; true when it was handled (and so is not typed).
+    func handleHardware(_ press: DesktopKeyPress, down: Bool) -> Bool {
+        guard let keys = model?.hardwareKeys else { return false }
+        return down ? keys.began(press) : keys.ended(press)
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = presses.filter { press in
+            // A press without a key is the semantic duplicate of a Cmd chord (Apple forum 799219).
+            guard let key = press.key else { return false }
+            return !handleHardware(DesktopKeyPress(key), down: true)
+        }
+        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = presses.filter { press in
+            guard let key = press.key else { return false }
+            return !handleHardware(DesktopKeyPress(key), down: false)
+        }
+        if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = presses.filter { press in
+            guard let key = press.key else { return false }
+            return !handleHardware(DesktopKeyPress(key), down: false)
+        }
+        if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
+    }
 }
 
 /// Hosts the responder in the desktop screen and gives the model its show and hide switch.

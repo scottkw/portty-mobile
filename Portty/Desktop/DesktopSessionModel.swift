@@ -102,6 +102,12 @@ final class DesktopSessionModel {
     private(set) var touchMode: DesktopTouchMode
     /// The soft keyboard is up: the hidden responder (DesktopKeyInput) is first responder, and it keeps this current.
     var keyboardUp = false
+    /// Key capture (IPAD-05, CONTEXT D-15): every hardware key, Cmd included, goes to the Mac until the release chord.
+    /// Off by default, per desktop, never stored.
+    private(set) var captureKeyboard = false
+    /// Capture ended because the window lost key focus or went to the background; the notice shows once when the window
+    /// is key again (plan 04-12 shows and clears it).
+    var releasedWhileUnfocused = false
     /// The Lock This Mac alert is showing (Lock Screen... picked from a Send Keys menu).
     var confirmingLock = false
     /// The Mac reports it is locked (the state's locked flag, or the locked state), on this connection.
@@ -490,8 +496,9 @@ final class DesktopSessionModel {
 
     private func sendMode() {
         post(ViewerOutbound.command(name: "mode", json: #"{"mode":"\#(mode.rawValue)"}"#).encode())
-        // View Only takes the keyboard away with the toggle (CONTEXT D-20).
+        // View Only takes the keyboard away with the toggle (CONTEXT D-20), and ends key capture.
         if mode == .view, keyboardUp { setKeyboard(false) }
+        if mode == .view { releaseCapture(reason: .viewOnly) }
     }
 
     /// Typed text from the soft keyboard; the page encodes it (CONTEXT D-13).
@@ -502,6 +509,33 @@ final class DesktopSessionModel {
     /// One key tap (Backspace, Return, the key row's keys) with the armed modifiers; the page encodes it.
     func sendKey(_ code: String, mods: DesktopModifiers = []) {
         sendInput("key", ["code": code, "mods": mods.codes])
+    }
+
+    /// Hardware keys may go to the Mac: Control, and the Mac not locked.
+    var canSendKeys: Bool { mode == .control && !isLocked }
+
+    /// Capture Keyboard (plan 04-12's controls call this): hides the soft keyboard and gives the capture view the keys.
+    func startCapture() {
+        guard canSendKeys, !captureKeyboard else { return }
+        captureKeyboard = true
+        if keyboardUp { setKeyboard(false) }
+        claimKeys()
+    }
+
+    /// The one way capture ends: the chord, the pill and Release Keyboard (plan 04-12), and every automatic release.
+    /// The page sends RELEASE so nothing stays held on the Mac; with capture off this still lets go of held keys.
+    func releaseCapture(reason: KeyReleaseReason) {
+        let wasCapturing = captureKeyboard
+        guard wasCapturing || hardwareKeys.holding else { return }
+        captureKeyboard = false
+        hardwareKeys.reset()
+        post(ViewerOutbound.command(name: "releaseKeys", json: #"{"reason":"\#(reason.rawValue)"}"#).encode())
+        if wasCapturing, reason == .blur || reason == .hidden { releasedWhileUnfocused = true }
+    }
+
+    /// A hardware key dropped in View Only or on a locked Mac: the page shows its notice (throttled there).
+    func keyBlocked() {
+        post(ViewerOutbound.command(name: "keyBlocked", json: "{}").encode())
     }
 
     /// A hardware key down or up for the page's Mac encoder (CONTEXT D-14). The payload may be the Mac's password typed
@@ -576,6 +610,7 @@ final class DesktopSessionModel {
     private func lockChanged(_ locked: Bool, state: DesktopMacState) {
         isLocked = locked
         if locked {
+            releaseCapture(reason: .lock)
             if !lockEpisode { announceLock("Mac locked") }
             lockEpisode = true
             byPorttyAt = nil
@@ -813,6 +848,8 @@ final class DesktopSessionModel {
         case .background:
             // A final state stays put: a resume would start the retries it ended.
             guard !suspended, !isFinal else { return }
+            // Before the page's client stops, so its RELEASE still reaches the Mac.
+            releaseCapture(reason: .hidden)
             suspended = true
             post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
             hasPicture = false
@@ -873,6 +910,11 @@ final class DesktopSessionModel {
     }
 
     private func setStatus(_ new: Status) {
+        // A drop or a final state ends key capture (CONTEXT D-15).
+        switch new {
+        case .reconnecting, .unreachable, .final: releaseCapture(reason: .disconnect)
+        case .connecting, .live: break
+        }
         // The page mutes on every new connection; the glyph follows at once.
         if new != .live { soundOn = false }
         if new.isReconnecting, !status.isReconnecting { reconnectingSince = .now }

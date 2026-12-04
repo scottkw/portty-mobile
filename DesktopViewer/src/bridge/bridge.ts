@@ -35,6 +35,9 @@
  *   {v:1,t:"cmd",c:"secondaryClick",x,y} (the native pointer layer's right click at a stage point)
  *   {v:1,t:"cmd",c:"keyEvent",code,key,down,repeat,shift,ctrl,alt,meta,caps} (a hardware key down or up from native's
  *   capture responder: a KeyboardEvent code and key, never logged)
+ *   {v:1,t:"cmd",c:"releaseKeys",reason} (key capture ended: reason chord, blur, hidden, disconnect, lock, view-only or
+ *   menu; the page sends RELEASE and stops the heartbeat)
+ *   {v:1,t:"cmd",c:"keyBlocked"} (a hardware key native dropped in View Only or on a locked Mac: the page's notice)
  *   {v:1,t:"cmd",c:"zoomGesture",phase:"began"|"changed"|"ended",scale,x,y} (a trackpad pinch: scale relative to its
  *   start, anchored at the stage point; never gated by View Only)
  *
