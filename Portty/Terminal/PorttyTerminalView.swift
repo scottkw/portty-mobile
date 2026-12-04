@@ -81,14 +81,27 @@ final class PorttyTerminalView: TerminalView {
 
     // MARK: Hardware keyboard (IPAD-02)
 
+    /// The read-only toast's clock (tests inject one).
+    var now: () -> ContinuousClock.Instant = { .now }
+    private var lastBlockedKey: ContinuousClock.Instant?
+    private static let modifierKeys: Set<UIKeyboardHIDUsage> = [
+        .keyboardLeftShift, .keyboardRightShift, .keyboardLeftControl, .keyboardRightControl, .keyboardLeftAlt,
+        .keyboardRightAlt, .keyboardLeftGUI, .keyboardRightGUI, .keyboardCapsLock,
+    ]
+
     /// One hardware key press. Returns true when the key was handled here and must not reach SwiftTerm. Everything
     /// else (Esc, Tab, arrows, Home, End, Ctrl+letter, Ctrl+[) stays SwiftTerm's: application cursor mode, the kitty
     /// keyboard protocol and held-key repeat live there.
     func handleHardwareKey(usage: UIKeyboardHIDUsage, charactersIgnoringModifiers: String, modifiers: UIKeyModifierFlags) -> Bool {
         if modifiers.contains(.command) {
             // SwiftTerm toggles Option-as-Meta off on Cmd+Option+O; it stays on (D-09). Other Cmd chords go to the
-            // menu commands (D-13): SwiftTerm skips them.
+            // menu commands (D-13), read-only or not: SwiftTerm skips them.
             return modifiers.contains(.alternate) && charactersIgnoringModifiers.lowercased() == "o"
+        }
+        if isReadOnly {
+            guard !Self.modifierKeys.contains(usage) else { return false }
+            blockedHardwareKey()
+            return true
         }
         if modifiers.contains(.alternate), !modifiers.contains(.control),
            let bytes = MetaChord.encode(
@@ -108,6 +121,51 @@ final class PorttyTerminalView: TerminalView {
                 usage: key.keyCode, charactersIgnoringModifiers: key.charactersIgnoringModifiers, modifiers: key.modifierFlags)
         }
         if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
+    /// The read-only toast at most once per 3 s, however fast the keys come (UI-SPEC).
+    private func blockedHardwareKey() {
+        let time = now()
+        if let last = lastBlockedKey, time - last < .seconds(3) { return }
+        lastBlockedKey = time
+        onBlockedInput?()
+    }
+
+    /// Tab, Shift+Tab and Esc with priority over system behaviour (D-08), for a press the responder chain passes up.
+    /// UIKit offers a key to the first responder's pressesBegan before any key command (Simulator trace, plan 04-04),
+    /// and SwiftTerm consumes these three there, so a key sends one frame by one path; no per-press marker is needed.
+    override var keyCommands: [UIKeyCommand]? {
+        let commands = [
+            UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(priorityTab)),
+            UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(priorityBackTab)),
+            UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(priorityEscape)),
+        ]
+        for command in commands { command.wantsPriorityOverSystemBehavior = true }
+        return (super.keyCommands ?? []) + commands
+    }
+
+    private static let prioritySelectors: Set<Selector> = [
+        #selector(priorityTab), #selector(priorityBackTab), #selector(priorityEscape),
+    ]
+
+    /// SwiftTerm's canPerformAction refuses every selector it does not know, which hid a responder's own key commands
+    /// (#483), and it is public, not open, so it cannot be overridden here. UIKit resolves a command's target through
+    /// this method (a Cmd+J test command fired once it answered self).
+    override func target(forAction action: Selector, withSender sender: Any?) -> Any? {
+        Self.prioritySelectors.contains(action) ? self : super.target(forAction: action, withSender: sender)
+    }
+
+    // shortcut: the fallback sends legacy bytes, not kitty keyboard events; SwiftTerm's own path encodes those.
+    @objc func priorityTab() { sendPriority([0x09]) }
+    @objc func priorityBackTab() { sendPriority(EscapeSequences.cmdBackTab) }
+    @objc func priorityEscape() { sendPriority([0x1B]) }
+
+    private func sendPriority(_ bytes: [UInt8]) {
+        guard !isReadOnly else {
+            blockedHardwareKey()
+            return
+        }
+        send(data: bytes[...])
     }
 
     /// Pastes `text` the way SwiftTerm pastes the clipboard (bracketed paste, paste safety), but hands the bytes to
