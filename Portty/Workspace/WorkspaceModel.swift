@@ -20,6 +20,14 @@ final class WorkspaceModel {
     let windowID: UUID
     /// One per window: each window owns its own session models and their views (RESEARCH Pitfall 2).
     let store = TerminalSessionStore()
+
+    /// A desktop's connection and its web view (the bundled viewer page). The window owns both, so a container swap
+    /// re-parents the same page and its peer connection instead of reconnecting (RESEARCH Pitfall 3).
+    struct DesktopHandle {
+        let ref: SurfaceRef
+        let model: DesktopSessionModel
+        let web: ViewerWebHost
+    }
     private(set) var surface: SurfaceRef?
     var presentedSheet: Sheet?
     /// "Manage in Settings" in Add Macs: Settings opens once that sheet has gone.
@@ -36,6 +44,8 @@ final class WorkspaceModel {
     /// Launch surface, history and quick actions; nil in tests that do not exercise them.
     @ObservationIgnored private let router: AppRouter?
     @ObservationIgnored private var started = false
+    /// The open desktop. After Back to Macs it stays, stopped and torn down, only so a popping screen still draws.
+    @ObservationIgnored private var desktop: DesktopHandle?
 
     /// No side effects: SwiftUI may build and drop several of these before keeping one (`activate()` does the work).
     /// With a router the window starts on its launch surface (CONTEXT D-18), so the compact stack shows it at once
@@ -111,6 +121,7 @@ final class WorkspaceModel {
     func open(_ ref: SurfaceRef) {
         guard ref != surface else { return }
         stopCurrent()
+        desktop = nil
         surface = ref
         router?.recordOpened(ref)
         if let model = terminalModel(for: ref) { enqueue { await model.run() } }
@@ -192,25 +203,59 @@ final class WorkspaceModel {
         return SessionRoute(host: ref.host, sessionID: id, sessionName: cached?.name ?? id)
     }
 
+    /// The one way a desktop connection is built, so the live test runs the window's own path.
+    static func makeDesktopModel(host: MacHost, directory: HostDirectory) -> DesktopSessionModel {
+        DesktopSessionModel(host: host, backend: directory.backend(for: host))
+    }
+
+    /// The desktop and its web view for the shown desktop, made on first use (a restored surface or `open`). A stale ref
+    /// gets the stopped handle it had, or nil: a screen popping away never starts a connection.
+    func desktop(for ref: SurfaceRef) -> DesktopHandle? {
+        guard case .desktop = ref.kind else { return nil }
+        if let desktop, desktop.ref == ref { return desktop }
+        guard ref == surface else { return nil }
+        let model = Self.makeDesktopModel(host: ref.host, directory: directory)
+        let handle = DesktopHandle(ref: ref, model: model, web: ViewerWebHost(model: model))
+        desktop = handle
+        return handle
+    }
+
+    /// The running desktop, if this window shows one (never the stale handle kept after Back to Macs).
+    private var shownDesktop: DesktopSessionModel? {
+        guard let desktop, desktop.ref == surface else { return nil }
+        return desktop.model
+    }
+
     func wake(_ signal: WakeSignal) {
         store.wakeAll(signal)
+        shownDesktop?.wake(signal)
     }
 
     /// Per-scene phase (CONTEXT D-05): `.inactive` fires on every focus change in Split View and Stage Manager, so
     /// only the first `.active` after `.background` wakes the session.
     func scene(_ phase: ScenePhase) {
         switch phase {
-        case .background: backgrounded = true
+        case .background:
+            backgrounded = true
+            // Phase 3's suspend: the page closes its peer connection, so the Mac stops encoding.
+            shownDesktop?.scene(.background)
         case .active:
             if backgrounded {
                 backgrounded = false
-                wake(.foreground)
+                store.wakeAll(.foreground)
+                // Resumes the suspended page with a fresh client.
+                shownDesktop?.scene(.active)
             }
         default: break
         }
     }
 
     private func stopCurrent() {
+        if let model = shownDesktop, let web = desktop?.web {
+            // Ends the page and frees the handler the content controller retains (Pitfall 15).
+            web.tearDown()
+            enqueue { await model.stop() }
+        }
         guard let surface, let model = terminalModel(for: surface) else { return }
         enqueue { await model.stop() }
     }

@@ -44,7 +44,7 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         loadPage()
     }
 
-    /// Ends the page and breaks the content controller's hold on this host. Call once, when the screen goes away.
+    /// Ends the page and breaks the content controller's hold on this host. Call once, when the surface goes away.
     func tearDown() {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "portty", contentWorld: .page)
         webView.navigationDelegate = nil
@@ -92,16 +92,12 @@ final class ViewerWebHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     }
 }
 
+/// Shows the window-owned host's web view. A container swap re-parents the same view with its page and peer connection
+/// alive; WorkspaceModel tears the host down when the surface goes, never this view (CONTEXT D-01, RESEARCH Pitfall 3).
 struct ViewerWebView: UIViewRepresentable {
-    let model: DesktopSessionModel
+    let web: ViewerWebHost
 
-    func makeCoordinator() -> ViewerWebHost { ViewerWebHost(model: model) }
-
-    func makeUIView(context: Context) -> WKWebView { context.coordinator.webView }
+    func makeUIView(context: Context) -> WKWebView { web.webView }
 
     func updateUIView(_ web: WKWebView, context: Context) {}
-
-    static func dismantleUIView(_ web: WKWebView, coordinator: ViewerWebHost) {
-        coordinator.tearDown()
-    }
 }

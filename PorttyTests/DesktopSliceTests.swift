@@ -169,7 +169,7 @@ struct DesktopSliceTests {
         #expect(!entry.isChecking)
         #expect(DesktopRowRule.isVisible(resolvedState: entry.state, desktopAlways: entry.desktopAlways))
 
-        let model = DesktopScreen.makeModel(host: entry.host, directory: directory)
+        let model = WorkspaceModel.makeDesktopModel(host: entry.host, directory: directory)
         let host = ViewerWebHost(model: model)
         let window = try Self.show(host)
         let started = ContinuousClock.now

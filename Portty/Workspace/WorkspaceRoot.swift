@@ -115,8 +115,7 @@ struct WorkspaceRoot: View {
         case .session:
             if let model = workspace.terminalModel(for: ref) { TerminalScreen(model: model) }
         case .desktop:
-            // Phase 3 screen; its connection moves into the workspace in plan 04-08.
-            DesktopScreen(host: ref.host, directory: directory)
+            if let desktop = workspace.desktop(for: ref) { DesktopScreen(model: desktop.model, web: desktop.web) }
         }
     }
 

@@ -27,7 +27,7 @@ rm -rf "$RPC" && mkdir -p "$RPC"
 
 if [ "${UI_NO_MAC:-0}" = 1 ]; then
   # Fake-Mac tests only (AccessibilityLayoutUITests, -uitest-scripted): no tailnet lookup, no Mac request.
-  MAC=mac.invalid PEER=peer.invalid OFFLINE=offline.invalid
+  MAC=no-mac.invalid PEER=peer.invalid OFFLINE=offline.invalid  # the short name no-mac is redacted too
 else
   STATUS=$(tailscale status --json)
   MAC=$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$STATUS")
@@ -38,7 +38,7 @@ else
 fi
 
 redact() {
-  sed -l -E -e "s/$MAC/<this-mac>/g" -e "s/$PEER/<peer>/g" -e "s/$OFFLINE/<offline>/g" \
+  sed -l -E -e "s/$MAC/<this-mac>/g" -e "s/${MAC%%.*}/<this-mac>/g" -e "s/$PEER/<peer>/g" -e "s/$OFFLINE/<offline>/g" \
     -e 's/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.ts\.net/<magicdns>/g' -e 's/100\.[0-9]+\.[0-9]+\.[0-9]+/<tailnet-ip>/g'
 }
 
@@ -165,6 +165,8 @@ case "$WHICH" in
   *) echo "usage: $0 [iphone|ipad|se|both] [xcodebuild args]" >&2; exit 1 ;;
 esac
 
-# The checklist grid at the end, whatever happened above.
-[ "${UI_NO_MAC:-0}" = 1 ] || capfix claim "$MAC" "$SESSION" 220 50 | redact
+# The checklist grid at the end, whatever happened above; desktop-only runs (no checklist session) skip it.
+if [ "${UI_NO_MAC:-0}" != 1 ] && portty list --local --json | grep -q "\"name\": *\"$SESSION\""; then
+  capfix claim "$MAC" "$SESSION" 220 50 | redact
+fi
 rm -f /tmp/p.txt /tmp/pmkeys.bin /tmp/pmvim.txt /tmp/pmctr /tmp/pmsrc.txt
