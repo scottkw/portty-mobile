@@ -82,6 +82,71 @@ describe('fit: the zoom module on a resizing stage', () => {
     expect(posts).toEqual([])
     expect(video.style.transition).toBe('')
   })
+
+  /** 2.5x around the stage's bottom-right corner: the pan is at its far limit, (-1536, -1152) on 1024 x 768. */
+  const zoomTo2_5 = () => {
+    zoom.pinch(2.5, 1024, 768)
+    zoom.pinchEnd()
+    expect(zoom.state).toEqual({ scale: 2.5, tx: -1536, ty: -1152 })
+    posts = []
+  }
+
+  it('at 2.5x, a resize keeps the zoom and clamps the pan so the picture still covers the stage', () => {
+    zoomTo2_5()
+    resize(video, 500, 900)
+    runFrames()
+    // x may pan at most 500 - 2.5 * 500 = -750; y's -1152 is inside 900 - 2.5 * 900 = -1350.
+    expect(zoom.state).toEqual({ scale: 2.5, tx: -750, ty: -1152 })
+    expect(video.style.transform).toBe(videoTransform({ scale: 2.5, tx: -750, ty: -1152 }))
+    expect(posts).toEqual([])
+    expect(video.style.transition).toBe('')
+  })
+
+  it('an orientation flip while zoomed keeps the zoom and clamps the pan (no return to 1x)', () => {
+    zoomTo2_5()
+    resize(video, 768, 1024)
+    runFrames()
+    expect(zoom.state).toEqual({ scale: 2.5, tx: 768 - 2.5 * 768, ty: -1152 })
+    expect(posts).toEqual([])
+  })
+
+  it('three resizes within one animation frame produce one fit update, from the last size', () => {
+    zoomTo2_5()
+    resize(video, 900, 700)
+    resize(video, 800, 700)
+    resize(video, 500, 900)
+    expect(frames).toHaveLength(1)
+    expect(zoom.state).toEqual({ scale: 2.5, tx: -1536, ty: -1152 })
+    expect(runFrames()).toBe(1)
+    expect(zoom.state).toEqual({ scale: 2.5, tx: -750, ty: -1152 })
+    // The next change asks for a new frame.
+    resize(video, 1024, 768)
+    expect(frames).toHaveLength(1)
+  })
+
+  it('Fit to Screen after a resize returns to 1x with the Phase 3 animation', () => {
+    zoomTo2_5()
+    resize(video, 500, 900)
+    runFrames()
+    zoom.fit()
+    expect(zoom.state).toEqual(FIT)
+    expect(video.style.transform).toBe('')
+    expect(video.style.transition).toContain('200ms')
+    expect(posts).toEqual([{ scale: 1, fit: true }])
+    vi.advanceTimersByTime(200)
+    expect(video.style.transition).toBe('')
+  })
+
+  it('under Reduce Motion, Fit to Screen after a resize is instant', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(prefers-reduced-motion: reduce)' }))
+    zoomTo2_5()
+    resize(video, 500, 900)
+    runFrames()
+    zoom.fit()
+    expect(zoom.state).toEqual(FIT)
+    expect(video.style.transition).toBe('')
+    expect(posts).toEqual([{ scale: 1, fit: true }])
+  })
 })
 
 // The page with a scripted client in place of the forked one: every frame it would put on the wire lands in `wire`.
