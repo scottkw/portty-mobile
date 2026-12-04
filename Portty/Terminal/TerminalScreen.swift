@@ -17,34 +17,27 @@ private struct TerminalHost: UIViewRepresentable {
 }
 
 struct TerminalScreen: View {
-    let route: SessionRoute
-    let directory: HostDirectory
-    @Environment(TerminalSessionStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    /// From the window's WorkspaceModel, which owns the connection: this screen never starts or stops it, so a
+    /// container swap or a pop keeps the session (RESEARCH Pitfall 3).
+    let model: TerminalSessionModel
+    @Environment(WorkspaceModel.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    // Taken from the store on first appear, not in init: SwiftUI re-runs init whenever the list above refreshes. The
-    // store keeps the model (and its last screen) after this screen goes away.
-    @State private var model: TerminalSessionModel?
     /// Non-nil while the find bar is open.
     @State private var find: FindController?
 
+    private var route: SessionRoute { model.route }
+
     var body: some View {
-        let presentation = model?.presentation
-        Group {
-            if let model {
-                content(model)
-            } else {
-                Color.clear
-            }
-        }
+        let presentation = model.presentation
+        content(model)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
                     Text(route.sessionName).font(.headline).lineLimit(1)
                     HStack(spacing: 4) {
-                        StatusDot(role: presentation?.dotRole ?? .neutral)
-                        Text("\(route.macName) · \(presentation?.statusWord ?? "Connecting...")")
+                        StatusDot(role: presentation.dotRole)
+                        Text("\(route.macName) · \(presentation.statusWord)")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -53,19 +46,10 @@ struct TerminalScreen: View {
                 .accessibilityElement(children: .combine)
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if let model { trailingControls(model) }
+                trailingControls(model)
             }
         }
-        .toolbarColorScheme(model?.prefersDarkChrome == true ? .dark : .light, for: .navigationBar)
-        .task {
-            let model = self.model ?? store.model(for: route, makeBackend: { directory.backend(for: route.host) })
-            self.model = model
-            await model.run()
-        }
-        .onDisappear {
-            let model = self.model
-            Task { await model?.stop() }
-        }
+        .toolbarColorScheme(model.prefersDarkChrome ? .dark : .light, for: .navigationBar)
     }
 
     /// Trailing toolbar in UI-SPEC order: Find, soft-keyboard toggle (not in read-only), overflow menu.
@@ -224,7 +208,7 @@ struct TerminalScreen: View {
 
     private func perform(_ action: TerminalPresentation.Action, _ model: TerminalSessionModel) {
         switch action {
-        case .backToMacs: dismiss()
+        case .backToMacs: workspace.clearSurface()
         case .showLastScreen: model.showsLastScreen = true
         case .reconnectSession: model.reconnect()
         }

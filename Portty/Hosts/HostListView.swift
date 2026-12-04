@@ -9,114 +9,83 @@ struct SessionRoute: Hashable {
     var macName: String { host.displayName }
 }
 
-struct DesktopRoute: Hashable {
-    let host: MacHost
-}
-
 extension MacHost {
     /// First DNS label, for example `studio`.
     var displayName: String { fqdn.split(separator: ".").first.map(String.init) ?? fqdn }
 }
 
+/// The Macs list: the sidebar at regular width (with a selection), the stack root at compact width. Sheets and the
+/// first-refresh guard live in the window's WorkspaceModel, so a size-class swap keeps them.
 struct HostListView: View {
     let directory: HostDirectory
-    @State private var showingAdd = false
-    @State private var showingSettings = false
-    @State private var settingsAfterAdd = false
-    @State private var replacingKind: TailscaleCredential.Kind?
-    @State private var didFirstRefresh = false
+    /// The window's open surface at regular width; nil in the compact stack.
+    let selection: Binding<SurfaceRef?>?
+    @Environment(WorkspaceModel.self) private var workspace
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let banner = directory.credentialBanner, let kind = directory.credential?.kind {
-                    Section {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(banner.title(for: kind)).font(.headline)
-                                    Text(banner.body(for: kind)).foregroundStyle(.secondary)
-                                }
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(TerminalPresentation.StatusRole.attention.color)
-                            }
-                            .accessibilityElement(children: .combine)
-                            Button(SettingsCredentialRow.Action.replace(kind).title) { replacingKind = kind }
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
-                }
-                if directory.refreshFailed {
-                    Section {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Couldn't reach Tailscale to refresh. Showing your last list.")
-                            Button("Refresh Macs") { Task { await directory.refresh() } }
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
-                }
-                ForEach(directory.entries) { entry in
-                    HostSectionView(entry: entry, directory: directory)
-                }
-                // Below a banner the empty state is a row: as an overlay it drew over the banner and took its taps.
-                if hasNotice {
-                    Section { emptyOrLoading }.listRowBackground(Color.clear)
-                }
-            }
+        list
             .overlay { if !hasNotice { emptyOrLoading } }
             .navigationTitle("Macs")
             .refreshable { await directory.refresh() }
-            .task {
-                guard !didFirstRefresh else { return }
-                didFirstRefresh = true
-                await directory.refresh()
-            }
+            .task { await workspace.refreshOnce() }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showingAdd = true } label: { Image(systemName: "plus") }
+                    Button { workspace.presentedSheet = .addMacs } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add Mac")
                         .help("Add Mac")
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showingSettings = true } label: { Image(systemName: "gearshape") }
+                    Button { workspace.presentedSheet = .settings } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Settings")
                         .help("Settings")
                 }
             }
-            .navigationDestination(for: SessionRoute.self) { route in
-                TerminalScreen(route: route, directory: directory)
-            }
-            .navigationDestination(for: DesktopRoute.self) { route in
-                DesktopScreen(host: route.host, directory: directory)
-            }
-            // One sheet at a time: "Manage in Settings" opens Settings once the Add Macs sheet has gone.
-            .sheet(isPresented: $showingAdd, onDismiss: {
-                if settingsAfterAdd {
-                    settingsAfterAdd = false
-                    showingSettings = true
-                }
-            }) {
-                AddMacsSheet(directory: directory) { settingsAfterAdd = true }
-            }
-            .sheet(isPresented: $showingSettings) {
-                SettingsView(directory: directory)
-            }
-            .sheet(isPresented: Binding(get: { replacingKind != nil }, set: { if !$0 { replacingKind = nil } })) {
-                if let kind = replacingKind {
-                    // Replace mode: the stored credential stays until Tailscale accepts the new one.
-                    NavigationStack {
-                        CredentialForm(directory: directory, kind: kind, replacing: true, draft: AddMacsDraft()) {
-                            replacingKind = nil
+    }
+
+    @ViewBuilder
+    private var list: some View {
+        if let selection {
+            List(selection: selection) { rows }.listStyle(.sidebar)
+        } else {
+            List { rows }
+        }
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        if let banner = directory.credentialBanner, let kind = directory.credential?.kind {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(banner.title(for: kind)).font(.headline)
+                            Text(banner.body(for: kind)).foregroundStyle(.secondary)
                         }
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { replacingKind = nil } }
-                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(TerminalPresentation.StatusRole.attention.color)
                     }
-                    .presentationDetents([.medium, .large])
-                    .presentationSizing(.form)
+                    .accessibilityElement(children: .combine)
+                    Button(SettingsCredentialRow.Action.replace(kind).title) { workspace.presentedSheet = .replace(kind) }
+                        .buttonStyle(.borderedProminent)
                 }
             }
+        }
+        if directory.refreshFailed {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Couldn't reach Tailscale to refresh. Showing your last list.")
+                    Button("Refresh Macs") { Task { await directory.refresh() } }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        ForEach(directory.entries) { entry in
+            HostSectionView(entry: entry, directory: directory)
+        }
+        // Below a banner the empty state is a row: as an overlay it drew over the banner and took its taps.
+        if hasNotice {
+            Section { emptyOrLoading }.listRowBackground(Color.clear)
         }
     }
 
@@ -135,7 +104,7 @@ struct HostListView: View {
                 } description: {
                     Text("Connect Tailscale to find your Macs automatically, or type a Mac's name.")
                 } actions: {
-                    Button("Add a Mac") { showingAdd = true }
+                    Button("Add a Mac") { workspace.presentedSheet = .addMacs }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                 }

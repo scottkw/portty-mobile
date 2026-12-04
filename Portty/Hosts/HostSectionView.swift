@@ -90,7 +90,7 @@ struct HostSectionView: View {
         let row = HostRowContent.make(entry: entry)
         Section {
             if entry.showsDesktopRow {
-                NavigationLink(value: DesktopRoute(host: entry.host)) {
+                NavigationLink(value: SurfaceRef(host: entry.host, kind: .desktop)) {
                     Label {
                         Text("Desktop")
                     } icon: {
@@ -133,7 +133,7 @@ struct HostSectionView: View {
 
     private func sessionRow(_ session: CachedSession) -> some View {
         let readOnly = store.isKnownReadOnly(fqdn: entry.id, sessionID: session.id)
-        return NavigationLink(value: SessionRoute(host: entry.host, sessionID: session.id, sessionName: session.name)) {
+        return NavigationLink(value: SurfaceRef(host: entry.host, kind: .session(id: session.id))) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.name)
                     .lineLimit(nameLines)

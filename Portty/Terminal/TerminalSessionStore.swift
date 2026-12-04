@@ -26,6 +26,9 @@ final class TerminalSessionStore {
             return entry.model
         }
         let model = TerminalSessionModel(route: route, backend: makeBackend())
+        // Building the model's views can make SwiftUI re-render at once and ask for the same session; keep the model
+        // that call stored, or the screen shows one model while another runs (seen restoring an iPad window).
+        if let existing = entries.first(where: { $0.key == key })?.model { return existing }
         entries.append((key, model))
         if entries.count > capacity {
             let evicted = entries.removeFirst().model

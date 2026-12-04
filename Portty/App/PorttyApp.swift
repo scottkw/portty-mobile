@@ -1,11 +1,11 @@
 import SwiftUI
+import PorttyKit
 
 @main
 struct PorttyApp: App {
     @State private var directory: HostDirectory
-    @State private var store = TerminalSessionStore()
+    /// One app-wide monitor; every live window's sessions get the wake (SceneRegistry).
     @State private var pathMonitor: PathMonitor?
-    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         #if DEBUG
@@ -37,17 +37,16 @@ struct PorttyApp: App {
     #endif
 
     var body: some Scene {
-        WindowGroup {
-            HostListView(directory: directory)
-                .environment(store)
+        // The nonce in WindowValue keeps two windows on one session apart; each window's scene phase and session store
+        // live in its WorkspaceRoot.
+        WindowGroup(for: WindowValue.self) { $value in
+            WorkspaceRoot(window: $value, directory: directory)
                 .task {
                     guard pathMonitor == nil else { return }
-                    let store = store
-                    pathMonitor = PathMonitor { store.wakeAll(.network) }
+                    pathMonitor = PathMonitor { SceneRegistry.shared.wakeAll(.network) }
                 }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.wakeAll(.foreground) }
+        } defaultValue: {
+            WindowValue(id: UUID(), surface: nil)
         }
     }
 }
