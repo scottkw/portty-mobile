@@ -194,4 +194,115 @@ final class DesktopInputUITests: PorttyUITestCase {
         report("K3", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
+
+    // MARK: K4 to K6 key capture controls (plan 04-12)
+
+    private var pill: XCUIElement { element("capture.pill").firstMatch }
+    /// Desktop Options' Capture Keyboard item; SwiftUI drops `capture.toggle` inside a Menu, so it is found by label.
+    private var captureItem: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Capture Keyboard")).firstMatch
+    }
+    private static let cmdHint = "Cmd shortcuts work in Portty here. Turn on Capture Keyboard in Desktop Options to send them to the Mac."
+    private static let releasedNotice = "Keyboard released when this window lost focus."
+
+    /// Types "a" until the page answers with a down and up: a key before the fake Mac's hello is dropped in View Only.
+    private func keysReady() -> Bool {
+        for _ in 0..<3 {
+            let before = frames.count
+            app.typeKey("a", modifierFlags: [])
+            if waitForFrames(["key:KeyA:u"], since: before, seconds: 3).contains("key:KeyA:u") { return true }
+        }
+        return false
+    }
+
+    /// Desktop Options > Keyboard > Capture Keyboard; true when the pill shows.
+    private func startCapture() -> Bool {
+        tapWhenReady(app.buttons["desktop.options"].firstMatch)
+        tapWhenReady(captureItem)
+        return pill.waitForExistence(timeout: 5)
+    }
+
+    private func keyFrames(since: Int) -> [String] {
+        Array(frames.dropFirst(since)).filter { $0.hasPrefix("key:") || $0 == "release" }
+    }
+
+    /// Capture from Desktop Options shows the pill; Cmd chords then go to the Mac (Cmd+1 too, which leaves the window's
+    /// surface alone because Go is suspended); the release chord, and then a tap on the pill, give the keyboard back.
+    /// XCUITest may not type Return in the Simulator (plan 04-04 note): if the chord gives nothing, the Desktop menu's
+    /// Release Keyboard (the same chord as its key equivalent) stands in and the chord is a device row.
+    func testK5_CaptureAndReleaseChord() {
+        guard openDryDesktop("K5") else { return }
+        guard keysReady() else { _ = fail("K5", "no key reached the probe: \(frames.suffix(10).joined(separator: " "))"); return }
+        guard startCapture() else { _ = fail("K5", "Capture Keyboard showed no pill"); return }
+        let keyboard = app.keyboards.count > 0
+        var before = frames.count
+        app.typeKey("k", modifierFlags: .command)
+        let k = waitForFrames(["key:KeyK:d", "key:KeyK:u"], since: before)
+        let kOK = k.contains("key:KeyK:d") && k.contains("key:KeyK:u")
+        let statusBefore = status.label
+        before = frames.count
+        app.typeKey("1", modifierFlags: .command)
+        let one = waitForFrames(["key:Digit1:d"], since: before)
+        let oneOK = one.contains("key:Digit1:d") && status.exists && status.label == statusBefore && pill.exists
+
+        before = frames.count
+        var chord = "the chord"
+        for key in [XCUIKeyboardKey.return.rawValue, "\n"] where pill.exists {
+            app.typeKey(key, modifierFlags: [.control, .option, .command])
+            _ = waitForNonExistence(pill, timeout: 2)
+        }
+        if pill.exists {
+            chord = "Release Keyboard in the Desktop menu (XCUITest typed no Return: the chord is a device row)"
+            let item = app.menuItems["Release Keyboard"].firstMatch
+            if item.exists { item.tap() } else {
+                chord = "Capture Keyboard in Desktop Options (no Return and no menu bar in the Simulator: the chord is a device row)"
+                tapWhenReady(app.buttons["desktop.options"].firstMatch)
+                tapWhenReady(captureItem)
+            }
+        }
+        let chordGone = waitForNonExistence(pill, timeout: 3)
+        let chordRelease = waitForFrames(["release"], since: before).contains("release")
+
+        var tapOK = false
+        if startCapture() {
+            before = frames.count
+            pill.tap()
+            tapOK = waitForNonExistence(pill, timeout: 3) && waitForFrames(["release"], since: before).contains("release")
+        }
+        let ok = kOK && oneOK && chordGone && chordRelease && tapOK && !keyboard
+        let detail = "pill shown; Cmd+K \(kOK ? "down and up" : "gave \(k.joined(separator: " "))"); Cmd+1 \(oneOK ? "forwarded, surface unchanged" : "gave \(one.joined(separator: " ")), status \(status.label)"); \(chord) \(chordGone && chordRelease ? "removed the pill and sent release" : "pill \(chordGone ? "gone" : "still shown"), release \(chordRelease)"); pill tap \(tapOK ? "released" : "did not release"); soft keyboard \(keyboard ? "shown" : "none")"
+        report("K5", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    /// Without capture a Cmd chord with no app command stays in Portty: the hint toast shows and nothing reaches the Mac.
+    func testK4_CmdChordWithoutCapture() {
+        guard openDryDesktop("K4") else { return }
+        guard keysReady() else { _ = fail("K4", "no key reached the probe"); return }
+        let before = frames.count
+        app.typeKey("k", modifierFlags: .command)
+        let toast = app.staticTexts[Self.cmdHint].firstMatch.waitForExistence(timeout: 3)
+        sleep(1)
+        let sent = keyFrames(since: before).filter { $0.contains("KeyK") }
+        let ok = toast && sent.isEmpty
+        let detail = "Cmd+K: hint toast \(toast ? "shown" : "missing"); probe \(sent.isEmpty ? "gained no KeyK" : "gained \(sent.joined(separator: " "))")"
+        report("K4", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    /// Capture ends when the app goes to the background; back in front there is no pill and the notice shows once.
+    func testK6_CaptureReleasesOnBackground() {
+        guard openDryDesktop("K6") else { return }
+        guard keysReady() else { _ = fail("K6", "no key reached the probe"); return }
+        guard startCapture() else { _ = fail("K6", "Capture Keyboard showed no pill"); return }
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        let notice = app.staticTexts[Self.releasedNotice].firstMatch.waitForExistence(timeout: 5)
+        let noPill = !pill.exists
+        let ok = notice && noPill
+        let detail = "after Home and back: pill \(noPill ? "gone" : "still shown"); notice \(notice ? "shown" : "missing")"
+        report("K6", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }

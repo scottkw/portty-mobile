@@ -49,6 +49,11 @@ struct DesktopScreen: View {
         .onChange(of: model.status.isReconnecting) { _, reconnecting in
             if reconnecting { announce("Reconnecting") }
         }
+        .onChange(of: model.captureKeyboard) { _, on in
+            announce(on ? "Keyboard captured. Press Control, Option, Command and Return to release." : "Keyboard released.")
+        }
+        // The Desktop menu's Capture and Release Keyboard, and the suspension of every other command (WorkspaceCommands).
+        .focusedSceneValue(model)
         .onChange(of: model.backOnline) { _, shown in
             if shown { announce("Back online") }
         }
@@ -137,6 +142,8 @@ struct DesktopScreen: View {
             shown: DesktopPrivacyCover.shows(unlockSheet: model.showingUnlock, phase: scenePhase)))
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
+                // First, never hidden by Reconnecting and not one of the two banners (UI-SPEC Overlay stacking).
+                if model.captureKeyboard { KeyCapturePill(model: model).transition(transition) }
                 if let hud = model.zoomHUD {
                     DesktopZoomHUDView(text: hud.text).transition(.opacity)
                 }
@@ -167,6 +174,7 @@ struct DesktopScreen: View {
         .animation(.easeOut(duration: 0.2), value: presentation)
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .animation(.easeOut(duration: 0.2), value: model.zoomHUD == nil)
+        .animation(.easeOut(duration: 0.2), value: model.captureKeyboard)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {

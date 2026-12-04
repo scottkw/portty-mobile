@@ -80,6 +80,18 @@ struct DesktopToolbar: ToolbarContent {
                 Toggle("Trackpad", isOn: touchBinding(.trackpad))
                 Toggle("Direct Touch", isOn: touchBinding(.direct))
             }
+            // iPad only, Control only (UI-SPEC U-05); choosing it again (or the pill, or the chord) releases.
+            if model.isPad, model.mode == .control {
+                Section("Keyboard") {
+                    Toggle(isOn: captureBinding) {
+                        Text("Capture Keyboard")
+                        Text("Release with Control-Option-Command-Return")
+                    }
+                    .disabled(!model.canSendKeys)
+                    // UI-SPEC id; SwiftUI drops it inside a Menu, so UI rows find the item by its label.
+                    .accessibilityIdentifier("capture.toggle")
+                }
+            }
             if compact, !picker.hidden {
                 Button { showingSurfaces = true } label: {
                     Label("Show...", systemImage: "display")
@@ -143,6 +155,10 @@ struct DesktopToolbar: ToolbarContent {
 
     private func modeBinding(_ mode: DesktopControlMode) -> Binding<Bool> {
         Binding(get: { model.mode == mode }, set: { if $0 { model.setMode(mode) } })
+    }
+
+    private var captureBinding: Binding<Bool> {
+        Binding(get: { model.captureKeyboard }, set: { $0 ? model.startCapture() : model.releaseCapture(reason: .menu) })
     }
 
     private func touchBinding(_ mode: DesktopTouchMode) -> Binding<Bool> {

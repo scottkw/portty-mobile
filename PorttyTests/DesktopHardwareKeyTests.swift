@@ -404,4 +404,61 @@ struct DesktopHardwareKeyTests {
         #expect(capture.isFirstResponder)
         #expect(!Self.webViewHoldsKeys(web))
     }
+
+    // MARK: Plan 04-12 toasts
+
+    /// UI-SPEC: a Cmd chord with no app command and capture off shows the hint at most once per 10 s, on iPad only.
+    @Test func theCmdHintShowsAtMostOncePer10sOnIPadOnly() async throws {
+        let (model, posted, _) = try await Self.model()
+        var clock = ContinuousClock.now
+        model.hardwareKeys.now = { clock }
+        model.isPad = false
+        #expect(!model.hardwareKeys.began(Self.press(0x0E, "k", Self.cmd)))
+        #expect(model.toast == nil)
+        model.isPad = true
+        // Cmd+N and Cmd+1 are app commands: no hint.
+        _ = model.hardwareKeys.began(Self.press(0x11, "n", Self.cmd))
+        _ = model.hardwareKeys.began(Self.press(0x1E, "1", Self.cmd))
+        #expect(model.toast == nil)
+        _ = model.hardwareKeys.began(Self.press(0x0E, "k", Self.cmd))
+        let first = try #require(model.toast)
+        #expect(first.text == DesktopSessionModel.cmdHintToast && first.seconds == 3)
+        clock += .seconds(9)
+        _ = model.hardwareKeys.began(Self.press(0x0E, "k", Self.cmd))
+        #expect(model.toast?.id == first.id)
+        clock += .seconds(1)
+        _ = model.hardwareKeys.began(Self.press(0x0E, "k", Self.cmd))
+        #expect(model.toast?.id != first.id)
+        // Capture on: the chord goes to the Mac and no hint.
+        model.clearToast(model.toast!.id)
+        clock += .seconds(20)
+        model.startCapture()
+        _ = model.hardwareKeys.began(Self.press(0x0E, "k", Self.cmd))
+        #expect(model.toast == nil)
+        #expect(posted.summary.contains("KeyK:d"))
+    }
+
+    /// After an automatic release the notice shows once, the next time the window is key; a menu release shows none.
+    @Test func theReleasedNoticeShowsOnceWhenTheWindowIsKeyAgain() async throws {
+        let (model, _, _) = try await Self.model()
+        model.startCapture()
+        model.releaseCapture(reason: .menu)
+        model.windowBecameKey()
+        #expect(model.toast == nil)
+        model.startCapture()
+        model.releaseCapture(reason: .blur)
+        #expect(model.releasedWhileUnfocused)
+        model.windowBecameKey()
+        let toast = try #require(model.toast)
+        #expect(toast.text == DesktopSessionModel.releasedToast && toast.seconds == 3)
+        #expect(!model.releasedWhileUnfocused)
+        model.windowBecameKey()
+        #expect(model.toast?.id == toast.id)
+        // Back from the background (no didBecomeKey): the scene's active phase shows it.
+        model.startCapture()
+        model.scene(.background)
+        #expect(!model.captureKeyboard)
+        model.scene(.active)
+        #expect(model.toast?.text == DesktopSessionModel.releasedToast && model.toast?.id != toast.id)
+    }
 }

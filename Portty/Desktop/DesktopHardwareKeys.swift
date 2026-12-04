@@ -63,6 +63,7 @@ final class DesktopHardwareKeys {
         switch KeyCaptureRules.route(
             usage: press.usage, mods: press.mods, captureOn: model.captureKeyboard, canControl: model.canSendKeys) {
         case .appShortcut:
+            if KeyCaptureRules.showsCmdHint(usage: press.usage, mods: press.mods, captureOn: false) { model.cmdHint() }
             return false
         case .releaseChord:
             model.releaseCapture(reason: .chord)
@@ -182,6 +183,7 @@ final class DesktopKeyCaptureView: UIView {
 
     @objc private func windowBecameKey() {
         claim()
+        keys.model?.windowBecameKey()
     }
 
     /// Takes the keyboard when the desktop shows, unless a text input holds it (the soft keyboard, a sheet's field).

@@ -105,8 +105,8 @@ final class DesktopSessionModel {
     /// Key capture (IPAD-05, CONTEXT D-15): every hardware key, Cmd included, goes to the Mac until the release chord.
     /// Off by default, per desktop, never stored.
     private(set) var captureKeyboard = false
-    /// Capture ended because the window lost key focus or went to the background; the notice shows once when the window
-    /// is key again (plan 04-12 shows and clears it).
+    /// Capture ended because the window lost key focus or went to the background; windowBecameKey() shows the notice
+    /// once and clears it.
     var releasedWhileUnfocused = false
     /// The Lock This Mac alert is showing (Lock Screen... picked from a Send Keys menu).
     var confirmingLock = false
@@ -533,6 +533,29 @@ final class DesktopSessionModel {
         if wasCapturing, reason == .blur || reason == .hidden { releasedWhileUnfocused = true }
     }
 
+    /// Capture Keyboard is offered on the iPad idiom only (UI-SPEC U-05); tests set it.
+    @ObservationIgnored var isPad = UIDevice.current.userInterfaceIdiom == .pad
+    @ObservationIgnored private var lastCmdHint: ContinuousClock.Instant?
+
+    static let releasedToast = "Keyboard released when this window lost focus."
+    static let cmdHintToast = "Cmd shortcuts work in Portty here. Turn on Capture Keyboard in Desktop Options to send them to the Mac."
+
+    /// A Cmd chord with no app command and capture off (KeyCaptureRules.showsCmdHint): the hint, at most once per 10 s, iPad.
+    func cmdHint() {
+        guard isPad else { return }
+        let now = hardwareKeys.now()
+        if let last = lastCmdHint, now - last < .seconds(10) { return }
+        lastCmdHint = now
+        showToast(Self.cmdHintToast, seconds: 3)
+    }
+
+    /// The window is key again: after an automatic release the notice shows once (UI-SPEC).
+    func windowBecameKey() {
+        guard releasedWhileUnfocused else { return }
+        releasedWhileUnfocused = false
+        showToast(Self.releasedToast, seconds: 3)
+    }
+
     /// A hardware key dropped in View Only or on a locked Mac: the page shows its notice (throttled there).
     func keyBlocked() {
         post(ViewerOutbound.command(name: "keyBlocked", json: "{}").encode())
@@ -859,6 +882,8 @@ final class DesktopSessionModel {
             resetNotices()
             setStatus(.connecting)
         case .active:
+            // Back from the background the window may not post didBecomeKey (it never resigned): the notice shows here.
+            windowBecameKey()
             if suspended {
                 suspended = false
                 post(ViewerOutbound.command(name: "resume", json: "{}").encode())
