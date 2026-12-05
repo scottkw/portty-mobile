@@ -18,25 +18,41 @@ public struct GuestLink: Sendable, Hashable, CustomStringConvertible, CustomDebu
     public let port: Int
     private let token: String
 
-    /// Plan 05-15 completes and tables every rejection rule; this accepts the Mac's own shape and rejects the rest.
+    /// Untrusted text from another person, validated before anything is saved or opened (GuestLinkTests tables every rule).
+    /// Every check runs on URLComponents' parsed parts, never on a substring of the raw text.
     public static func parse(_ text: String) -> Result<GuestLink, GuestLinkError> {
-        guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              parts.user == nil, parts.password == nil, let scheme = parts.scheme
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // URLComponents percent-encodes spaces, newlines and non-ASCII instead of failing, so refuse them first.
+        guard trimmed.utf8.allSatisfy({ (0x21...0x7E).contains($0) }),
+              let parts = URLComponents(string: trimmed), let scheme = parts.scheme, parts.percentEncodedHost != nil,
+              parts.user == nil, parts.password == nil, parts.fragment == nil
         else { return .failure(.malformed) }
         guard scheme.lowercased() == "https" else { return .failure(.notHTTPS) }
-        let host = (parts.host ?? "").lowercased()
+        // The percent-encoded form, so an escaped character cannot pass as a plain one.
+        let host = (parts.percentEncodedHost ?? "").lowercased()
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
         // machine.tailnet then the MagicDNS suffix, compared label by label so no MagicDNS literal enters source.
-        guard labels.count >= 4, labels.suffix(2) == ["ts", "net"],
-              labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy(allowed.contains) })
+        guard host.utf8.count <= 253, labels.count >= 4, labels.suffix(2) == ["ts", "net"],
+              labels.allSatisfy({ (1...63).contains($0.utf8.count) && $0.utf8.allSatisfy(isHostByte) })
         else { return .failure(.badHost) }
         // The Mac always puts its port in the link; a portless one would derive an Origin the Mac refuses.
         guard let port = parts.port, (1...65535).contains(port) else { return .failure(.missingPort) }
         guard parts.path == "/desktop/guest/" || parts.path == "/desktop/guest" else { return .failure(.badPath) }
         let caps = (parts.queryItems ?? []).filter { $0.name == "cap" }
-        guard caps.count == 1, let token = caps[0].value, !token.isEmpty else { return .failure(.missingCap) }
+        // Unreserved characters only: the Mac's token alphabet, and URLComponents re-encodes them as encodeURIComponent does.
+        guard caps.count == 1, let token = caps[0].value, (1...2048).contains(token.utf8.count),
+              token.utf8.allSatisfy(isUnreservedByte)
+        else { return .failure(.missingCap) }
         return .success(GuestLink(host: host, port: port, token: token))
+    }
+
+    private static func isHostByte(_ byte: UInt8) -> Bool {
+        (0x61...0x7A).contains(byte) || (0x30...0x39).contains(byte) || byte == 0x2D
+    }
+
+    private static func isUnreservedByte(_ byte: UInt8) -> Bool {
+        (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte) || (0x30...0x39).contains(byte)
+            || byte == 0x2D || byte == 0x2E || byte == 0x5F || byte == 0x7E
     }
 
     /// The first DNS label: the Mac's name in the guest's own words.
