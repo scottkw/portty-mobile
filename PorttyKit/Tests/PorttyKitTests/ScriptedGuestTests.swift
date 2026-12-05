@@ -33,6 +33,9 @@ struct ScriptedGuestTests {
                 #expect(sent == (try Self.wire(fixture)), "\(fixture)")
             case .close(let fixture, let code, let reason):
                 #expect(["close": code, "reason": reason] as NSDictionary == (try Self.wire(fixture)), "\(fixture)")
+            case .drop(let code, _):
+                // Only the two closes the fixture cannot hold: a dropped socket, and 4410 (GUEST_CLOSE share_ended).
+                #expect([1006, 4410].contains(code))
             case .pause:
                 continue
             }

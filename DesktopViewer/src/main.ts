@@ -3,7 +3,7 @@
  * the Mac only through the native bridge. The client keeps the Mac viewer's reconnect machine; native only answers
  * check and beforeRedial, and sends wake, suspend and resume.
  */
-import { createDesktopClient, type DesktopClient } from './upstream/desktopClient'
+import { createDesktopClient, type DesktopCaps, type DesktopClient } from './upstream/desktopClient'
 import { createDemoClient, type DemoClient } from './demo/demoClient'
 import { LOCAL_NETWORK_MS, realClock, watchLocalNetwork } from './upstream/peerDesktop'
 import { attachMouseRouter, createStage } from './stage/stage'
@@ -132,6 +132,9 @@ function startClient() {
   gateChanged()
   // This connection's latest hello's shortcut map; each hello replaces it, so one without the field forwards none.
   let shortcuts: HostShortcuts | undefined
+  // This connection's latest rights, and its hello's caps (null from each hello until its caps come).
+  let rights = { control: false, clipboard: false, surface: false }
+  let caps: DesktopCaps | null = null
   // Demo Mode: a local sink and a drawn canvas behind the same interface; it posts nothing of the signal family.
   demo = mode === 'demo' ? createDemoClient() : null
   const c: DesktopClient =
@@ -144,7 +147,10 @@ function startClient() {
           ...t,
           onMessage: (cb) =>
             t.onMessage((m) => {
-              if ((m as { type?: unknown } | null)?.type === 'hello') shortcuts = helloShortcuts(m)
+              if ((m as { type?: unknown } | null)?.type === 'hello') {
+                shortcuts = helloShortcuts(m)
+                caps = null
+              }
               cb(m)
             }),
         }
@@ -182,21 +188,29 @@ function startClient() {
     if (s.kind === 'connecting' || s.kind === 'reconnecting') chrome.mute()
     live = s.kind === 'streaming'
     gateChanged()
-    fire({ t: 'event', e: 'status', d: { s: s.kind } })
+    // A guest's fixed ending carries its reason (the client never retries it).
+    fire({ t: 'event', e: 'status', d: s.kind === 'guest_final' ? { s: s.kind, reason: s.reason } : { s: s.kind } })
   })
-  // The hello's rights, then its caps (same hello, in this order): native gets both as one rights event.
-  let rights = { control: false, clipboard: false, surface: false }
-  c.on('rights', (r) => {
-    if (c === client) rights = r
-  })
-  c.on('caps', (caps) => {
-    if (c !== client) return
-    chrome.setAudio(caps.audio)
+  const fireRights = () => {
+    if (!caps) return
     fire({
       t: 'event',
       e: 'rights',
       d: { ...rights, unlock: caps.unlock, audio: caps.audio, ...(shortcuts ? { shortcuts } : {}) },
     })
+  }
+  // The hello's rights, then its caps (same hello, in this order): native gets both as one rights event. A guest's
+  // later rights messages (the host granting or taking control and clipboard) each post one too (RESEARCH Pitfall 5).
+  c.on('rights', (r) => {
+    if (c !== client) return
+    rights = r
+    if (mode === 'guest') fireRights()
+  })
+  c.on('caps', (cs) => {
+    if (c !== client) return
+    caps = cs
+    chrome.setAudio(cs.audio)
+    fireRights()
   })
   // What the Mac now shows, and a refused pick, for the Show menu.
   c.on('surface', ({ e, kind, id, name, reason }) => {
@@ -232,9 +246,11 @@ function startClient() {
     if (c === client) fire({ t: 'event', e: 'quality', d: { slow: q.slow } })
   })
   // Someone at the Mac holds the input lease (the Mac's iPhone viewer counts physical and owner).
+  // A guest also gets the lease itself (the holder's name, cleaned upstream, only for another guest).
   c.on('lease', (l) => {
-    if (c === client)
-      fire({ t: 'event', e: 'control', d: { heldAtMac: l.state === 'physical' || l.state === 'owner' } })
+    if (c !== client) return
+    fire({ t: 'event', e: 'control', d: { heldAtMac: l.state === 'physical' || l.state === 'owner' } })
+    if (mode === 'guest') fire({ t: 'event', e: 'lease', d: { state: l.state, name: l.name } })
   })
   // A guest connection's place at the Mac's Admit prompt.
   c.on('admission', (a) => {

@@ -4,12 +4,12 @@
  * Page to native, window.webkit.messageHandlers.portty.postMessage(string), which returns native's reply:
  *   {v:1,t:"ready"}  {v:1,t:"signal.open",n}  {v:1,t:"signal.send",n,frame}  {v:1,t:"signal.close",n,code}
  *   {v:1,t:"check"} (reply: a CheckVerdict)  {v:1,t:"beforeRedial"} (reply: "go" or "stop")
- *   {v:1,t:"event",e,d}: status {s}, picture {on}, needsPlay {} (play() was refused), state {s,locked} (the Mac's
+ *   {v:1,t:"event",e,d}: status {s,reason?} (reason only with guest_final), picture {on}, needsPlay {} (play() was refused), state {s,locked} (the Mac's
  *   state, and whether it is locked: the locked flag or the locked state),
  *   quality {slow}, control {heldAtMac} (someone at the Mac holds the input lease), localNetwork {blocked} (the media
  *   path looks blocked, or cleared), sound {on,refused,unavailable} (unmute played, was refused, or there is no
  *   sound to play), rights {control,clipboard,surface,unlock,audio,shortcuts?} (each hello's rights and caps; shortcuts
- *   is the Mac's reported shortcut map, absent when the hello has none),
+ *   is the Mac's reported shortcut map, absent when the hello has none; a guest also gets one per later rights message),
  *   surface {kind,id,name,reason} (what the Mac shows), surfaces {displays,windows} (each [{id,name}]), surfacesFailed {},
  *   selectFailed {}, inputBlocked {reason:"viewOnly"|"locked"} (input dropped in View Only or on a locked Mac, each
  *   reason at most once per 10 s),
@@ -20,6 +20,7 @@
  *   when the page could not send the unlock message),
  *   probe {secure,rtc,h264,frames} (only after init with debug),
  *   admission {state:"waiting"|"admitted"} (guest only: the connection's place at the Mac's Admit prompt),
+ *   lease {state,name} (guest only: who holds the input lease; name only for other),
  *   inputProbe {s} (DEBUG dry input only: a name-free frame summary: move, rmove, btn:{b}:d|u, wheel, key:{code}:d|u,
  *   hb, release, text:{length}, unlock, paste; never text content)
  * Native to page, window.porttyBridge.receive(json):
@@ -55,6 +56,8 @@ import type {
   CheckVerdict,
   ClientStatus,
   DesktopState,
+  GuestCloseReason,
+  LeaseState,
   SignalTransport,
   SurfaceKind,
   SurfaceReason,
@@ -102,7 +105,7 @@ export type PageMessage =
   | { t: 'signal.close'; n: number; code: number }
   | { t: 'check' }
   | { t: 'beforeRedial' }
-  | { t: 'event'; e: 'status'; d: { s: ClientStatus['kind'] } }
+  | { t: 'event'; e: 'status'; d: { s: ClientStatus['kind']; reason?: GuestCloseReason } }
   | { t: 'event'; e: 'picture'; d: { on: boolean } }
   | { t: 'event'; e: 'needsPlay'; d: Record<string, never> }
   | { t: 'event'; e: 'state'; d: { s: DesktopState; locked: boolean } }
@@ -141,6 +144,7 @@ export type PageMessage =
   | { t: 'event'; e: 'probe'; d: Probe }
   | { t: 'event'; e: 'inputProbe'; d: { s: string } }
   | { t: 'event'; e: 'admission'; d: { state: 'waiting' | 'admitted' } }
+  | { t: 'event'; e: 'lease'; d: { state: LeaseState; name: string } }
 
 /** Sends one message to native and resolves with native's reply. */
 export type Post = (m: PageMessage) => Promise<unknown>

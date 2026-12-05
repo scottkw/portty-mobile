@@ -16,10 +16,30 @@ struct GuestSessionTests {
 
     static func link() throws -> GuestLink { try GuestLink.parse(linkText).get() }
 
-    static func backend(_ guest: [GuestScenario]) -> ScriptedMacBackend {
+    static func backend(
+        _ guest: [GuestScenario], failures: [MacBackendError] = [], check: GuestCheckResult = .ok
+    ) -> ScriptedMacBackend {
         ScriptedMacBackend(script: MacScript(
             probe: MacProbe(sessions: [], desktopAlways: false), sessionCaps: [:], desktopCap: nil,
-            terminal: [], desktop: [], guest: guest))
+            terminal: [], desktop: [], guest: guest, guestOpenFailures: failures, guestCheckResult: check))
+    }
+
+    /// Shows a guest model's real page in a window; `run` gets the posted messages. Tears both down afterwards.
+    private func hosted(_ model: DesktopSessionModel, _ run: (Texts) async throws -> Void) async throws {
+        let host = ViewerWebHost(model: model)
+        let posted = Texts()
+        let deliver = model.post
+        model.post = { json in
+            posted.append(json)
+            deliver(json)
+        }
+        let window = try DesktopSliceTests.show(host)
+        defer {
+            host.tearDown()
+            window.isHidden = true
+        }
+        try await run(posted)
+        await model.stop()
     }
 
     static func model(_ backend: ScriptedMacBackend) throws -> DesktopSessionModel {
@@ -141,6 +161,77 @@ struct GuestSessionTests {
         #expect(backend.guestOpenCount == 1)
         #expect(model.guestEnded == .denied)
         await model.stop()
+    }
+
+    struct Ending: Sendable, CustomTestStringConvertible {
+        let name: String
+        var guest: [GuestScenario] = [.waiting]
+        var failures: [MacBackendError] = []
+        var check = GuestCheckResult.ok
+        var tailscaleUp = true
+        let expected: GuestEnd
+        /// How many /desktop/guest/check calls native makes.
+        var checks = 0
+        var testDescription: String { name }
+    }
+
+    nonisolated static let endings: [Ending] = [
+        Ending(name: "admit timeout 4431", guest: [.admitTimeout], expected: .admitTimeout),
+        Ending(name: "revoked 4432", guest: [.revoke], expected: .revoked),
+        Ending(name: "share ended 4433", guest: [.shareEnded], expected: .shareEnded),
+        Ending(name: "share ended 4410", guest: [.shareEnded4410], expected: .shareEnded),
+        Ending(name: "token invalid 4401", guest: [.tokenInvalidClose], expected: .linkInvalid),
+        Ending(name: "replaced 4434", guest: [.replaced], expected: .replaced),
+        Ending(name: "full 4429", guest: [.full], expected: .tooManyViewers),
+        Ending(name: "dropped while waiting", guest: [.waitingThenDrop], expected: .lostWhileWaiting),
+        Ending(name: "refused 401", failures: [.handshakeRefused(status: 401, porttyMarker: true)], expected: .linkInvalid),
+        Ending(name: "refused 410", failures: [.handshakeRefused(status: 410, porttyMarker: true)], expected: .linkInvalid),
+        Ending(name: "refused 403", failures: [.handshakeRefused(status: 403, porttyMarker: false)], expected: .deviceNotAllowed),
+        Ending(name: "refused 429", failures: [.handshakeRefused(status: 429, porttyMarker: true)], expected: .tooManyViewers),
+        Ending(
+            name: "no status, check 401", failures: [.handshakeRefused(status: nil, porttyMarker: false)],
+            check: .linkInvalid(status: 401), expected: .linkInvalid, checks: 1),
+        Ending(
+            name: "no status, check 403", failures: [.handshakeRefused(status: nil, porttyMarker: false)], check: .refused,
+            expected: .deviceNotAllowed, checks: 1),
+        Ending(
+            name: "unreachable, Tailscale off", failures: [.unreachable(.offline)], tailscaleUp: false,
+            expected: .unreachable(tailscaleOff: true)),
+    ]
+
+    /// Every close code, refusal and check answer the share server can give ends in its one final state, through the
+    /// real page, with a single guest open and no redial (GUEST-03, D-14, D-15, RESEARCH Q4).
+    @Test(arguments: endings)
+    func scriptedEndings(row: Ending) async throws {
+        let backend = Self.backend(row.guest, failures: row.failures, check: row.check)
+        let model = try Self.model(backend)
+        model.tailscaleUp = { row.tailscaleUp }
+        try await hosted(model) { posted in
+            #expect(await wait(.seconds(10)) { model.guestEnded == row.expected }, "ended \(String(describing: model.guestEnded))")
+            #expect(posted.all.contains { $0.contains(#""c":"suspend""#) })
+            // Past the page's first redial delay (1 s): nothing opened again.
+            try await Task.sleep(for: .seconds(2))
+            #expect(backend.guestOpenCount == 1)
+            #expect(backend.guestCheckCount == row.checks)
+            #expect(model.guestEnded == row.expected)
+        }
+    }
+
+    /// Chrome follows the latest rights message, never an assumed view-only (GUEST-02, RESEARCH Pitfall 5).
+    @Test(arguments: [(GuestScenario.admitGrant, true), (.admittedViewOnly, false)])
+    func scriptedRightsFollowTheLatestMessage(scenario: GuestScenario, granted: Bool) async throws {
+        let backend = Self.backend([scenario])
+        let model = try Self.model(backend)
+        try await hosted(model) { _ in
+            #expect(await wait(.seconds(10)) { model.guestAdmission == .admitted })
+            #expect(await wait(.seconds(5)) { model.rights?.control == granted && model.rights?.clipboard == granted })
+            try await Task.sleep(for: .seconds(1))
+            #expect(model.rights?.control == granted)
+            #expect(model.rights?.clipboard == granted)
+            #expect(model.mode == (granted ? .control : .view))
+            #expect(model.guestEnded == nil)
+            #expect(backend.guestOpenCount == 1)
+        }
     }
 
     /// An admission event without a known state changes nothing (and the model logs no event payload).

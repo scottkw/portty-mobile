@@ -114,6 +114,7 @@ public struct ScriptedMacBackend: MacBackend {
     private let desktopCloses = Counter()
     private let guestOpens = Counter()
     private let guestHellos = Counter()
+    private let guestChecks = Counter()
     private let clock: any Clock<Duration>
 
     /// How many times `openDesktopSignal` was called, failures included.
@@ -126,6 +127,8 @@ public struct ScriptedMacBackend: MacBackend {
     public var guestOpenCount: Int { guestOpens.value }
     /// How many viewer hellos the guest share server received.
     public var guestHelloCount: Int { guestHellos.value }
+    /// How many times `guestCheck` was called.
+    public var guestCheckCount: Int { guestChecks.value }
 
     /// `clock` paces the guest scenarios' pauses.
     public init(script: MacScript, clock: any Clock<Duration> = ContinuousClock()) {
@@ -190,7 +193,8 @@ public struct ScriptedMacBackend: MacBackend {
     }
 
     public func guestCheck(link: GuestLink) async throws -> GuestCheckResult {
-        script.guestCheckResult
+        _ = guestChecks.next()
+        return script.guestCheckResult
     }
 }
 

@@ -7,7 +7,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution Bundler --lib ES2022,DOM,DOM.Iterable --types node --skipLibCheck --isolatedModules src/main.ts src/bridge/__tests__/bridge.test.ts src/__tests__/page.test.ts src/stage/__tests__/chrome.test.ts src/stage/__tests__/touch.test.ts src/stage/__tests__/keyInput.test.ts src/stage/__tests__/unlock.test.ts src/stage/__tests__/mouseInput.test.ts src/stage/__tests__/fit.test.ts src/stage/__tests__/hardwareKeys.test.ts src/demo/__tests__/demo.test.ts src/__tests__/setup.ts",
+    "typecheck": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution Bundler --lib ES2022,DOM,DOM.Iterable --types node --skipLibCheck --isolatedModules src/main.ts src/bridge/__tests__/bridge.test.ts src/__tests__/page.test.ts src/stage/__tests__/chrome.test.ts src/stage/__tests__/touch.test.ts src/stage/__tests__/keyInput.test.ts src/stage/__tests__/unlock.test.ts src/stage/__tests__/mouseInput.test.ts src/stage/__tests__/fit.test.ts src/stage/__tests__/hardwareKeys.test.ts src/demo/__tests__/demo.test.ts src/__tests__/guest.test.ts src/__tests__/setup.ts",
     "build": "pnpm typecheck && vite build",
     "test": "vitest run",
     "lint": "eslint src && prettier --check \"src/**/*.ts\" \"!src/upstream/**\""
