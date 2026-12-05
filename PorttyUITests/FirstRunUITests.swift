@@ -51,6 +51,43 @@ final class FirstRunUITests: PorttyUITestCase {
         finish("FR1", ok, "title \(title); step 1 \(one.ok); Get Tailscale \(getTailscale); steps 2-4 \(rest); Add a Mac and Try Demo Mode hittable \(onScreen)")
     }
 
+    private var compactHeader: XCUIElement { element(labelContains: "Finish setting up") }
+
+    func testFR3_OtherAccountCompact() {
+        launchFixture("firstrun-other-account")
+        let compact = compactHeader.waitForExistence(timeout: 10)
+        let two = waitStep(2, contains: ["Needs attention", "uses a different Tailscale account"])
+        finish("FR3", compact && two.ok, "Finish setting up \(compact); step 2 -> \(two.ok ? "Needs attention" : two.label)")
+    }
+
+    func testFR4_NotPortty() {
+        launchFixture("firstrun-not-portty")
+        let three = waitStep(3, contains: ["Needs attention", "didn't answer like a Mac running Portty"])
+        let link = app.buttons["Get Portty for Mac"].firstMatch.exists || app.links["Get Portty for Mac"].firstMatch.exists
+        finish("FR4", three.ok && link, "step 3 -> \(three.ok ? "Needs attention" : three.label); Get Portty for Mac \(link)")
+    }
+
+    func testFR5_NothingSharedPartial() {
+        launchFixture("firstrun-nothing-shared")
+        let done = (1...3).map { waitStep($0, contains: ["Done"]).ok }
+        let four = waitStep(4, contains: ["Needs attention", "Nothing is shared yet"])
+        finish("FR5", !done.contains(false) && four.ok, "steps 1-3 Done \(done); step 4 -> \(four.ok ? "Needs attention" : four.label)")
+    }
+
+    func testFR6_ReadyLeavesChecklist() {
+        var parts: [String] = []
+        var ok = true
+        for fixture in ["firstrun-ready", "firstrun-desktop-only"] {
+            launchFixture(fixture)
+            let ready = app.staticTexts[fixture == "firstrun-ready" ? "Ready" : "No shared sessions"].firstMatch
+                .waitForExistence(timeout: 10)
+            let gone = waitForNonExistence(compactHeader, timeout: 5) && !app.staticTexts["Set up Portty"].exists
+            ok = ok && ready && gone
+            parts.append("\(fixture): Mac state shown \(ready), checklist gone \(gone)")
+        }
+        finish("FR6", ok, parts.joined(separator: "; "))
+    }
+
     func testFR2_TailscaleConnected() {
         launchFixture("firstrun-online")
         let one = waitStep(1, contains: ["Done", "Connected to your tailnet."])

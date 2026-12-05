@@ -66,7 +66,11 @@ struct PorttyApp: App {
             .environment(demoMode)
             .task {
                 guard pathMonitor == nil else { return }
-                pathMonitor = PathMonitor { SceneRegistry.shared.wakeAll(.network) }
+                let directory = directory
+                pathMonitor = PathMonitor {
+                    SceneRegistry.shared.wakeAll(.network)
+                    directory.refreshInterface()
+                }
             }
         } defaultValue: {
             WindowValue(id: UUID(), surface: nil)

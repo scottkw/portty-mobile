@@ -70,6 +70,10 @@ final class HostDirectory {
     private(set) var isLoadingFirstList = false
     /// This device's own tailnet interface, the checklist's row 1 (RESEARCH Q1: no other app is ever probed).
     private(set) var tailscaleUp = false
+    /// UI-SPEC U-02: some Mac answered 200 as Portty with a shared session or Always-available desktop on. Stored once
+    /// and never cleared by the app; the checklist then leaves the host list for good.
+    private(set) var isSetUp: Bool
+    static let setUpKey = "setUpComplete"
     /// Demo Mode's directory (`demo()`): the host list shows the Demo banner and Exit Demo.
     let isDemo: Bool
 
@@ -85,6 +89,8 @@ final class HostDirectory {
     /// One directory per credential, so an OAuth access token is reused across refreshes (02-08).
     @ObservationIgnored private var tailscale: (credential: TailscaleCredential, directory: any TailscaleDirectory)?
     @ObservationIgnored private var refreshedAt: Date?
+    /// nil for Demo Mode and tests: the flag then lives only in memory.
+    @ObservationIgnored private let setupDefaults: UserDefaults?
 
     init(
         makeBackend: @escaping @MainActor (MacHost) -> any MacBackend,
@@ -95,9 +101,12 @@ final class HostDirectory {
         interfaceReReadDelay: Duration = .milliseconds(500),
         now: @escaping () -> Date,
         calendar: Calendar,
-        isDemo: Bool = false
+        isDemo: Bool = false,
+        setupDefaults: UserDefaults? = nil
     ) {
         self.isDemo = isDemo
+        self.setupDefaults = setupDefaults
+        isSetUp = setupDefaults?.bool(forKey: Self.setUpKey) ?? false
         self.makeBackend = makeBackend
         self.credentialStore = credentialStore
         self.cacheFile = cacheFile
@@ -141,7 +150,8 @@ final class HostDirectory {
             makeDirectory: { LiveTailscaleDirectory(credential: $0) },
             tailscaleInterfaceUp: { TailscaleInterface.isUp() },
             now: Date.init,
-            calendar: .current
+            calendar: .current,
+            setupDefaults: .standard
         )
     }
 
@@ -351,6 +361,10 @@ final class HostDirectory {
         if let probe = result.probe {
             entry.sessions = probe.sessions.map { CachedSession(id: $0.id, name: $0.name) }
             entry.desktopAlways = probe.desktopAlways
+            if !isSetUp, !probe.sessions.isEmpty || probe.desktopAlways {
+                isSetUp = true
+                setupDefaults?.set(true, forKey: Self.setUpKey)
+            }
         } else {
             // A refusal maps to Nothing shared too; without a 200 the desktop flag is unknown (RESEARCH Pitfall 6).
             entry.desktopAlways = false

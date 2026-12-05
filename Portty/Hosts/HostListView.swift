@@ -27,6 +27,7 @@ struct HostListView: View {
     var body: some View {
         list
             .overlay { if !hasNotice && !showsFullChecklist { emptyOrLoading } }
+            .animation(.easeInOut(duration: 0.2), value: directory.isSetUp)
             .navigationTitle("Macs")
             .refreshable { await directory.refresh() }
             .task { await workspace.refreshOnce() }
@@ -90,10 +91,14 @@ struct HostListView: View {
                 }
             }
         }
+        // No .tag and no NavigationLink(value:): checklist rows are never a sidebar selection.
         if showsFullChecklist {
-            // No .tag and no NavigationLink(value:): checklist rows are never a sidebar selection.
             SetupChecklistFull(rows: directory.checklistRows, addMac: { workspace.presentedSheet = .addMacs },
                                tryDemo: tryDemo)
+        } else if !directory.isDemo && !directory.isSetUp && !directory.entries.isEmpty {
+            // UI-SPEC: fades out over 200 ms the moment the app is set up; the Mac sections stay in place.
+            SetupChecklistCompact(rows: directory.checklistRows, tryDemo: tryDemo)
+                .transition(.opacity)
         }
         ForEach(directory.entries) { entry in
             HostSectionView(entry: entry, directory: directory)
@@ -104,10 +109,11 @@ struct HostListView: View {
         }
     }
 
-    /// CONTEXT D-01: the checklist replaces the old empty state while there is no credential and no Mac. Demo Mode
-    /// never shows it (D-06).
+    /// CONTEXT D-01: with no Mac in the list, the checklist shows while there is no credential or no Mac has ever
+    /// worked; set up with a credential, "No online Macs found" shows instead. Demo Mode never shows it (D-06).
     private var showsFullChecklist: Bool {
-        !directory.isDemo && directory.entries.isEmpty && !directory.isLoadingFirstList && directory.credential == nil
+        !directory.isDemo && directory.entries.isEmpty && !directory.isLoadingFirstList
+            && (directory.credential == nil || !directory.isSetUp)
     }
 
     private var tryDemo: (() -> Void)? {

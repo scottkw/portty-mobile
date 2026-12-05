@@ -74,7 +74,12 @@ struct WorkspaceRoot: View {
         // A row dragged out to the screen edge (CONTEXT D-04): the new window continues the activity.
         .onContinueUserActivity(WindowOpener.activityType) { workspace.open(activity: $0) }
         .onChange(of: scenePhase) { _, phase in workspace.scene(phase) }
-        .onChange(of: scenePhase, initial: true) { _, phase in if phase == .active { lock.sceneBecameActive() } }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            guard phase == .active else { return }
+            lock.sceneBecameActive()
+            // Back from the Tailscale app or the App Store: the checklist's row 1 re-reads the interface.
+            directory.refreshInterface()
+        }
         .onChange(of: workspace.surface) { _, surface in
             if window.surface != surface { window.surface = surface }
         }
