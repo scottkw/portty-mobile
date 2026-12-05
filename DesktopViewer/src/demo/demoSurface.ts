@@ -29,7 +29,7 @@ export interface DemoScene {
 
 const WALLPAPER: Record<number, [string, string]> = { 1: ['#2B3A55', '#141B2B'], 2: ['#3A2B55', '#1B142B'] }
 const MENU_BAR = 28
-const TITLE_BAR = 36
+const TITLE_BAR = 44
 const FONT = 'system-ui, sans-serif'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -90,24 +90,24 @@ function sampleWindow(ctx: CanvasRenderingContext2D, s: DemoScene, x: number, y:
   ctx.fillStyle = '#1C1C1E'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = `600 16px ${FONT}`
+  ctx.font = `600 22px ${FONT}`
   ctx.fillText(DEMO_TITLE, x + w / 2, y + TITLE_BAR / 2)
 
   const inner = w - 64
   ctx.textAlign = 'left'
   ctx.textBaseline = 'top'
-  ctx.font = `20px ${FONT}`
+  ctx.font = `28px ${FONT}`
   let ty = y + TITLE_BAR + 28
   for (const line of wrap(ctx, DEMO_BODY, inner)) {
     ctx.fillText(line, x + 32, ty)
-    ty += 28
+    ty += 38
   }
-  ctx.font = `600 18px ${FONT}`
+  ctx.font = `600 26px ${FONT}`
   ctx.fillText(`Clicks: ${s.clicks}`, x + 32, ty + 12)
 
   // The text box: only what was typed, newest lines kept.
   const bx = x + 32
-  const by = ty + 52
+  const by = ty + 60
   const bh = y + h - 32 - by
   ctx.fillStyle = '#FFFFFF'
   ctx.strokeStyle = '#C7C7CC'
@@ -116,17 +116,17 @@ function sampleWindow(ctx: CanvasRenderingContext2D, s: DemoScene, x: number, y:
   ctx.fill()
   ctx.stroke()
   ctx.fillStyle = '#1C1C1E'
-  ctx.font = `18px ui-monospace, Menlo, monospace`
+  ctx.font = `26px ui-monospace, Menlo, monospace`
   const lines = wrap(ctx, s.text, inner - 24)
-  const fit = Math.max(1, Math.floor((bh - 20) / 24))
-  lines.slice(-fit).forEach((line, i) => ctx.fillText(line, bx + 12, by + 10 + i * 24))
+  const fit = Math.max(1, Math.floor((bh - 20) / 34))
+  lines.slice(-fit).forEach((line, i) => ctx.fillText(line, bx + 12, by + 10 + i * 34))
 }
 
 function menuBar(ctx: CanvasRenderingContext2D, now: Date) {
   ctx.fillStyle = 'rgba(0,0,0,0.4)'
   ctx.fillRect(0, 0, DEMO_W, MENU_BAR)
   ctx.fillStyle = '#FFFFFF'
-  ctx.font = `14px ${FONT}`
+  ctx.font = `18px ${FONT}`
   ctx.textAlign = 'right'
   ctx.textBaseline = 'middle'
   ctx.fillText(clockText(now), DEMO_W - 16, MENU_BAR / 2)
