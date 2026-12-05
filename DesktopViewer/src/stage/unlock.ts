@@ -17,17 +17,20 @@ export function unlockEvent(m: DesktopUnlockMsg): PageMessage {
 const NOT_SENT: DesktopUnlockMsg = { state: 'error', failures: 0, waitMs: 0, reason: '', byPortty: false }
 
 /** Registers native's `unlock` {password} command. In DEBUG dry input (`dry()`) nothing is sent: the bytes are still
- * zeroed, the probe gets `unlock` (no length) and native hears the usual could-not-send. */
+ * zeroed, the probe gets `unlock` (no length) and native hears the usual could-not-send. While `off()` (Demo Mode) a
+ * password that arrives by mistake is dropped unread: nothing is sent, echoed or answered. */
 export function attachUnlock(
   inbox: Inbox,
   client: () => DesktopClient | null,
   fire: (m: PageMessage) => void,
   dry: () => boolean = () => false,
+  off: () => boolean = () => false,
 ) {
   inbox.onCommand('unlock', (m) => {
     const text = m.password
     // Off the parsed command at once; the local is the only reference left, and it ends with this call.
     delete m.password
+    if (off()) return
     if (typeof text !== 'string' || text === '') return
     const bytes = encodeUnlock(text)
     let sent: boolean

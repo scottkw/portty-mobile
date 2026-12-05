@@ -204,7 +204,12 @@ public actor DesktopSignalRelay {
     /// A 401 refusal re-mints and reopens exactly once (CONTEXT D-06, T-03-43); a second one, or any other
     /// failure, is final until the page opens again. A guest's token cannot be re-minted, so its 401 is final at once.
     private func connect() async throws -> any WireConnection {
-        if case .guest(let link) = mode { return try await backend.openGuestSignal(link: link) }
+        switch mode {
+        case .guest(let link): return try await backend.openGuestSignal(link: link)
+        // The demo page posts no signal.open; if one ever came, nothing is minted or opened.
+        case .demo: throw MacBackendError.unsupported("demo desktop has no signalling")
+        case .own: break
+        }
         do {
             return try await mintAndOpen()
         } catch MacBackendError.handshakeRefused(status: 401?, _) {

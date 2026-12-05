@@ -4,6 +4,7 @@
  * check and beforeRedial, and sends wake, suspend and resume.
  */
 import { createDesktopClient, type DesktopClient } from './upstream/desktopClient'
+import { createDemoClient, type DemoClient } from './demo/demoClient'
 import { LOCAL_NETWORK_MS, realClock, watchLocalNetwork } from './upstream/peerDesktop'
 import { attachMouseRouter, createStage } from './stage/stage'
 import { createChrome } from './stage/chrome'
@@ -49,8 +50,11 @@ let pc: RTCPeerConnection | null = null
 // The transport generation runs across clients, so a stopped client's late messages never match the current one.
 let n = 0
 let client: DesktopClient | null = null
-// Set once by native's init: a guest link's page. Null until then, so no client starts before native says which.
-let guest: boolean | null = null
+// Set once by native's init: own account, a guest link, or Demo Mode's local sample desktop. Null until then, so no
+// client starts before native says which.
+let mode: 'own' | 'guest' | 'demo' | null = null
+// The current client in Demo Mode (the same object as `client`), for native's demoUnlock.
+let demo: DemoClient | null = null
 let stopWatch = () => {}
 // The current client is streaming: only then does touch send input (paused, with no ripple, while reconnecting).
 let live = false
@@ -128,41 +132,45 @@ function startClient() {
   gateChanged()
   // This connection's latest hello's shortcut map; each hello replaces it, so one without the field forwards none.
   let shortcuts: HostShortcuts | undefined
-  const c = createDesktopClient({
-    // src/upstream stays byte-identical, so the hello's shortcuts are read off the raw frame before the client sees it.
-    transport: () => {
-      const t = bridgeTransport(post, ++n, inbox)
-      return {
-        ...t,
-        onMessage: (cb) =>
-          t.onMessage((m) => {
-            if ((m as { type?: unknown } | null)?.type === 'hello') shortcuts = helloShortcuts(m)
-            cb(m)
-          }),
-      }
-    },
-    check: () => askCheck(post),
-    beforeRedial: () => askBeforeRedial(post),
-    guest: guest === true,
-    // Kept so the debug probe can read this connection's stats. Each one is watched for a blocked media path
-    // (the Mac app's ICE heuristic: answer applied, ICE still new after 10 s or failed before checking).
-    createPeerConnection: () => {
-      stopWatch()
-      // Muted before this connection's first play.
-      chrome.mute()
-      const p = (pc = new RTCPeerConnection({ iceServers: [] }))
-      const localNetwork = (blocked: boolean) => {
-        if (c === client) fire({ t: 'event', e: 'localNetwork', d: { blocked } })
-      }
-      stopWatch = watchLocalNetwork(p, {
-        clock: realClock,
-        timeoutMs: LOCAL_NETWORK_MS,
-        onBlocked: () => localNetwork(true),
-        onClear: () => localNetwork(false),
-      })
-      return p
-    },
-  })
+  // Demo Mode: a local sink and a drawn canvas behind the same interface; it posts nothing of the signal family.
+  demo = mode === 'demo' ? createDemoClient() : null
+  const c: DesktopClient =
+    demo ??
+    createDesktopClient({
+      // src/upstream stays byte-identical, so the hello's shortcuts are read off the raw frame before the client sees it.
+      transport: () => {
+        const t = bridgeTransport(post, ++n, inbox)
+        return {
+          ...t,
+          onMessage: (cb) =>
+            t.onMessage((m) => {
+              if ((m as { type?: unknown } | null)?.type === 'hello') shortcuts = helloShortcuts(m)
+              cb(m)
+            }),
+        }
+      },
+      check: () => askCheck(post),
+      beforeRedial: () => askBeforeRedial(post),
+      guest: mode === 'guest',
+      // Kept so the debug probe can read this connection's stats. Each one is watched for a blocked media path
+      // (the Mac app's ICE heuristic: answer applied, ICE still new after 10 s or failed before checking).
+      createPeerConnection: () => {
+        stopWatch()
+        // Muted before this connection's first play.
+        chrome.mute()
+        const p = (pc = new RTCPeerConnection({ iceServers: [] }))
+        const localNetwork = (blocked: boolean) => {
+          if (c === client) fire({ t: 'event', e: 'localNetwork', d: { blocked } })
+        }
+        stopWatch = watchLocalNetwork(p, {
+          clock: realClock,
+          timeoutMs: LOCAL_NETWORK_MS,
+          onBlocked: () => localNetwork(true),
+          onClear: () => localNetwork(false),
+        })
+        return p
+      },
+    })
   client = c
   c.on('track', (stream) => {
     if (c !== client) return
@@ -268,7 +276,12 @@ attachUnlock(
   () => client,
   fire,
   () => dry,
+  () => mode === 'demo',
 )
+// Demo Mode's unlock: native's sheet accepted any password and kept it; this command carries none (CONTEXT D-09).
+inbox.onCommand('demoUnlock', () => {
+  if (mode === 'demo') demo?.unlock()
+})
 /** A native stage point: both numbers finite, clamped to the stage; null otherwise. */
 const stagePoint = (x: unknown, y: unknown) => {
   if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null
@@ -293,20 +306,21 @@ inbox.onCommand('wake', () => client?.wake('external'))
 inbox.onCommand('suspend', () => {
   client?.stop()
   client = null
+  demo = null
   live = false
   gateChanged()
   stopWatch()
   stage.lose()
 })
 inbox.onCommand('resume', () => {
-  if (!client && guest !== null) startClient()
+  if (!client && mode !== null) startClient()
 })
 
 let probeTimer: ReturnType<typeof setInterval> | null = null
 inbox.onCommand('init', (m) => {
   // The first init picks the mode and starts the first client; a suspend native sends right after it stops that client.
-  if (guest === null) {
-    guest = m.mode === 'guest'
+  if (mode === null) {
+    mode = m.mode === 'guest' || m.mode === 'demo' ? m.mode : 'own'
     startClient()
   }
   if (m.debug !== true || probeTimer !== null) return

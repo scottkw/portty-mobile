@@ -24,7 +24,8 @@
  *   hb, release, text:{length}, unlock, paste; never text content)
  * Native to page, window.porttyBridge.receive(json):
  *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"play"}
- *   {v:1,t:"cmd",c:"init",debug,mode:"own"|"guest"} (the first init picks the mode and starts the first client)
+ *   {v:1,t:"cmd",c:"init",debug,mode:"own"|"guest"|"demo"} (the first init picks the mode and starts the first client;
+ *   demo is a local sample desktop that posts nothing of the signal family)
  *   {v:1,t:"cmd",c:"wake",reason:"external"}  {v:1,t:"cmd",c:"suspend"}  {v:1,t:"cmd",c:"resume"}
  *   {v:1,t:"cmd",c:"unmute"}  {v:1,t:"cmd",c:"mute"}  {v:1,t:"cmd",c:"mode",mode:"view"|"control"}
  *   {v:1,t:"cmd",c:"surfaces"}  {v:1,t:"cmd",c:"select",kind:"display"|"window",id}
@@ -34,6 +35,8 @@
  *   key row and Send Keys; mods are the armed "ControlLeft"|"AltLeft"|"MetaLeft", codes are KeyboardEvent codes)
  *   {v:1,t:"cmd",c:"unlock",password} (the Unlock This Mac sheet: sent once on the data channel as 0x01 + UTF-8, never
  *   stored, logged or echoed; the page zeroes the bytes)
+ *   {v:1,t:"cmd",c:"demoUnlock"} (demo mode only, no payload: unlocks the sample lock screen; the page's unlock command
+ *   is a no-op in demo mode)
  *   {v:1,t:"cmd",c:"testMode",dryInput} (honoured only after a debug init: no input, unlock or paste leaves the page)
  *   {v:1,t:"cmd",c:"secondaryClick",x,y} (the native pointer layer's right click at a stage point)
  *   {v:1,t:"cmd",c:"keyEvent",code,key,down,repeat,shift,ctrl,alt,meta,caps} (a hardware key down or up from native's

@@ -34,6 +34,30 @@ final class DemoModeUITests: PorttyUITestCase {
         return count.exists ? count.label : "no count"
     }
 
+    private var status: XCUIElement { element("desktop.status") }
+
+    /// Opens demo-studio's desktop and waits for "Desktop · Live"; false (with the row reported failed) otherwise.
+    private func openDemoDesktop(_ row: String) -> Bool {
+        launchDemo()
+        tapWhenReady(app.buttons["Desktop, demo-studio"].firstMatch, timeout: 20)
+        let deadline = Date().addingTimeInterval(15)
+        while !(status.exists && status.label == "Desktop · Live"), Date() < deadline { usleep(250_000) }
+        let live = status.exists && status.label == "Desktop · Live"
+        if !live {
+            let detail = "demo desktop never Live: \(status.exists ? status.label : "no status")"
+            report(row, "fail", detail)
+            XCTFail(detail)
+        }
+        return live
+    }
+
+    func testDM7_DemoDesktopLive() {
+        guard openDemoDesktop("DM7") else { return }
+        sleep(1)
+        shot("dm7-demo-desktop")
+        report("DM7", "pass", "demo-studio Desktop row -> Desktop · Live with no Mac")
+    }
+
     func testDM1_TryDemoFromEmptyList() {
         launch(reset: true)
         tapWhenReady(app.buttons["Try Demo Mode"])

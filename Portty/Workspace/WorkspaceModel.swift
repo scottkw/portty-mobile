@@ -214,9 +214,10 @@ final class WorkspaceModel {
         return SessionRoute(host: ref.host, sessionID: id, sessionName: cached?.name ?? id)
     }
 
-    /// The one way a desktop connection is built, so the live test runs the window's own path.
+    /// The one way a desktop connection is built, so the live test runs the window's own path. Demo Mode's desktop is the
+    /// page's drawn sample desktop over the demo directory's scripted backend (CONTEXT D-09).
     static func makeDesktopModel(host: MacHost, directory: HostDirectory) -> DesktopSessionModel {
-        DesktopSessionModel(host: host, backend: directory.backend(for: host))
+        DesktopSessionModel(host: host, backend: directory.backend(for: host), mode: directory.isDemo ? .demo : .own)
     }
 
     /// The desktop and its web view for the shown desktop, made on first use (a restored surface or `open`). A stale ref

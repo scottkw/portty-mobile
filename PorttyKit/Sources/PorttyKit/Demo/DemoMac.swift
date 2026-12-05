@@ -30,8 +30,8 @@ public enum DemoMac {
             sessionCaps: Dictionary(uniqueKeysWithValues: sessions.map { ($0, "DEMO-SESSION-CAP-\($0)") }),
             desktopCap: "DEMO-DESKTOP-CAP",
             terminal: [],
-            // shortcut: the scripted desktop hello until plan 05-03 gives demo-studio its demo desktop.
-            desktop: MacScript.demo.desktop,
+            // The demo desktop is drawn by the page and never opens signalling (DesktopMode.demo).
+            desktop: [],
             sessionInfo: Dictionary(uniqueKeysWithValues: sessions.map {
                 ($0, SessionInfo(id: $0, name: $0, status: "running", hostname: "demo-studio",
                                  perms: $0 == DemoSession.server.rawValue ? "read" : "read,write"))
