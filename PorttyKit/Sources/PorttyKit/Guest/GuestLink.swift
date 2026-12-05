@@ -12,7 +12,8 @@ public enum GuestLinkError: Error, Equatable, Sendable {
 /// Someone else's Share Desktop link, as the Mac builds it: `BaseURL() + "/desktop/guest/?cap=" + token`
 /// (desktop_share_api.go, server.go BaseURL). The token reaches only the backend's guest calls, through `capability`;
 /// printing the link, in any form, shows only its host and port (CONTEXT D-11).
-public struct GuestLink: Sendable, Hashable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct GuestLink: Sendable, Hashable, CustomStringConvertible, CustomDebugStringConvertible,
+    CustomReflectable {
     public let host: String
     public let port: Int
     private let token: String
@@ -20,14 +21,14 @@ public struct GuestLink: Sendable, Hashable, CustomStringConvertible, CustomDebu
     /// Plan 05-15 completes and tables every rejection rule; this accepts the Mac's own shape and rejects the rest.
     public static func parse(_ text: String) -> Result<GuestLink, GuestLinkError> {
         guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              parts.user == nil, parts.password == nil
+              parts.user == nil, parts.password == nil, let scheme = parts.scheme
         else { return .failure(.malformed) }
-        guard parts.scheme?.lowercased() == "https" else { return .failure(.notHTTPS) }
+        guard scheme.lowercased() == "https" else { return .failure(.notHTTPS) }
         let host = (parts.host ?? "").lowercased()
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
-        // The last two labels are compared one by one, so no MagicDNS literal enters source.
-        guard labels.count >= 3, labels.suffix(2) == ["ts", "net"],
+        // machine.tailnet then the MagicDNS suffix, compared label by label so no MagicDNS literal enters source.
+        guard labels.count >= 4, labels.suffix(2) == ["ts", "net"],
               labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy(allowed.contains) })
         else { return .failure(.badHost) }
         // The Mac always puts its port in the link; a portless one would derive an Origin the Mac refuses.
@@ -52,6 +53,8 @@ public struct GuestLink: Sendable, Hashable, CustomStringConvertible, CustomDebu
 
     public var description: String { "GuestLink(\(host):\(port))" }
     public var debugDescription: String { description }
+    /// dump() and the debugger read the mirror, so it holds no token either.
+    public var customMirror: Mirror { Mirror(self, children: ["host": host, "port": port]) }
 
     private func url(scheme: String, path: String) -> URL {
         var parts = URLComponents()
