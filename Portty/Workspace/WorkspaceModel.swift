@@ -46,6 +46,10 @@ final class WorkspaceModel {
     @ObservationIgnored private var started = false
     /// The open desktop. After Back to Macs it stays, stopped and torn down, only so a popping screen still draws.
     @ObservationIgnored private var desktop: DesktopHandle?
+    /// Bumped when a window that reappears after `close()` rebuilds its torn-down desktop; the view's identity, so the
+    /// new page replaces the blank one.
+    private(set) var desktopGeneration = 0
+    @ObservationIgnored private var closed = false
 
     /// No side effects: SwiftUI may build and drop several of these before keeping one (`activate()` does the work).
     /// With a router the window starts on its launch surface (CONTEXT D-18), so the compact stack shows it at once
@@ -82,6 +86,12 @@ final class WorkspaceModel {
             started = true
             router?.windowStarted(windowID, surface: surface)
         }
+        // close() tore the desktop's page down for good: the reappearing window connects a fresh one.
+        if closed, case .desktop? = surface?.kind {
+            desktop = nil
+            desktopGeneration += 1
+        }
+        closed = false
         // run() is idempotent and queued after any stop, so a stale isRunning can never leave it stopped.
         if let surface, let model = terminalModel(for: surface) { enqueue { await model.run() } }
     }
@@ -138,6 +148,7 @@ final class WorkspaceModel {
     /// The window is gone. Only the open surface runs (opening another stops it, eviction stops the rest).
     func close() {
         stopCurrent()
+        closed = true
         SceneRegistry.shared.changed()
     }
 

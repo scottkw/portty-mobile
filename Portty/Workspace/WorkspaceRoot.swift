@@ -115,7 +115,9 @@ struct WorkspaceRoot: View {
         case .session:
             if let model = workspace.terminalModel(for: ref) { TerminalScreen(model: model) }
         case .desktop:
-            if let desktop = workspace.desktop(for: ref) { DesktopScreen(model: desktop.model, web: desktop.web) }
+            if let desktop = workspace.desktop(for: ref) {
+                DesktopScreen(model: desktop.model, web: desktop.web).id(workspace.desktopGeneration)
+            }
         }
     }
 

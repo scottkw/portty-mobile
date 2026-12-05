@@ -117,6 +117,29 @@ struct DesktopWorkspaceTests {
         #expect(second.web.webView.navigationDelegate == nil)
     }
 
+    /// WR-04: a window root that disappears (close) and appears again gets a fresh desktop, not the torn-down page; an
+    /// activate with no close in between keeps the running one.
+    @Test func reappearAfterCloseRebuildsTheDesktop() async throws {
+        let (directory, _) = try Self.directory()
+        let workspace = WorkspaceModel(directory: directory)
+        workspace.activate()
+        workspace.open(Self.ref)
+        let first = try #require(workspace.desktop(for: Self.ref))
+        workspace.activate()
+        #expect(workspace.desktop(for: Self.ref)?.web === first.web)
+        #expect(workspace.desktopGeneration == 0)
+
+        workspace.close()
+        #expect(first.web.webView.navigationDelegate == nil)
+        workspace.activate()
+        let second = try #require(workspace.desktop(for: Self.ref))
+        #expect(second.model !== first.model)
+        #expect(second.web !== first.web)
+        #expect(second.web.webView.navigationDelegate != nil)
+        #expect(workspace.desktopGeneration == 1)
+        workspace.close()
+    }
+
     /// CONTEXT D-05: inactive forwards nothing; background suspends the page and the first active after it resumes it.
     @Test func desktopScenePhases() async throws {
         let (directory, _) = try Self.directory()
