@@ -142,6 +142,17 @@ struct QuickCheckTests {
         #expect(none.isEmpty)
     }
 
+    /// IN-01: a frame long after launch (the launch surface failed, another opened later) logs nothing and disarms.
+    @Test func launchTimingIgnoresAFrameAfterTheCap() {
+        var lines: [String] = []
+        let timing = LaunchTiming(processStart: Date().addingTimeInterval(-Double(LaunchTiming.maxLaunchMs) / 1000 - 1),
+                                  sink: { lines.append($0) })
+        timing.arm()
+        timing.firstFrame(kind: "desktop")
+        timing.firstFrame(kind: "desktop")
+        #expect(lines.isEmpty)
+    }
+
     // MARK: Quick actions (QUICK-02, CONTEXT D-19)
 
     private static func item(_ ref: SurfaceRef) -> UIApplicationShortcutItem {

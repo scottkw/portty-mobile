@@ -37,12 +37,16 @@ final class LaunchTiming {
         armed = showsSurface
     }
 
+    /// Past this the launch surface never went live (Mac gone, session ended): a later surface's frame is no launch.
+    static let maxLaunchMs = 60_000
+
     /// The first output (terminal) or video frame (desktop, plan 04-08). Logs once, only after `arm`.
     func firstFrame(kind: String) {
         guard armed else { return }
         armed = false
-        if let interval { Self.signposter.endInterval("LaunchToLive", interval) }
         let ms = max(0, Int(Date().timeIntervalSince(processStart) * 1000))
+        guard ms <= Self.maxLaunchMs else { return }
+        if let interval { Self.signposter.endInterval("LaunchToLive", interval) }
         sink("launch to live \(ms) ms \(kind)")
     }
 
