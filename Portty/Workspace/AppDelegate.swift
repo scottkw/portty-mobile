@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        // RESEARCH A2: in case the cold-launch item is delivered here instead (setting it twice is harmless).
+        // RESEARCH A2: in case the cold-launch item is delivered here instead (AppRouter ignores a second delivery).
         if let item = connectionOptions.shortcutItem { AppRouter.shared.perform(item, in: nil) }
     }
 

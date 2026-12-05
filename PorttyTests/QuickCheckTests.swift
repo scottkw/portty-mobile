@@ -186,6 +186,23 @@ struct QuickCheckTests {
         }
     }
 
+    /// WR-01: the cold item delivered again (app delegate, then scene delegate) neither frees the window's claim nor
+    /// re-arms an action that window already took, so no later window opens it.
+    @Test func coldActionDeliveredTwiceIsTakenOnce() {
+        let router = Self.router(isPhone: true)
+        router.recordOpened(Self.ref("last"))
+        let item = Self.item(Self.ref("b"))
+        router.perform(item, in: nil)
+        let first = UUID()
+        #expect(router.launchSurface(windowID: first, restored: nil) == Self.ref("b"))
+        router.perform(item, in: nil)
+        #expect(router.launchSurface(windowID: UUID(), restored: nil) == Self.ref("last"))
+        router.windowStarted(first, surface: Self.ref("b"))
+        router.recordOpened(Self.ref("c"))
+        router.perform(item, in: nil)
+        #expect(router.launchSurface(windowID: UUID(), restored: nil) == Self.ref("c"))
+    }
+
     /// T-04-13: another type, a missing or unreadable payload does nothing.
     @Test func foreignOrForgedActionsDoNothing() {
         let router = Self.router(isPhone: true)

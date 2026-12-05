@@ -22,6 +22,8 @@ final class AppRouter {
     /// A quick action that arrived before its window existed (cold launch), and the window that took it.
     private var pendingAction: SurfaceRef?
     private var pendingClaim: UUID?
+    /// The cold-launch item can arrive twice (app delegate, then scene delegate); only its first delivery counts.
+    private var coldAction: SurfaceRef?
 
     init(defaults: UserDefaults = .standard, isPhone: Bool = UIDevice.current.userInterfaceIdiom == .phone,
          timing: LaunchTiming = .shared) {
@@ -85,7 +87,10 @@ final class AppRouter {
         if let window {
             // iPhone: replaces the open surface. iPad: the window that received the action.
             window.open(ref)
-        } else {
+        } else if ref != coldAction {
+            // shortcut: the same item delivered cold again in this process is ignored; key on the scene session if a
+            // repeat ever needs to count.
+            coldAction = ref
             pendingAction = ref
             pendingClaim = nil
         }
