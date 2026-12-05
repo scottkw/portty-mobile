@@ -228,6 +228,29 @@ describe('keyInput: Send Keys chords', () => {
     ])
   })
 
+  // The Mac's hello shortcuts allow up to 6 codes per chord; every code goes down in order and up in reverse.
+  const masks = { ControlLeft: 2, AltLeft: 4, ShiftLeft: 1, MetaLeft: 8 } as Record<string, number>
+  const names = { ControlLeft: 'Control', AltLeft: 'Alt', ShiftLeft: 'Shift', MetaLeft: 'Meta' } as Record<
+    string,
+    string
+  >
+  const chordWire = (codes: string[]) => {
+    let m = 0
+    const down = codes.map((c) => keyMsg(c, true, (m |= masks[c] ?? 0), names[c]))
+    const up = [...codes].reverse().map((c) => keyMsg(c, false, (m &= ~(masks[c] ?? 0)), names[c]))
+    return [...down, ...up]
+  }
+
+  it.each([
+    ['5', ['ControlLeft', 'AltLeft', 'ShiftLeft', 'MetaLeft', 'KeyA']],
+    ['6', ['ControlLeft', 'AltLeft', 'ShiftLeft', 'MetaLeft', 'KeyA', 'KeyB']],
+  ])('a %s-key chord from the Mac is sent', async (_n, codes) => {
+    await loadPage()
+    receive(cmd('chord', { codes }))
+    expect(client.wire).toEqual(chordWire(codes))
+    expect(client.wire).toHaveLength(codes.length * 2)
+  })
+
   it('a chord in View Only or on a locked Mac sends nothing', async () => {
     await loadPage({ mode: 'view' })
     receive(cmd('chord', { codes: ['MetaLeft', 'Tab'] }))
@@ -242,7 +265,7 @@ describe('keyInput: Send Keys chords', () => {
     await loadPage()
     receive(cmd('chord', { codes: [] }))
     receive(cmd('chord', { codes: 'MetaLeft' }))
-    receive(cmd('chord', { codes: ['MetaLeft', 'Tab', 'Tab', 'Tab', 'Tab'] }))
+    receive(cmd('chord', { codes: ['ControlLeft', 'AltLeft', 'ShiftLeft', 'MetaLeft', 'KeyA', 'KeyB', 'KeyC'] }))
     receive(cmd('chord', { codes: ['MetaLeft', 7] }))
     expect(client.wire).toEqual([])
   })

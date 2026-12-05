@@ -10,8 +10,8 @@ import type { Inbox } from '../bridge/bridge'
 // The armed modifiers native may send, in the order they go down (DesktopPhoneLayer.tsx MODIFIER_CODES).
 const MODIFIERS = ['ControlLeft', 'AltLeft', 'MetaLeft']
 const CODE = /^[A-Za-z0-9]{1,32}$/
-// Send Keys' longest chord is three codes (Ctrl+Cmd+Q).
-const MAX_CHORD = 4
+// The Mac's hello shortcuts carry up to 6 codes per chord (bridge.ts helloShortcuts, ViewerEvent.swift).
+const MAX_CHORD = 6
 
 const PUNCTUATION: Record<string, string> = {
   ' ': 'Space',
