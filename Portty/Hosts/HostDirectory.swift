@@ -68,6 +68,8 @@ final class HostDirectory {
     private(set) var credentialBanner: CredentialBanner?
     private(set) var refreshFailed = false
     private(set) var isLoadingFirstList = false
+    /// This device's own tailnet interface, the checklist's row 1 (RESEARCH Q1: no other app is ever probed).
+    private(set) var tailscaleUp = false
     /// Demo Mode's directory (`demo()`): the host list shows the Demo banner and Exit Demo.
     let isDemo: Bool
 
@@ -104,6 +106,7 @@ final class HostDirectory {
         self.interfaceReReadDelay = interfaceReReadDelay
         self.now = now
         self.calendar = calendar
+        tailscaleUp = tailscaleInterfaceUp()
         if let cache = cacheFile?.load() {
             refreshedAt = cache.refreshedAt
             entries = cache.hosts.compactMap { record in
@@ -191,6 +194,7 @@ final class HostDirectory {
     /// Re-lists Tailscale devices when a credential is stored, then probes every Mac (typed ones always). Each entry
     /// updates in place as its own probe returns.
     func refresh() async {
+        refreshInterface()
         await refreshTailscale()
         guard !Task.isCancelled else { return }
         await probe(entries.map(\.id))
@@ -213,6 +217,20 @@ final class HostDirectory {
 
     func backend(for host: MacHost) -> any MacBackend {
         makeBackend(host)
+    }
+
+    /// Re-reads the interface; assigns only on change, so every window calling it on activation is harmless.
+    func refreshInterface() {
+        let up = tailscaleInterfaceUp()
+        if up != tailscaleUp { tailscaleUp = up }
+    }
+
+    /// The checklist's facts, in host-list order.
+    var answers: [MacAnswer] {
+        entries.map {
+            MacAnswer(displayName: $0.host.displayName, state: $0.state, isChecking: $0.isChecking,
+                      sessionCount: $0.sessions.count, desktopAlways: $0.desktopAlways, seenPortty: $0.seenPortty)
+        }
     }
 
     private func refreshTailscale() async {
@@ -285,6 +303,7 @@ final class HostDirectory {
                 }
             }
         }
+        refreshInterface()
     }
 
     /// nil when the probe was cancelled, which says nothing about the Mac.

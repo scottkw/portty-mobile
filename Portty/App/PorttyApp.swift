@@ -18,8 +18,9 @@ struct PorttyApp: App {
         if ProcessInfo.processInfo.arguments.contains("-uitest-reset") { Self.resetLocalState() }
         #endif
         #if DEBUG
-        let scripted = UITestArguments.current().contains("-uitest-scripted")
-        let directory = scripted ? UITestMacs.directory() : HostDirectory.live()
+        let uitestArguments = UITestArguments.current()
+        let directory = UITestFixture.named(in: uitestArguments)?.directory()
+            ?? (uitestArguments.contains("-uitest-scripted") ? UITestMacs.directory() : HostDirectory.live())
         #else
         let directory = HostDirectory.live()
         #endif

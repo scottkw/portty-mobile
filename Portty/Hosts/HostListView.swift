@@ -26,7 +26,7 @@ struct HostListView: View {
 
     var body: some View {
         list
-            .overlay { if !hasNotice { emptyOrLoading } }
+            .overlay { if !hasNotice && !showsFullChecklist { emptyOrLoading } }
             .navigationTitle("Macs")
             .refreshable { await directory.refresh() }
             .task { await workspace.refreshOnce() }
@@ -90,13 +90,28 @@ struct HostListView: View {
                 }
             }
         }
+        if showsFullChecklist {
+            // No .tag and no NavigationLink(value:): checklist rows are never a sidebar selection.
+            SetupChecklistFull(rows: directory.checklistRows, addMac: { workspace.presentedSheet = .addMacs },
+                               tryDemo: tryDemo)
+        }
         ForEach(directory.entries) { entry in
             HostSectionView(entry: entry, directory: directory)
         }
         // Below a banner the empty state is a row: as an overlay it drew over the banner and took its taps.
-        if hasNotice {
+        if hasNotice && !showsFullChecklist {
             Section { emptyOrLoading }.listRowBackground(Color.clear)
         }
+    }
+
+    /// CONTEXT D-01: the checklist replaces the old empty state while there is no credential and no Mac. Demo Mode
+    /// never shows it (D-06).
+    private var showsFullChecklist: Bool {
+        !directory.isDemo && directory.entries.isEmpty && !directory.isLoadingFirstList && directory.credential == nil
+    }
+
+    private var tryDemo: (() -> Void)? {
+        demoMode.map { demoMode in { withAnimation(.easeInOut(duration: 0.2)) { demoMode.enter() } } }
     }
 
     private var hasNotice: Bool {
@@ -108,22 +123,6 @@ struct HostListView: View {
         if directory.entries.isEmpty {
             if directory.isLoadingFirstList {
                 ProgressView()
-            } else if directory.credential == nil {
-                ContentUnavailableView {
-                    Label { Text("No Macs yet").font(.title2.weight(.semibold)) } icon: { Image(systemName: "desktopcomputer") }
-                } description: {
-                    Text("Connect Tailscale to find your Macs automatically, or type a Mac's name.")
-                } actions: {
-                    Button("Add a Mac") { workspace.presentedSheet = .addMacs }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                    if let demoMode {
-                        // CONTEXT D-07: the reviewer path starts here, visible without scrolling.
-                        Button("Try Demo Mode") { withAnimation(.easeInOut(duration: 0.2)) { demoMode.enter() } }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
-                    }
-                }
             } else {
                 ContentUnavailableView {
                     Label { Text("No online Macs found").font(.title2.weight(.semibold)) } icon: { Image(systemName: "desktopcomputer") }
