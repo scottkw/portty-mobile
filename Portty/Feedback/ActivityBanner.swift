@@ -7,6 +7,7 @@ struct ActivityBanner: View {
     var center = ActivityCenter.shared
     @Environment(WorkspaceModel.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         ZStack {
@@ -26,7 +27,11 @@ struct ActivityBanner: View {
                 .foregroundStyle(look.role.color)
                 .padding(.top, 2)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
+            // One line in compact height (iPhone landscape): two lines at large text ran under the soft keyboard (04-13).
+            let text = verticalSizeClass == .compact
+                ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            text {
                 Text(content.sessionName).font(.headline).lineLimit(1).truncationMode(.tail)
                 Text(look.detail).font(.body).foregroundStyle(.secondary).lineLimit(2)
             }

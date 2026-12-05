@@ -7,6 +7,21 @@ struct LockCover: View {
     let lock: LockCoordinator
 
     var body: some View {
+        // Scrolls only when the largest text sizes overflow (iPhone landscape), so nothing is truncated (plan 04-13).
+        GeometryReader { proxy in
+            ScrollView {
+                content
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Color(uiColor: .systemBackground))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("lock.cover")
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             Image(systemName: "lock.fill")
                 .font(.system(size: 44))
@@ -27,11 +42,6 @@ struct LockCover: View {
                 .accessibilityIdentifier("lock.unlock")
                 .padding(.top, 24)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemBackground))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("lock.cover")
     }
 }
 
