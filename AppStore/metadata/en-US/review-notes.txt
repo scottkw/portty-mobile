@@ -2,7 +2,7 @@ WHY THERE IS NO DEMO ACCOUNT
 Portty Mobile is a client for the user's own Mac running the free Portty app (https://portty.app), reached over the user's own Tailscale network. A reviewer has neither a Mac running Portty nor a Tailscale network with that Mac on it, and the app has no accounts of its own, so there is no demo account we could give you. The app is fully usable without either through Demo Mode, which is built in and needs no network.
 
 HOW TO REVIEW WITH DEMO MODE
-1. Launch the app. No Mac, Tailscale or sign-in is needed.
+1. Launch the app. No Mac, Tailscale or sign-in is needed. On a fresh install the app lock (Settings > Security) is off, so the first screen appears with no Face ID prompt; these steps never turn it on.
 2. Tap Try Demo Mode (also in Settings > Help).
 3. A "Demo Mode" banner appears and the list shows two sample Macs: demo-studio, with three shared terminal sessions (build, shell, server) and its desktop, and demo-laptop, which shares nothing.
 4. Tap a session under demo-studio to open its terminal. Type, use the key bar, pinch to change the text size. The server session is read-only, as a Mac can share it.
@@ -23,6 +23,5 @@ Guest links (opening a desktop someone else shares) are not in this build.
 IPHONE DUO
 On iPhone Duo only, Settings shows a "Laptop mode (Experimental)" toggle, off by default. iPhone Duo layouts, including laptop mode, were verified in the Simulator only.
 
-PRIOR APPROVAL AND EVIDENCE
-We asked App Review about Demo Mode on REVIEW_REQUEST_PENDING.
+SUPPORTING EVIDENCE
 Supporting video of the app on a physical device with a real Mac: VIDEO_EVIDENCE_PENDING

@@ -1,3 +1,5 @@
+Not sent (user decision, 2026-12-05): kept as a fallback reply if App Review asks about Demo Mode.
+
 # Demo Mode prior-approval request
 
 The user sends this from their own App Store Connect account (Contact Us for App Review; if no topic fits a question before submission, a Meet with Apple App Review appointment with this text as the question). The executor never sends it (CONTEXT D-09, D-14). Fill the bracketed line before sending; do not commit the filled-in copy. The 05-14 draft did not exist when this was written, so this text follows CONTEXT D-09.

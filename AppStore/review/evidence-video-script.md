@@ -5,6 +5,7 @@ Supporting evidence for App Review (CONTEXT O-3, RESEARCH "Evidence video"): App
 ## Before filming
 
 - Do Not Disturb (or a Focus with no notifications) on the filmed device and on the Mac.
+- The app lock (Settings > Security) is off, so its lock and privacy covers never appear on camera.
 - No Mac host name, MagicDNS name, email address, notification or other personal detail may be legible. Rename nothing on the Mac for this; keep names out of focus, cover them, or blur them in the edit.
 - The Mac runs Portty with one throwaway terminal session shared and the desktop shared. Show nothing private on either screen.
 - Steady the camera (stand or propped on a table), good light, no glare on the screen.
