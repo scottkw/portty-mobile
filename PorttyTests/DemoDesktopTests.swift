@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import PorttyKit
 import Synchronization
 import Testing
@@ -75,6 +76,78 @@ struct DemoDesktopTests {
         #expect(pageSent.all.isEmpty, "the demo page posted \(pageSent.all)")
         #expect(backend.calls.isEmpty, "the demo desktop called \(backend.calls)")
         await model.stop()
+    }
+
+    private static func event(_ e: String, _ d: String) -> String { #"{"v":1,"t":"event","e":"\#(e)","d":\#(d)}"# }
+
+    /// A demo model fed the demo page's opening events, with every post recorded; no web view.
+    private func streamingDemo() async throws -> (DesktopSessionModel, Posted, Posted) {
+        let model = try demoModel(SpyBackend())
+        let posted = Posted()
+        model.post = { posted.append($0) }
+        let written = Posted()
+        model.writePasteboard = { written.append($0) }
+        _ = await model.handle(Self.event("status", #"{"s":"streaming"}"#))
+        _ = await model.handle(Self.event("rights", #"{"control":true,"clipboard":true,"surface":true,"unlock":true,"audio":false}"#))
+        return (model, posted, written)
+    }
+
+    @Test func unmuteShowsTheDemoSoundNote() async throws {
+        let (model, posted, _) = try await streamingDemo()
+        let before = posted.all.count
+        model.toggleSound()
+        #expect(model.toast?.text == "Sound isn't available in Demo Mode.")
+        #expect(!model.soundOn)
+        #expect(posted.all.count == before, "the demo unmute posted to the page")
+    }
+
+    @Test func clipboardShowsTheDemoNoteAndNeverTouchesThePasteboard() async throws {
+        let (model, posted, written) = try await streamingDemo()
+        let note = "Clipboard isn't connected in Demo Mode. With a real Mac, this moves text between this device and the Mac."
+        let before = posted.all.count
+        model.copyFromMac()
+        #expect(model.toast?.text == note)
+        #expect(model.toast?.seconds == 5)
+        model.clearToast(model.toast?.id ?? 0)
+        model.pasteToMac("from this device")
+        #expect(model.toast?.text == note)
+        #expect(model.clipTransfer == nil)
+        #expect(posted.all.count == before, "a demo clipboard action posted to the page")
+        #expect(written.all.isEmpty)
+    }
+
+    /// T-05-09: the demo unlock sends one demoUnlock with no payload; the password reaches no post and no log line.
+    @Test func demoUnlockNeverSendsThePassword() async throws {
+        let (model, posted, _) = try await streamingDemo()
+        _ = await model.handle(Self.event("state", #"{"s":"locked","locked":true}"#))
+        #expect(model.showingUnlock)
+        #expect(model.unlockLine(at: .now).text == "Demo Mode accepts any password and doesn't send or save it.")
+        let secret = "demo-secret-7f"
+        let start = Date.now
+        #expect(model.sendUnlock(secret))
+        let demoUnlocks = posted.all.filter { $0.contains(#""c":"demoUnlock""#) }
+        #expect(demoUnlocks.count == 1)
+        #expect(!posted.all.contains { $0.contains(#""c":"unlock""#) })
+        let leaked = posted.all.contains { $0.contains(secret) }
+        #expect(!leaked, "a post carries the password")
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        let logged = try store.getEntries(at: store.position(date: start)).contains { $0.composedMessage.contains(secret) }
+        #expect(!logged, "a log line carries the password")
+
+        // The page answers as demoClient does: unlocked by Portty, then the state flips; the Phase 3 toast shows.
+        _ = await model.handle(Self.event("unlock", #"{"state":"unlocked","failures":0,"waitMs":0,"reason":"","byPortty":true}"#))
+        _ = await model.handle(Self.event("state", #"{"s":"streaming","locked":false}"#))
+        #expect(!model.isLocked)
+        #expect(model.toast?.text == DesktopSessionModel.unlockedByPortty)
+    }
+
+    /// The own-account sheet keeps the Phase 3 help line.
+    @Test func ownDesktopKeepsThePhase3HelpLine() async throws {
+        let model = DesktopSessionModel(host: try MacHost("mac.example.invalid"), backend: SpyBackend())
+        model.post = { _ in }
+        _ = await model.handle(Self.event("status", #"{"s":"streaming"}"#))
+        _ = await model.handle(Self.event("state", #"{"s":"locked","locked":true}"#))
+        #expect(model.unlockLine(at: .now).text == UnlockPresentation.help)
     }
 
     /// The window's own factory: a demo directory builds a demo desktop, a live one an own-account desktop.

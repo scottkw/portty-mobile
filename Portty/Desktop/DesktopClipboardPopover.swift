@@ -16,24 +16,39 @@ struct DesktopClipboardPopover: View {
         let busy = model.clipTransfer != nil || model.availability(.clipboard).disabled
         VStack(alignment: .leading, spacing: 16) {
             Text("Clipboard").font(.headline)
-            Button("Copy from Mac", systemImage: "doc.on.doc") { model.copyFromMac() }
+            Button("Copy from Mac", systemImage: "doc.on.doc") {
+                model.copyFromMac()
+                // Nothing started (Demo Mode's note): close so the toast shows.
+                if model.clipTransfer == nil { dismiss() }
+            }
                 .buttonStyle(.bordered)
                 .disabled(busy)
                 .accessibilityIdentifier("desktop.clipboard.copy")
             HStack {
                 Text("Paste to Mac")
                 Spacer()
-                // The system control, standalone: iOS hands over the text on this tap with no Allow Paste prompt
-                // (RESEARCH Pitfall 9). Its label is the system's own "Paste". The closure may run off the main actor.
-                PasteButton(payloadType: String.self) { @Sendable strings in
-                    Task { @MainActor in
-                        model.pasteToMac(strings.first ?? "")
-                        // Refused on the device (empty or too large): nothing runs, so close now; the toast says why.
-                        if model.clipTransfer == nil { dismiss() }
+                if model.desktopMode == .demo {
+                    // Demo Mode never reads the pasteboard, so no system paste control: the button only shows the note.
+                    Button("Paste") {
+                        model.pasteToMac("")
+                        dismiss()
                     }
+                    .buttonStyle(.bordered)
+                    .disabled(busy || model.mode != .control)
+                    .accessibilityIdentifier("desktop.clipboard.paste")
+                } else {
+                    // The system control, standalone: iOS hands over the text on this tap with no Allow Paste prompt
+                    // (RESEARCH Pitfall 9). Its label is the system's own "Paste". The closure may run off the main actor.
+                    PasteButton(payloadType: String.self) { @Sendable strings in
+                        Task { @MainActor in
+                            model.pasteToMac(strings.first ?? "")
+                            // Refused on the device (empty or too large): nothing runs, so close now; the toast says why.
+                            if model.clipTransfer == nil { dismiss() }
+                        }
+                    }
+                    .disabled(busy || model.mode != .control)
+                    .accessibilityIdentifier("desktop.clipboard.paste")
                 }
-                .disabled(busy || model.mode != .control)
-                .accessibilityIdentifier("desktop.clipboard.paste")
             }
             if model.mode != .control {
                 Text(Self.viewOnlyCaption).font(.footnote).foregroundStyle(.secondary)

@@ -24,6 +24,16 @@ struct UnlockPresentationTests {
         #expect(!l.blocksUnlock)
     }
 
+    /// Demo Mode (05-03): its help line replaces the Phase 3 one; without the flag nothing changes.
+    @Test func demoFlagGivesTheDemoHelpLine() {
+        let demo = UnlockPresentation.line(status: nil, statusAt: nil, sentAt: nil, reconnecting: false, now: t0, demo: true)
+        #expect(demo.kind == .help)
+        #expect(demo.text == "Demo Mode accepts any password and doesn't send or save it.")
+        #expect(UnlockPresentation.demoHelp == demo.text)
+        #expect(!demo.blocksUnlock)
+        #expect(line(nil).text == UnlockPresentation.help)
+    }
+
     @Test func oneWrongTryIsTheWrongLineAsAnAlert() {
         let l = line(UnlockStatus(state: .failed, failures: 1))
         #expect(l.text == "Unlock didn't work. Check the password and try again.")

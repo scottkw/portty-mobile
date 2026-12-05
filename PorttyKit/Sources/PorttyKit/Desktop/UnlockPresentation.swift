@@ -71,6 +71,8 @@ public enum UnlockPresentation {
 
     // Lines 7-17.
     public static let help = "Portty never saves it. Wrong tries count toward the Mac's own limit."
+    /// Demo Mode's help line in place of `help` (UI-SPEC U-09): the sample lock screen takes any password.
+    public static let demoHelp = "Demo Mode accepts any password and doesn't send or save it."
     static let unlocking = "Unlocking..."
     static let retrying = "Trying once more..."
     static let wrong = "Unlock didn't work. Check the password and try again."
@@ -91,11 +93,13 @@ public enum UnlockPresentation {
     }
 
     /// The panel's line rules (lines 123-155), in its order. `statusAt` is when `status` arrived (waits count down from
-    /// then); `sentAt` is the last send with no answer since (the panel's local pending and send_failed).
+    /// then); `sentAt` is the last send with no answer since (the panel's local pending and send_failed). `demo` swaps the
+    /// help line for Demo Mode's.
     public static func line(
         status: UnlockStatus?, statusAt: ContinuousClock.Instant?, sentAt: ContinuousClock.Instant?, reconnecting: Bool,
-        now: ContinuousClock.Instant
+        now: ContinuousClock.Instant, demo: Bool = false
     ) -> UnlockLine {
+        let help = demo ? demoHelp : Self.help
         if reconnecting { return plain(.reconnecting, Self.reconnecting, blocks: true) }
         let waited = statusAt.map { now - $0 } ?? .zero
         let waitLeft = status.map { Duration.milliseconds($0.waitMs) - waited } ?? .zero

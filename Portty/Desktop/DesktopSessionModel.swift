@@ -467,8 +467,13 @@ final class DesktopSessionModel {
         }
     }
 
-    /// The Sound button: the page answers with a sound event (CONTEXT D-12).
+    static let demoSoundNote = "Sound isn't available in Demo Mode."
+    static let demoClipboardNote =
+        "Clipboard isn't connected in Demo Mode. With a real Mac, this moves text between this device and the Mac."
+
+    /// The Sound button: the page answers with a sound event (CONTEXT D-12). Demo Mode has no sound: a note instead.
     func toggleSound() {
+        if isDemo, !soundOn { return showToast(Self.demoSoundNote, seconds: 3) }
         post(ViewerOutbound.command(name: soundOn ? "mute" : "unmute", json: "{}").encode())
     }
 
@@ -627,6 +632,12 @@ final class DesktopSessionModel {
     func sendUnlock(_ password: String) -> Bool {
         // The sheet's own rule, checked again: nothing goes during a countdown, the pause or a send in flight.
         guard canUnlock, isLocked, !password.isEmpty, !unlockLine(at: .now).blocksUnlock else { return false }
+        // Demo Mode accepts any password and drops it here: the page gets demoUnlock with no payload (CONTEXT D-09).
+        if isDemo {
+            post(ViewerOutbound.command(name: "demoUnlock", json: "{}").encode())
+            unlockSentAt = .now
+            return true
+        }
         // A one-string dictionary always serializes.
         let json = try! JSONSerialization.data(withJSONObject: ["password": password])
         post(ViewerOutbound.command(name: "unlock", json: String(decoding: json, as: UTF8.self)).encode())
@@ -639,7 +650,7 @@ final class DesktopSessionModel {
         UnlockPresentation.line(
             status: unlockStatus, statusAt: unlockStatusAt, sentAt: unlockSentAt,
             // Until this connection's state says locked (after a background, a reload or Try Again), nothing can be sent.
-            reconnecting: status.isReconnecting || !isLocked, now: now)
+            reconnecting: status.isReconnecting || !isLocked, now: now, demo: isDemo)
     }
 
     private func presentUnlockOnce() {
@@ -786,6 +797,7 @@ final class DesktopSessionModel {
 
     /// Copy from Mac, from the Clipboard popover only (CONTEXT D-19). The page answers with one clip event.
     func copyFromMac() {
+        if isDemo { return showToast(Self.demoClipboardNote, seconds: 5) }
         let clipboard = availability(.clipboard)
         guard clipTransfer == nil, !clipboard.hidden, !clipboard.disabled else { return }
         beginClip(.copy, progress: "Copying from the Mac...")
@@ -807,6 +819,8 @@ final class DesktopSessionModel {
     /// Paste to Mac, from the system paste control only: iOS hands over the text on the user's tap (CONTEXT D-19).
     /// Empty or over the Mac's 1 MiB limit sends nothing; the page chunks the rest (16 KiB, 20 s).
     func pasteToMac(_ text: String) {
+        // Demo Mode never reads or writes the pasteboard; the text from the paste control is dropped.
+        if isDemo { return showToast(Self.demoClipboardNote, seconds: 5) }
         let clipboard = availability(.clipboard)
         guard clipTransfer == nil, !clipboard.hidden, !clipboard.disabled, mode == .control else { return }
         let bytes = text.utf8.count
@@ -952,6 +966,8 @@ final class DesktopSessionModel {
         if case .guest = desktopMode { return true }
         return false
     }
+
+    private var isDemo: Bool { desktopMode == .demo }
 
     private var isFinal: Bool {
         if case .final = status { return true }

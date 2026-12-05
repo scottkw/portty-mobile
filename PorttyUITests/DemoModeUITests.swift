@@ -58,6 +58,72 @@ final class DemoModeUITests: PorttyUITestCase {
         report("DM7", "pass", "demo-studio Desktop row -> Desktop · Live with no Mac")
     }
 
+    /// Waits up to `timeout` for any element whose label contains `text` (short-lived toasts included).
+    private func appears(_ text: String, timeout: TimeInterval = 5) -> Bool {
+        element(labelContains: text).waitForExistence(timeout: timeout)
+    }
+
+    /// A desktop control: the regular toolbar's item `padID`, or (compact toolbar: iPhone, or an iPad detail column under
+    /// 700 pt) Desktop Options then the item labelled `phoneLabel`.
+    private func openDesktopControl(padID: String, phoneLabel: String) {
+        if isPad, app.buttons[padID].firstMatch.waitForExistence(timeout: 2) {
+            tapWhenReady(app.buttons[padID].firstMatch)
+        } else {
+            tapWhenReady(app.buttons["desktop.options"].firstMatch)
+            tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", phoneLabel)).firstMatch)
+        }
+    }
+
+    /// The desktop half of the tour (CONTEXT D-09, D-21): sound and clipboard notes, Display 2, the scripted lock and
+    /// the any-password unlock, then Exit Demo. Nothing here can reach a Mac: Demo Mode has none.
+    func testDM8_DemoDesktopTour() {
+        guard openDemoDesktop("DM8") else { return }
+        var steps: [String] = []
+
+        tapWhenReady(app.buttons["desktop.sound"].firstMatch)
+        let sound = appears("Sound isn't available in Demo Mode.")
+        steps.append("sound note \(sound)")
+
+        openDesktopControl(padID: "desktop.show", phoneLabel: "Show...")
+        let display2 = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Display 2")).firstMatch
+        let offered = display2.waitForExistence(timeout: 5) && appears("Sample window", timeout: 1)
+        if offered { display2.tap() }
+        let switched = offered && appears("Showing Display 2")
+        steps.append("Display 2 offered \(offered), switched \(switched)")
+
+        openDesktopControl(padID: "desktop.clipboard", phoneLabel: "Clipboard...")
+        tapWhenReady(app.buttons["desktop.clipboard.copy"].firstMatch)
+        let clip = appears("Clipboard isn't connected in Demo Mode.")
+        steps.append("clipboard note \(clip)")
+
+        openDesktopControl(padID: "desktop.sendKeys", phoneLabel: "Send Keys")
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Lock Screen...")).firstMatch)
+        tapWhenReady(app.alerts.buttons["Lock Screen"].firstMatch)
+        let card = element("desktop.lockCard").waitForExistence(timeout: 5)
+        let field = app.secureTextFields["desktop.unlock.password"].firstMatch
+        if !field.waitForExistence(timeout: 3), element("desktop.unlock").exists { element("desktop.unlock").tap() }
+        let sheet = field.waitForExistence(timeout: 5)
+        let help = appears("Demo Mode accepts any password and doesn't send or save it.", timeout: 2)
+        if sheet {
+            field.tap()
+            field.typeText("x")
+            tapWhenReady(app.buttons["desktop.unlock.submit"].firstMatch)
+        }
+        let unlocked = appears("Mac unlocked. It locks again after you disconnect.", timeout: 8)
+        steps.append("lock card \(card), sheet \(sheet), demo help \(help), unlocked toast \(unlocked)")
+        shot("dm8-demo-unlocked")
+
+        if !isPad { tapWhenReady(app.buttons["BackButton"].firstMatch) }
+        tapWhenReady(app.buttons["Exit Demo"].firstMatch)
+        let exited = waitForNonExistence(banner, timeout: 5)
+        steps.append("Exit Demo \(exited)")
+
+        let ok = sound && switched && clip && card && sheet && help && unlocked && exited
+        let detail = steps.joined(separator: "; ")
+        report("DM8", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
     func testDM1_TryDemoFromEmptyList() {
         launch(reset: true)
         tapWhenReady(app.buttons["Try Demo Mode"])
