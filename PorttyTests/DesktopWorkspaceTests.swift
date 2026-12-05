@@ -220,7 +220,8 @@ struct DesktopWorkspaceTests {
 
     @Test func firstPictureEndsLaunchTiming() throws {
         var lines: [String] = []
-        let timing = LaunchTiming(sink: { lines.append($0) })
+        // Its own start: the test host can be over the 60 s cap by the time this suite runs.
+        let timing = LaunchTiming(processStart: Date(), sink: { lines.append($0) })
         timing.arm()
         let model = try Self.model(timing: timing)
         model.apply(.picture(true))
