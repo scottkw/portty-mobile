@@ -53,7 +53,7 @@ public struct GuestLink: Sendable, Hashable, CustomStringConvertible, CustomDebu
 
     public var description: String { "GuestLink(\(host):\(port))" }
     public var debugDescription: String { description }
-    /// dump() and the debugger read the mirror, so it holds no token either.
+    /// Reflection and the debugger read the mirror, so it holds no token either.
     public var customMirror: Mirror { Mirror(self, children: ["host": host, "port": port]) }
 
     private func url(scheme: String, path: String) -> URL {
