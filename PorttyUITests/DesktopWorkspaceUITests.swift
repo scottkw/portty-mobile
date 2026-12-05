@@ -120,10 +120,6 @@ final class DesktopWorkspaceUITests: PorttyUITestCase {
         XCTAssertTrue(ok, detail)
     }
 
-    private var windowCount: Int {
-        Int(element("workspace.windowCount").firstMatch.value as? String ?? "") ?? -1
-    }
-
     /// How many windows' status lines read Live (or Locked).
     private var liveCount: Int {
         app.staticTexts.matching(identifier: "desktop.status").allElementsBoundByIndex.filter { Self.isLive($0.label) }.count

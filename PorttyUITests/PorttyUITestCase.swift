@@ -126,6 +126,45 @@ class PorttyUITestCase: XCTestCase {
         app.typeText(text)
     }
 
+    // MARK: Windows (iPad; moved from WorkspaceUITests for the device-replacement rows)
+
+    var windowCount: Int {
+        // Every connected window is in the tree, each with its own copy of the shared count.
+        Int(element("workspace.windowCount").firstMatch.value as? String ?? "") ?? -1
+    }
+
+    /// How many windows show the session's terminal and how many say Live.
+    func liveTerminals(_ session: String) -> (terminals: Int, live: Int) {
+        let all = app.descendants(matching: .any)
+        return (all.matching(identifier: "\(session) terminal").count,
+                all.matching(NSPredicate(format: "label CONTAINS %@", "· Live")).count)
+    }
+
+    func waitForLiveTerminals(_ session: String, _ expected: Int, timeout: TimeInterval = 20) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let now = liveTerminals(session)
+            if now.terminals >= expected && now.live >= expected { return true }
+            usleep(500_000)
+        }
+        return false
+    }
+
+    func waitForWindowCount(_ expected: Int, timeout: TimeInterval = 10) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if windowCount == expected { return true }
+            usleep(250_000)
+        }
+        return windowCount == expected
+    }
+
+    func openInNewWindow(_ row: XCUIElement) {
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "row missing")
+        row.press(forDuration: 1.2)
+        tapWhenReady(app.buttons["Open in New Window"])
+    }
+
     /// Screenshots go to the script's folder under build/ (gitignored); only reviewed, name-free ones are committed.
     func shot(_ name: String) {
         let url = URL(fileURLWithPath: env("PORTTY_UI_SHOTS")).appending(path: "\(name)-\(device).png")

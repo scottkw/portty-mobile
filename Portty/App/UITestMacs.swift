@@ -29,6 +29,7 @@ enum UITestMacs {
         case "studio": Studio(scripted: ScriptedMacBackend(script: ready))
         case desktopMac: ScriptedMacBackend(script: desktopOnly)
         case "attic": ScriptedMacBackend(script: unsharesWhileOpen)
+        case "porch": Studio(scripted: ScriptedMacBackend(script: dropsOnce), refuses: inOutage)
         case "mini": ScriptedMacBackend(script: MacScript(probe: MacProbe(sessions: [], desktopAlways: false),
                                                           sessionCaps: [:], desktopCap: nil, terminal: [], desktop: []))
         default: LiveMacBackend(host: host)  // a .example name never resolves: Can't reach
@@ -77,12 +78,14 @@ enum UITestMacs {
     /// Set by a grid claim. The scripted redial would reopen in about 1 s (the first backoff), a flash XCUITest missed.
     private nonisolated static let claimed = Atomic(false)
 
-    /// The `ready` script, except that every dial after a grid claim fails with a retryable error.
+    /// The `ready` script, except that every dial after a grid claim (or while `refuses` says so) fails with a
+    /// retryable error.
     private struct Studio: MacBackend {
         let scripted: ScriptedMacBackend
+        var refuses: @Sendable () -> Bool = { claimed.load(ordering: .relaxed) }
 
         func openTerminal(sessionID: String, cap: Capability, resume: UInt64?) async throws -> any WireConnection {
-            guard !claimed.load(ordering: .relaxed) else { throw MacBackendError.unreachable(.connectionLost) }
+            guard !refuses() else { throw MacBackendError.unreachable(.connectionLost) }
             return try await scripted.openTerminal(sessionID: sessionID, cap: cap, resume: resume)
         }
 
@@ -110,6 +113,31 @@ enum UITestMacs {
             replies.append(.binary(Data([0x01]) + output))
         }
         return replies
+    }
+
+    /// porch: the `ready` session, except that the first key typed fails the connection like a Wi-Fi drop and every
+    /// dial in the next 6 s fails, so the Reconnecting banner shows (after 3 s) and then Back online
+    /// (DeviceSimUITests I2). Pings and size reports are answered as usual.
+    private static var dropsOnce: MacScript {
+        var script = ready
+        script.terminal = Array(ready.terminal.prefix(4)) + (0..<5_000).map { _ in ScriptStep.respond("drop once", dropAnswer) }
+        return script
+    }
+
+    private nonisolated static let droppedAt = Mutex<ContinuousClock.Instant?>(nil)
+
+    private nonisolated static func dropAnswer(_ message: WireMessage) -> [WireMessage]? {
+        guard case .binary(let data) = message, data.first == 0x10 else { return answer(message) }
+        let drop = droppedAt.withLock { at in
+            guard at == nil else { return false }
+            at = .now
+            return true
+        }
+        return drop ? nil : answer(message)
+    }
+
+    private nonisolated static func inOutage() -> Bool {
+        droppedAt.withLock { at in at.map { .now - $0 < .seconds(6) } ?? false }
     }
 
     /// Goes Live, then the first frame from the app (a ping or size report) is answered like a Mac whose user turned

@@ -108,43 +108,6 @@ final class WorkspaceUITests: PorttyUITestCase {
         XCTAssertTrue(ok, detail)
     }
 
-    private var windowCount: Int {
-        // Every connected window is in the tree, each with its own copy of the shared count.
-        Int(element("workspace.windowCount").firstMatch.value as? String ?? "") ?? -1
-    }
-
-    /// How many windows show the session's terminal and how many say Live.
-    private func liveTerminals(_ session: String) -> (terminals: Int, live: Int) {
-        let all = app.descendants(matching: .any)
-        return (all.matching(identifier: "\(session) terminal").count,
-                all.matching(NSPredicate(format: "label CONTAINS %@", "· Live")).count)
-    }
-
-    private func waitForLiveTerminals(_ session: String, _ expected: Int, timeout: TimeInterval = 20) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            let now = liveTerminals(session)
-            if now.terminals >= expected && now.live >= expected { return true }
-            usleep(500_000)
-        }
-        return false
-    }
-
-    private func waitForWindowCount(_ expected: Int, timeout: TimeInterval = 10) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if windowCount == expected { return true }
-            usleep(250_000)
-        }
-        return windowCount == expected
-    }
-
-    private func openInNewWindow(_ row: XCUIElement) {
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "row missing")
-        row.press(forDuration: 1.2)
-        tapWhenReady(app.buttons["Open in New Window"])
-    }
-
     /// CONTEXT D-02, D-04: a new window per request, even for the session already open here (a second viewer).
     func testW5_OpenInNewWindow() throws {
         guard isPad else { throw XCTSkip("iPad only: iPhone has one window") }
