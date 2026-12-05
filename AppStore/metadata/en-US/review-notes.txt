@@ -1,3 +1,28 @@
-Portty Mobile is a client for the user's own Mac running the free Portty app (https://portty.app), reached over the user's own Tailscale network. A reviewer has neither, so the app includes Demo Mode: tap Try Demo Mode on the first screen.
+WHY THERE IS NO DEMO ACCOUNT
+Portty Mobile is a client for the user's own Mac running the free Portty app (https://portty.app), reached over the user's own Tailscale network. A reviewer has neither a Mac running Portty nor a Tailscale network with that Mac on it, and the app has no accounts of its own, so there is no demo account we could give you. The app is fully usable without either through Demo Mode, which is built in and needs no network.
 
-iPhone Duo layouts were verified in the Simulator only.
+HOW TO REVIEW WITH DEMO MODE
+1. Launch the app. No Mac, Tailscale or sign-in is needed.
+2. Tap Try Demo Mode (also in Settings > Help).
+3. A "Demo Mode" banner appears and the list shows two sample Macs: demo-studio, with three shared terminal sessions (build, shell, server) and its desktop, and demo-laptop, which shares nothing.
+4. Tap a session under demo-studio to open its terminal. Type, use the key bar, pinch to change the text size. The server session is read-only, as a Mac can share it.
+5. Go back and tap Desktop under demo-studio to open the sample desktop. Try touch, the pointer, zoom and the desktop toolbar.
+6. Tap Exit Demo to leave Demo Mode and return to the first screen.
+
+WHAT THE DEMO COVERS
+The host list, shared sessions, the terminal and its key bar, the remote desktop and its controls (pointer and touch input, keyboard, Send Keys, clipboard, zoom, unlock). Everything is scripted on the device; Demo Mode sends nothing over the network.
+
+EXTERNAL SERVICES THE APP USES
+- Tailscale (https://tailscale.com): the user installs the Tailscale app and joins their own network. Portty Mobile can list that network's devices through Tailscale's API with a credential the user creates, or the user types a Mac's name.
+- The user's own Mac running Portty 2.0 or later: terminal and desktop traffic goes directly between the device and that Mac over Tailscale.
+No server run by us is involved, and the app collects no data.
+
+NOT IN THIS BUILD
+Guest links (opening a desktop someone else shares) are not in this build.
+
+IPHONE DUO
+On iPhone Duo only, Settings shows a "Laptop mode (Experimental)" toggle, off by default. iPhone Duo layouts, including laptop mode, were verified in the Simulator only.
+
+PRIOR APPROVAL AND EVIDENCE
+We asked App Review about Demo Mode on REVIEW_REQUEST_PENDING.
+Supporting video of the app on a physical device with a real Mac: VIDEO_EVIDENCE_PENDING
