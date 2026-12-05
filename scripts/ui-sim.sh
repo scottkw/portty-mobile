@@ -73,6 +73,9 @@ answer() {
         --predicate 'subsystem == "app.portty.mobile" AND category == "launch"' 2>/dev/null |
         grep -o 'launch to live [0-9]* ms desktop' | tail -1 | awk '{print $4}' ;;
     "appearance light " | "appearance dark ") xcrun simctl ui "$udid" appearance "$2" && echo ok ;;
+    # Plan 04-13 layout backstop: only these two sizes; "default" is the system's Large.
+    "contentsize default ") xcrun simctl ui "$udid" content_size large && echo ok ;;
+    "contentsize accessibility-extra-extra-extra-large ") xcrun simctl ui "$udid" content_size "$2" && echo ok ;;
     "pbcopy  ") # about 100 KB of 78-byte lines (a canonical tty caps a line at 1024 bytes); prints the byte count
       local i text=$OUT/paste.txt x
       x=$(printf 'x%.0s' $(seq 1 66))
@@ -152,6 +155,7 @@ run_device() {
   grep -a '^PORTTY-UI|' "$log" | tee -a "$OUT/results.txt" || true
   grep -aE "error: |Test Case .*(passed|failed)|\\*\\* TEST" "$log" | sed -E 's/^.*(Test Case|error:)/\1/' | tail -40
   xcrun simctl ui "$udid" appearance light
+  xcrun simctl ui "$udid" content_size large  # contentsize default, whatever the run left behind
   if [ "${UI_KILL:-0}" = 1 ]; then
     if ! portty list --local --json | grep -q "\"name\": *\"$SESSION\""; then
       recreate_spike
