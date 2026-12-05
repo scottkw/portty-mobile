@@ -15,6 +15,19 @@ cd "$(dirname "$0")/.."
 
 WHICH=${1:-both}
 shift || true
+
+# launchms: the test's relaunch time (epoch seconds) as `log show --start` takes it; fails unless all digits.
+log_start() { [[ ${1:-} =~ ^[0-9]{9,11}$ ]] && date -r "$1" '+%Y-%m-%d %H:%M:%S'; }
+
+if [ "$WHICH" = selfcheck ]; then # scripts/ui-sim.sh selfcheck: the launchms guard, no build or Simulator
+  now=$(date +%s)
+  [ "$(date -j -f '%Y-%m-%d %H:%M:%S' "$(log_start "$now")" +%s)" = "$now" ] || { echo "selfcheck: round trip" >&2; exit 1; }
+  for bad in '' 12 'x1796000000' '1796000000;id' '$(id)'; do
+    ! log_start "$bad" > /dev/null || { echo "selfcheck: accepted '$bad'" >&2; exit 1; }
+  done
+  echo "selfcheck ok"
+  exit 0
+fi
 SESSION=portty-mobile-spike
 OUT=$PWD/build/ui
 RPC=$OUT/rpc
@@ -68,8 +81,10 @@ answer() {
     "keys  ") xxd -p /tmp/pmkeys.bin 2>/dev/null | tr -d '\n' ;;
     "vim  ") cat /tmp/pmvim.txt 2>/dev/null ;;
     "ctr  ") cat /tmp/pmctr 2>/dev/null ;;
-    "launchms  ") # the app's own launch-to-live time of its latest desktop launch (LaunchTiming, read-only)
-      xcrun simctl spawn "$udid" log show --last 3m --style compact \
+    launchms\ *) # the app's launch-to-live time of a desktop launch logged since the test's relaunch at epoch $2
+      local since
+      since=$(log_start "${2:-}") || { echo "bad launchms"; return; }
+      xcrun simctl spawn "$udid" log show --start "$since" --style compact \
         --predicate 'subsystem == "app.portty.mobile" AND category == "launch"' 2>/dev/null |
         grep -o 'launch to live [0-9]* ms desktop' | tail -1 | awk '{print $4}' ;;
     "appearance light " | "appearance dark ") xcrun simctl ui "$udid" appearance "$2" && echo ok ;;

@@ -180,7 +180,8 @@ final class DesktopWorkspaceUITests: PorttyUITestCase {
         let live = waitForLive(15)
         let seconds = Date().timeIntervalSince(start)
         sleep(2)  // the unified log can lag the frame by a moment
-        let ms = Int(mac("launchms", timeout: 60)) ?? -1
+        // Only a line logged since this relaunch counts (DW2's relaunch logs the same line).
+        let ms = Int(mac("launchms \(Int(start.timeIntervalSince1970))", timeout: 60)) ?? -1
         let ok = firstLive && shown && listHidden && live && (0...10_000).contains(ms)
         let detail = "first open Live \(firstLive); relaunch -> desktop shown with no tap \(shown), list not on top \(listHidden), \(live ? String(format: "Live after %.1f s on the test's stopwatch", seconds) : "not Live within 15 s (\(lastStatus))"); app launch to first frame \(ms >= 0 ? "\(ms) ms" : "not logged") (Simulator)"
         report("DW3", ok ? "pass" : "fail", detail)
