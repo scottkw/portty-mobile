@@ -184,6 +184,30 @@ struct DesktopKeyboardTests {
         #expect(!input.keyRow.button(for: .cmd).isArmed)
     }
 
+    /// F1: the lock cover hides the desktop's soft keyboard through show(_:) and shows it again when it lifts.
+    @Test func theLockCoverHidesAndRestoresTheDesktopKeyboard() async throws {
+        let (model, _) = try await Self.model()
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let previousKey = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let input = DesktopKeyInput(model: model)
+        window.addSubview(input)
+        window.isHidden = false
+        window.makeKey()
+        defer {
+            window.isHidden = true
+            previousKey?.makeKey()
+        }
+        #expect(input.becomeFirstResponder())
+        let cover = LockCoverHost.CoverWindow()
+        cover.show(.privacy, over: window, animated: false)
+        #expect(!input.isFirstResponder)
+        #expect(!model.keyboardUp)
+        cover.show(nil, over: nil, animated: false)
+        #expect(input.isFirstResponder)
+        #expect(model.keyboardUp)
+    }
+
     /// UI-SPEC order and VoiceOver labels: Esc, Tab, Ctrl, Opt, Cmd, the arrows, Send Keys, then the pinned Hide key.
     @Test func theKeysAreInTheFixedOrderWithTheirLabels() async throws {
         let (model, _) = try await Self.model()

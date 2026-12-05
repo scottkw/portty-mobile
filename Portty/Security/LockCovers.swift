@@ -101,6 +101,9 @@ struct LockCoverHost: UIViewRepresentable {
         private var window: UIWindow?
         private var shown: LockCoordinator.CoverKind?
         private weak var host: UIWindow?
+        /// The text input whose soft keyboard the cover put away, so it comes back on lift (F1: the keyboard sits in
+        /// the system's own window above every app window and stayed over the app-switcher card).
+        private weak var keyboardOwner: UIResponder?
 
         /// Shows at once (never animated, so a snapshot cannot catch content); lifts with a 200 ms fade, instant
         /// under Reduce Motion.
@@ -116,6 +119,7 @@ struct LockCoverHost: UIViewRepresentable {
                 shown = nil
             }
             guard let window else { return }
+            if shown == nil { parkKeyboard() }
             if shown != kind {
                 let root: UIViewController = switch kind {
                 case .lock: UIHostingController(rootView: LockCover(lock: .shared))
@@ -137,6 +141,7 @@ struct LockCoverHost: UIViewRepresentable {
             guard let window, shown != nil else { return }
             shown = nil
             if window.isKeyWindow { host?.makeKey() }
+            restoreKeyboard()
             let hide = { [weak self] in
                 guard self?.shown == nil else { return }  // shown again during the fade
                 window.isHidden = true
@@ -144,6 +149,28 @@ struct LockCoverHost: UIViewRepresentable {
             }
             guard animated, !UIAccessibility.isReduceMotionEnabled else { return hide() }
             UIView.animate(withDuration: 0.2, animations: { window.alpha = 0 }, completion: { _ in hide() })
+        }
+
+        /// Puts away the soft keyboard of a text input in this cover's window; one in another window is left alone.
+        private func parkKeyboard() {
+            // Searched in the host window, not through the key window: an inactive scene's window may not be key.
+            guard let host, let responder = Self.firstResponder(in: host), responder is UIKeyInput else { return }
+            keyboardOwner = responder
+            // The desktop's hidden input is shown and hidden only through show(_:) (plan 04-12).
+            if let input = responder as? DesktopKeyInput { input.show(false) } else { _ = responder.resignFirstResponder() }
+        }
+
+        private static func firstResponder(in view: UIView) -> UIView? {
+            if view.isFirstResponder { return view }
+            return view.subviews.lazy.compactMap { firstResponder(in: $0) }.first
+        }
+
+        /// Brings the keyboard back only if the cover put it away and its view is still in a window.
+        private func restoreKeyboard() {
+            guard let owner = keyboardOwner else { return }
+            keyboardOwner = nil
+            guard (owner as? UIView)?.window != nil else { return }
+            if let input = owner as? DesktopKeyInput { input.show(true) } else { _ = owner.becomeFirstResponder() }
         }
     }
 }

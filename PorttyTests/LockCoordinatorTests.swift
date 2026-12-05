@@ -198,4 +198,44 @@ struct LockCoordinatorTests {
         #expect((makeDefaultAuthenticator(arguments: ["-uitest-biometrics", "match"]) as? ScriptedAuthenticator)?.succeeds == true)
         #expect((makeDefaultAuthenticator(arguments: ["-uitest-biometrics", "fail"]) as? ScriptedAuthenticator)?.succeeds == false)
     }
+
+    /// F1 (04-13 device row H2): a cover puts away the soft keyboard of a text input in its own window, so the
+    /// app-switcher card shows no keyboard, and brings it back when it lifts; a text input in another window keeps it.
+    @Test func aCoverParksTheKeyboardInItsWindowAndRestoresIt() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let previousKey = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let other = UIWindow(windowScene: scene)
+        let field = UITextField()
+        let otherField = UITextField()
+        window.addSubview(field)
+        other.addSubview(otherField)
+        window.isHidden = false
+        other.isHidden = false
+        defer {
+            window.isHidden = true
+            other.isHidden = true
+            previousKey?.makeKey()
+        }
+        let cover = LockCoverHost.CoverWindow()
+
+        window.makeKey()
+        #expect(field.becomeFirstResponder())
+        cover.show(.privacy, over: window, animated: false)
+        #expect(!field.isFirstResponder)
+        cover.show(nil, over: nil, animated: false)
+        #expect(field.isFirstResponder)
+
+        // Down already: the lift does not raise a keyboard nobody had up.
+        _ = field.resignFirstResponder()
+        cover.show(.privacy, over: window, animated: false)
+        cover.show(nil, over: nil, animated: false)
+        #expect(!field.isFirstResponder)
+
+        other.makeKey()
+        #expect(otherField.becomeFirstResponder())
+        cover.show(.privacy, over: window, animated: false)
+        #expect(otherField.isFirstResponder)
+        cover.show(nil, over: nil, animated: false)
+    }
 }
