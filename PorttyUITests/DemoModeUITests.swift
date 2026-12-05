@@ -50,4 +50,73 @@ final class DemoModeUITests: PorttyUITestCase {
         report("DM1", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
+
+    func testDM2_BuildLogScrollsAndFinds() {
+        launchDemo()
+        openSession("build")
+        let count = find("Build succeeded")
+        shot("dm2-build-find")
+        let ok = count == "1 of 1"
+        let detail = "build replay -> find Build succeeded \"\(count)\""
+        report("DM2", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    func testDM3_CannedCommands() {
+        launchDemo()
+        openSession("shell")
+        typeInTerminal("ls\n")
+        typeInTerminal("foo\n")
+        let count = find("not available in Demo Mode")
+        shot("dm3-canned")
+        let ok = count == "1 of 1"
+        let detail = "ls then foo -> find not available \"\(count)\""
+        report("DM3", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    func testDM4_ServerIsReadOnly() {
+        launchDemo()
+        openSession("server")
+        let readOnly = element(labelContains: "Read-only").waitForExistence(timeout: 5)
+        let noKeyboard = !app.buttons["Show Keyboard"].exists && !app.buttons["Hide Keyboard"].exists
+        sleep(5)  // the opening log holds two status lines; the live line adds one every 2 s
+        let count = find("GET /status 200 4 ms", expect: "", timeout: 3)
+        let total = count.wholeMatch(of: /\d+ of (\d+)/).flatMap { Int($0.1) } ?? 0
+        shot("dm4-server")
+        let ok = readOnly && noKeyboard && total >= 3
+        let detail = "Read-only label \(readOnly); no keyboard toggle \(noKeyboard); status lines after 5 s \"\(count)\""
+        report("DM4", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    func testDM5_LaptopNothingShared() {
+        launchDemo()
+        let laptop = element(labelContains: "demo-laptop").waitForExistence(timeout: 10)
+        let nothing = app.staticTexts["Nothing shared"].waitForExistence(timeout: 10)
+        let exitShown = app.buttons["Exit Demo"].exists
+        let noAddOrSettings = !app.buttons["Add Mac"].exists && !app.buttons["Settings"].exists
+        shot("dm5-demo-list")
+        let ok = laptop && nothing && exitShown && noAddOrSettings
+        let detail = "demo-laptop \(laptop); Nothing shared \(nothing); Exit Demo \(exitShown); no + or Settings \(noAddOrSettings)"
+        report("DM5", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    func testDM6_ExitDemoRestoresList() {
+        launchDemo()
+        tapWhenReady(app.buttons["Exit Demo"])
+        let restored = app.buttons["Add a Mac"].waitForExistence(timeout: 10)
+        let bannerGone = waitForNonExistence(banner, timeout: 5)
+        shot("dm6-exited")
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Macs"].waitForExistence(timeout: 15))
+        let startsOff = app.buttons["Try Demo Mode"].waitForExistence(timeout: 10) && !banner.exists
+        let ok = restored && bannerGone && startsOff
+        let detail = "Exit Demo -> empty list with Add a Mac \(restored), banner gone \(bannerGone); relaunch -> Demo Mode off \(startsOff)"
+        report("DM6", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }
