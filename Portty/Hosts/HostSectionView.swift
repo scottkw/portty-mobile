@@ -196,7 +196,8 @@ private struct OpensInNewWindow: ViewModifier {
     @Environment(WorkspaceModel.self) private var workspace
 
     func body(content: Content) -> some View {
-        if supportsMultipleWindows {
+        // Demo windows are never restored, so a demo surface never gets a window of its own.
+        if supportsMultipleWindows && !workspace.directory.isDemo {
             let opener = WindowOpener(openWindow: openWindow, workspace: workspace)
             content
                 .contextMenu {

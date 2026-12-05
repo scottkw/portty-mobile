@@ -43,6 +43,13 @@ final class TerminalSessionStore {
         entries.first { $0.key == Key(fqdn: fqdn, sessionID: sessionID) }?.model.isReadOnly ?? false
     }
 
+    /// Stops every model the way eviction does and forgets them (Exit Demo: no demo connection outlives Demo Mode).
+    func stopAll() {
+        let models = entries.map(\.model)
+        entries = []
+        for model in models { Task { await model.stop() } }
+    }
+
     /// Foreground or a network change: every running session reconnects or probes at once.
     func wakeAll(_ signal: WakeSignal) {
         for (_, model) in entries where model.isRunning {

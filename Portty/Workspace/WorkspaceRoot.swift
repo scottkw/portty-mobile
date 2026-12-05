@@ -21,7 +21,9 @@ struct WorkspaceRoot: View {
            !WindowOpener.openedThisRun.contains(window.wrappedValue.id) { restored = nil }
         #endif
         _workspace = State(initialValue: WorkspaceModel(
-            directory: directory, surface: restored, windowID: window.wrappedValue.id, router: .shared))
+            directory: directory, surface: restored, windowID: window.wrappedValue.id,
+            // Demo surfaces stay out of the launch history and quick actions (Demo Mode always starts off).
+            router: directory.isDemo ? nil : .shared))
     }
 
     var body: some View {

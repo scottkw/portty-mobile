@@ -6,6 +6,7 @@ struct PorttyApp: App {
     // Home Screen quick actions (QUICK-02): the scene delegate that receives them.
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var directory: HostDirectory
+    @State private var demoMode: DemoMode
     /// One app-wide monitor; every live window's sessions get the wake (SceneRegistry).
     @State private var pathMonitor: PathMonitor?
 
@@ -23,6 +24,12 @@ struct PorttyApp: App {
         let directory = HostDirectory.live()
         #endif
         _directory = State(initialValue: directory)
+        let demoMode = DemoMode()
+        #if DEBUG
+        // XCUITest only, in addition to the visible Try Demo Mode (CONTEXT D-07).
+        if UITestArguments.current().contains("-uitest-demo") { demoMode.enter() }
+        #endif
+        _demoMode = State(initialValue: demoMode)
         AppRouter.shared.attach(directory: directory)
         TerminalTheme.registerBundledFonts()
         #if DIAGNOSTICS
@@ -45,11 +52,21 @@ struct PorttyApp: App {
         // The nonce in WindowValue keeps two windows on one session apart; each window's scene phase and session store
         // live in its WorkspaceRoot.
         WindowGroup(for: WindowValue.self) { $value in
-            WorkspaceRoot(window: $value, directory: directory)
-                .task {
-                    guard pathMonitor == nil else { return }
-                    pathMonitor = PathMonitor { SceneRegistry.shared.wakeAll(.network) }
+            Group {
+                if let demo = demoMode.directory {
+                    // Demo surfaces never reach the scene value, so no launch restores one (Demo Mode always starts off).
+                    WorkspaceRoot(window: .constant(WindowValue(id: value.id, surface: nil)), directory: demo)
+                        .transition(.opacity)
+                } else {
+                    WorkspaceRoot(window: $value, directory: directory)
+                        .transition(.opacity)
                 }
+            }
+            .environment(demoMode)
+            .task {
+                guard pathMonitor == nil else { return }
+                pathMonitor = PathMonitor { SceneRegistry.shared.wakeAll(.network) }
+            }
         } defaultValue: {
             WindowValue(id: UUID(), surface: nil)
         }

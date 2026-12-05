@@ -21,6 +21,8 @@ struct HostListView: View {
     /// The window's open surface at regular width; nil in the compact stack.
     let selection: Binding<SurfaceRef?>?
     @Environment(WorkspaceModel.self) private var workspace
+    /// Optional so views built without the app's environment (tests) still render.
+    @Environment(DemoMode.self) private var demoMode: DemoMode?
 
     var body: some View {
         list
@@ -29,15 +31,22 @@ struct HostListView: View {
             .refreshable { await directory.refresh() }
             .task { await workspace.refreshOnce() }
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { workspace.presentedSheet = .addMacs } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Add Mac")
-                        .help("Add Mac")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button { workspace.presentedSheet = .settings } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Settings")
-                        .help("Settings")
+                if directory.isDemo {
+                    // UI-SPEC U-06: no + and no Settings, so nothing in Demo reaches the Keychain or credential forms.
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Exit Demo") { withAnimation(.easeInOut(duration: 0.2)) { demoMode?.exit() } }
+                    }
+                } else {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { workspace.presentedSheet = .addMacs } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("Add Mac")
+                            .help("Add Mac")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { workspace.presentedSheet = .settings } label: { Image(systemName: "gearshape") }
+                            .accessibilityLabel("Settings")
+                            .help("Settings")
+                    }
                 }
             }
     }
@@ -53,6 +62,7 @@ struct HostListView: View {
 
     @ViewBuilder
     private var rows: some View {
+        if directory.isDemo { DemoModeBanner() }
         if let banner = directory.credentialBanner, let kind = directory.credential?.kind {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
@@ -107,6 +117,12 @@ struct HostListView: View {
                     Button("Add a Mac") { workspace.presentedSheet = .addMacs }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
+                    if let demoMode {
+                        // CONTEXT D-07: the reviewer path starts here, visible without scrolling.
+                        Button("Try Demo Mode") { withAnimation(.easeInOut(duration: 0.2)) { demoMode.enter() } }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                    }
                 }
             } else {
                 ContentUnavailableView {

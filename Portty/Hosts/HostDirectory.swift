@@ -68,6 +68,8 @@ final class HostDirectory {
     private(set) var credentialBanner: CredentialBanner?
     private(set) var refreshFailed = false
     private(set) var isLoadingFirstList = false
+    /// Demo Mode's directory (`demo()`): the host list shows the Demo banner and Exit Demo.
+    let isDemo: Bool
 
     @ObservationIgnored private let makeBackend: @MainActor (MacHost) -> any MacBackend
     @ObservationIgnored private let credentialStore: any CredentialStore
@@ -90,8 +92,10 @@ final class HostDirectory {
         tailscaleInterfaceUp: @escaping @Sendable () -> Bool,
         interfaceReReadDelay: Duration = .milliseconds(500),
         now: @escaping () -> Date,
-        calendar: Calendar
+        calendar: Calendar,
+        isDemo: Bool = false
     ) {
+        self.isDemo = isDemo
         self.makeBackend = makeBackend
         self.credentialStore = credentialStore
         self.cacheFile = cacheFile
@@ -135,6 +139,23 @@ final class HostDirectory {
             tailscaleInterfaceUp: { TailscaleInterface.isUp() },
             now: Date.init,
             calendar: .current
+        )
+    }
+
+    /// Demo Mode (STORE-03, CONTEXT D-06): only scripted and in-memory seams, so it makes no network request, reads and
+    /// writes no Keychain item and no host cache. The fake credential only lets the Tailscale listing path run.
+    static func demo() -> HostDirectory {
+        let credentials = InMemoryCredentialStore()
+        try? credentials.save(StoredCredential(credential: .oauthClient(id: "demo", secret: "demo"), expiresAt: nil, expirySource: nil))
+        return HostDirectory(
+            makeBackend: { DemoMac.backend(for: $0) },
+            credentialStore: credentials,
+            cacheFile: nil,
+            makeDirectory: { _ in DemoMac.directory },
+            tailscaleInterfaceUp: { true },
+            now: Date.init,
+            calendar: .current,
+            isDemo: true
         )
     }
 
