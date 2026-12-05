@@ -8,6 +8,8 @@ struct HIDKeyCodesTests {
     @Test(arguments: [
         (0x04, "KeyA"), (0x1D, "KeyZ"), (0x1E, "Digit1"), (0x27, "Digit0"), (0x28, "Enter"), (0x29, "Escape"),
         (0x2A, "Backspace"), (0x2B, "Tab"), (0x2C, "Space"), (0x2F, "BracketLeft"), (0x38, "Slash"),
+        // ISO "# ~" (0x32) is the same Mac key as 0x31 (kVK_ANSI_Backslash in the Mac keytable).
+        (0x31, "Backslash"), (0x32, "Backslash"),
         (0x3A, "F1"), (0x45, "F12"), (0x68, "F13"), (0x73, "F24"), (0x4A, "Home"), (0x4C, "Delete"),
         (0x4F, "ArrowRight"), (0x50, "ArrowLeft"), (0x51, "ArrowDown"), (0x52, "ArrowUp"), (0x59, "Numpad1"),
         (0x62, "Numpad0"), (0x64, "IntlBackslash"), (0x65, "ContextMenu"),
@@ -19,7 +21,7 @@ struct HIDKeyCodesTests {
 
     @Test func anUnknownUsageIsNil() {
         #expect(HIDKeyCodes.domCode(usage: 0x00) == nil)
-        #expect(HIDKeyCodes.domCode(usage: 0x32) == nil)
+        #expect(HIDKeyCodes.domCode(usage: 0x66) == nil)
         #expect(HIDKeyCodes.domCode(usage: 0xFF) == nil)
     }
 
