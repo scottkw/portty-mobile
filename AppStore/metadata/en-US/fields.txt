@@ -1,0 +1,10 @@
+NAME=Portty Mobile
+SUBTITLE=Your Mac, in your pocket
+KEYWORDS=terminal,remote desktop,shell,console,command line,screen sharing,remote access,developer,cli
+PROMOTIONAL_TEXT=Open your Mac's terminal sessions and desktop from iPhone or iPad in a few taps, over your own Tailscale network. Try Demo Mode without a Mac.
+SUPPORT_URL=https://portty.app/support
+MARKETING_URL=https://portty.app
+PRIVACY_URL=https://portty.app/privacy
+COPYRIGHT=2026 Portty
+PRIMARY_CATEGORY=Developer Tools
+SECONDARY_CATEGORY=Utilities

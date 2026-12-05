@@ -1,0 +1,3 @@
+Portty Mobile is a client for the user's own Mac running the free Portty app (https://portty.app), reached over the user's own Tailscale network. A reviewer has neither, so the app includes Demo Mode: tap Try Demo Mode on the first screen.
+
+iPhone Duo layouts were verified in the Simulator only.

@@ -1,0 +1,25 @@
+# Public third-party product names that must not appear in the App Store listing or the review texts
+# (CONTEXT D-12, PITFALLS Pitfall 3, Guideline 4.2.7: the app is a generic client, never "a client for" one tool).
+# scripts/check-metadata.sh matches each line case-insensitively as a whole word over AppStore/metadata/en-US and
+# AppStore/review. Public product names only; never a personal or host name.
+# Left out on purpose because they are ordinary English words the listing may need: Cursor, Warp, Screens, Blink.
+Claude
+Claude Code
+Anthropic
+ChatGPT
+OpenAI
+Codex
+Copilot
+Gemini
+Windsurf
+Aider
+Cline
+Devin
+Grok
+Perplexity
+Replit
+Ghostty
+iTerm
+iTerm2
+Termius
+tmux

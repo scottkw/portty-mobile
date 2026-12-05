@@ -1,0 +1,31 @@
+Portty Mobile opens your Mac's terminal sessions and its desktop from your iPhone or iPad in a few taps. It is the companion to Portty, the free, open-source terminal app for Mac (portty.app).
+
+Your Macs show up on their own. Portty Mobile finds the Macs on your Tailscale network that run Portty and lists the terminal sessions you have shared. Tap one and you are in, with no links to copy.
+
+TERMINAL
+• A full terminal for every session you share from your Mac
+• A key bar on iPhone with Esc, Tab, Ctrl, arrows and |
+• Pinch to change the text size
+• Picks up where it left off after sleep or a network change
+• On iPad: hardware keyboard with Cmd shortcuts, several windows side by side, Split View and Stage Manager
+
+DESKTOP
+• See and control your Mac's screen when its desktop is shared in Portty
+• Trackpad-style touch, direct touch and Apple Pencil
+• Keyboard, Send Keys for Mac shortcuts, clipboard copy and paste
+• Zoom, unlock the Mac, audio muted until you turn it on
+
+EVERY SCREEN SIZE
+Layouts adapt to iPhone, every iPad size and iPhone Duo.
+
+WHAT YOU NEED
+• A Mac running Portty 2.0 or later, with a session or its desktop shared
+• The Tailscale app on your iPhone or iPad, signed in to the same Tailscale account as the Mac
+
+Portty Mobile connects only to your own Macs, directly over your own Tailscale network. Nothing passes through a server of ours.
+
+TRY IT WITHOUT A MAC
+Tap Try Demo Mode on the first screen to explore sample Macs, sample terminal sessions and a sample desktop, with no Mac and no Tailscale needed.
+
+PRIVACY
+No data collected. No accounts, analytics or ads. Your Tailscale credential stays in this device's Keychain.
