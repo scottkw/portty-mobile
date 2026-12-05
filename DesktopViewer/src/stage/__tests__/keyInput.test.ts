@@ -81,6 +81,8 @@ async function loadPage({ mode = 'control', streaming = true } = {}) {
     },
   }
   await import('../../main')
+  // Native answers ready with init, which starts the first client.
+  window.porttyBridge!.receive(JSON.stringify({ v: 1, t: 'cmd', c: 'init', debug: false, mode: 'own' }))
   receive = window.porttyBridge!.receive
   client = made[0]
   client.emit('rights', { control: true, clipboard: true, surface: true })

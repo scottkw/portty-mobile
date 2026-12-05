@@ -73,6 +73,8 @@ async function loadPage({ audio = true, tracks = 1 } = {}) {
     },
   }
   await import('../../main')
+  // Native answers ready with init, which starts the first client.
+  window.porttyBridge!.receive(JSON.stringify({ v: 1, t: 'cmd', c: 'init', debug: false, mode: 'own' }))
   const video = document.querySelector('video')!
   const client = made[0]
   client.emit('rights', { control: true, clipboard: true, surface: true })

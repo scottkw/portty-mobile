@@ -30,6 +30,11 @@ public struct MacScript: Sendable {
     public var desktopOpenFailures: [MacBackendError]
     /// Slept by `mintDesktopCap`, one per call in order; later calls answer at once.
     public var desktopMintDelays: [Duration]
+    /// Played by `openGuestSignal`, one per open (the last repeats); empty means the script has no guest share.
+    public var guest: [GuestScenario]
+    /// Thrown by `openGuestSignal`, one per call in order, before any scenario plays.
+    public var guestOpenFailures: [MacBackendError]
+    public var guestCheckResult: GuestCheckResult
 
     public init(
         probe: MacProbe,
@@ -41,7 +46,10 @@ public struct MacScript: Sendable {
         sessionInfo: [String: SessionInfo] = [:],
         terminalFont: TerminalFont? = nil,
         desktopOpenFailures: [MacBackendError] = [],
-        desktopMintDelays: [Duration] = []
+        desktopMintDelays: [Duration] = [],
+        guest: [GuestScenario] = [],
+        guestOpenFailures: [MacBackendError] = [],
+        guestCheckResult: GuestCheckResult = .ok
     ) {
         self.probe = probe
         self.probeDelay = probeDelay
@@ -53,6 +61,9 @@ public struct MacScript: Sendable {
         self.terminalFont = terminalFont
         self.desktopOpenFailures = desktopOpenFailures
         self.desktopMintDelays = desktopMintDelays
+        self.guest = guest
+        self.guestOpenFailures = guestOpenFailures
+        self.guestCheckResult = guestCheckResult
     }
 
     private static func json(_ prefix: UInt8, _ body: String) -> WireMessage {
@@ -101,6 +112,9 @@ public struct ScriptedMacBackend: MacBackend {
     private let desktopOpens = Counter()
     private let desktopMints = Counter()
     private let desktopCloses = Counter()
+    private let guestOpens = Counter()
+    private let guestHellos = Counter()
+    private let clock: any Clock<Duration>
 
     /// How many times `openDesktopSignal` was called, failures included.
     public var desktopOpenCount: Int { desktopOpens.value }
@@ -108,9 +122,15 @@ public struct ScriptedMacBackend: MacBackend {
     public var desktopMintCount: Int { desktopMints.value }
     /// How many times the app called close on a desktop connection.
     public var desktopCloseCount: Int { desktopCloses.value }
+    /// How many times `openGuestSignal` was called, failures included.
+    public var guestOpenCount: Int { guestOpens.value }
+    /// How many viewer hellos the guest share server received.
+    public var guestHelloCount: Int { guestHellos.value }
 
-    public init(script: MacScript) {
+    /// `clock` paces the guest scenarios' pauses.
+    public init(script: MacScript, clock: any Clock<Duration> = ContinuousClock()) {
         self.script = script
+        self.clock = clock
     }
 
     public func probe() async throws -> MacProbe {
@@ -159,9 +179,22 @@ public struct ScriptedMacBackend: MacBackend {
         }
         return await ScriptedConnection(steps: script.desktop, closes: desktopCloses).started()
     }
+
+    public func openGuestSignal(link: GuestLink) async throws -> any WireConnection {
+        let index = guestOpens.next()
+        if index < script.guestOpenFailures.count { throw script.guestOpenFailures[index] }
+        guard let last = script.guest.last else { throw MacBackendError.unsupported("openGuestSignal") }
+        let played = index - script.guestOpenFailures.count
+        let scenario = played < script.guest.count ? script.guest[played] : last
+        return ScriptedGuestConnection(steps: scenario.steps, clock: clock, hellos: guestHellos)
+    }
+
+    public func guestCheck(link: GuestLink) async throws -> GuestCheckResult {
+        script.guestCheckResult
+    }
 }
 
-private final class Counter: Sendable {
+final class Counter: Sendable {
     private let count = Mutex(0)
     var value: Int { count.withLock { $0 } }
 

@@ -12,9 +12,13 @@ public protocol MacBackend: Sendable {
     func sessionInfo(sessionID: String, cap: Capability) async throws -> SessionInfo
     /// The Mac's terminal font, or nil when the Mac sends none or an invalid one (the app keeps its default).
     func pluginConfig(cap: Capability) async throws -> TerminalFont?
+    /// Someone else's Mac: opens `/desktop/guest/ws` with the link's own token and its link-derived Origin. Nothing is minted.
+    func openGuestSignal(link: GuestLink) async throws -> any WireConnection
+    /// The guest page's `/desktop/guest/check`, called natively (the fork has no fetch of its own).
+    func guestCheck(link: GuestLink) async throws -> GuestCheckResult
 }
 
-/// Defaults let conformers written before these two calls existed compile. They throw rather than
+/// Defaults let conformers written before these calls existed compile. They throw rather than
 /// return a value, so a missing implementation fails loudly.
 public extension MacBackend {
     func sessionInfo(sessionID: String, cap: Capability) async throws -> SessionInfo {
@@ -24,6 +28,23 @@ public extension MacBackend {
     func pluginConfig(cap: Capability) async throws -> TerminalFont? {
         throw MacBackendError.unsupported("pluginConfig")
     }
+
+    func openGuestSignal(link: GuestLink) async throws -> any WireConnection {
+        throw MacBackendError.unsupported("openGuestSignal")
+    }
+
+    func guestCheck(link: GuestLink) async throws -> GuestCheckResult {
+        throw MacBackendError.unsupported("guestCheck")
+    }
+}
+
+/// `/desktop/guest/check` answers (desktop_guest_routes.go): 204, 401 or 410, 403, 429, anything else.
+public enum GuestCheckResult: Sendable, Equatable {
+    case ok
+    case linkInvalid(status: Int)
+    case refused
+    case full
+    case other(status: Int)
 }
 
 public enum WireMessage: Sendable, Equatable {

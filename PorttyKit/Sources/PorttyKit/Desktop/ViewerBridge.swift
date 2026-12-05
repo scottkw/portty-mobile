@@ -105,7 +105,8 @@ public enum ViewerOutbound: Sendable, Equatable {
 /// (03-RESEARCH Pattern 6); this actor only opens, relays and reports the close.
 ///
 /// Each open mints a fresh capability as a local of `connect()`; none is stored, so none outlives its open and none
-/// can reach an event, an error or the page (CONTEXT D-06, T-03-01).
+/// can reach an event, an error or the page (CONTEXT D-06, T-03-01). In guest mode nothing is minted: the link's own
+/// token goes only to `openGuestSignal`.
 public actor DesktopSignalRelay {
     public nonisolated let events: AsyncStream<ViewerOutbound>
 
@@ -114,6 +115,7 @@ public actor DesktopSignalRelay {
 
     private let continuation: AsyncStream<ViewerOutbound>.Continuation
     private let backend: any MacBackend
+    private let mode: DesktopMode
     private var current: Int?
     /// The relay's own identity for each start; the page's `n` restarts at 1 after a reload, this never repeats (IN-01).
     private var serial = 0
@@ -124,11 +126,12 @@ public actor DesktopSignalRelay {
 
     private static let log = Logger(subsystem: "app.portty.mobile", category: "desktop")
 
-    public init(backend: any MacBackend) {
+    public init(backend: any MacBackend, mode: DesktopMode = .own) {
         let (stream, continuation) = AsyncStream<ViewerOutbound>.makeStream()
         self.events = stream
         self.continuation = continuation
         self.backend = backend
+        self.mode = mode
     }
 
     deinit { continuation.finish() }
@@ -199,8 +202,9 @@ public actor DesktopSignalRelay {
     }
 
     /// A 401 refusal re-mints and reopens exactly once (CONTEXT D-06, T-03-43); a second one, or any other
-    /// failure, is final until the page opens again.
+    /// failure, is final until the page opens again. A guest's token cannot be re-minted, so its 401 is final at once.
     private func connect() async throws -> any WireConnection {
+        if case .guest(let link) = mode { return try await backend.openGuestSignal(link: link) }
         do {
             return try await mintAndOpen()
         } catch MacBackendError.handshakeRefused(status: 401?, _) {

@@ -111,6 +111,8 @@ describe('page (main.ts) with a fake native', () => {
     vi.stubGlobal('RTCPeerConnection', FakePC)
     window.webkit = { messageHandlers: { portty: { postMessage: async (s: string) => void raw.push(s) } } }
     await import('../../main')
+    // Native answers ready with init, which starts the first client.
+    window.porttyBridge!.receive(JSON.stringify({ v: 1, t: 'cmd', c: 'init', debug: false, mode: 'own' }))
     const msgs = () => raw.map((s) => JSON.parse(s) as Record<string, unknown>)
 
     // Events (the starting sound off) may sit between; the protocol messages keep this order.
@@ -158,6 +160,8 @@ describe('page (main.ts) with a fake native', () => {
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(refused)
     window.webkit = { messageHandlers: { portty: { postMessage: async (s: string) => void raw.push(s) } } }
     await import('../../main')
+    // Native answers ready with init, which starts the first client.
+    window.porttyBridge!.receive(JSON.stringify({ v: 1, t: 'cmd', c: 'init', debug: false, mode: 'own' }))
     const msgs = () => raw.map((s) => JSON.parse(s) as Record<string, unknown>)
     const asks = () => msgs().filter((m) => m.t === 'event' && m.e === 'needsPlay')
 

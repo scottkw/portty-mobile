@@ -19,10 +19,12 @@
  *   unlock {state,failures,waitMs,reason,byPortty} (the Mac's unlock progress, enums and integers only; state error also
  *   when the page could not send the unlock message),
  *   probe {secure,rtc,h264,frames} (only after init with debug),
+ *   admission {state:"waiting"|"admitted"} (guest only: the connection's place at the Mac's Admit prompt),
  *   inputProbe {s} (DEBUG dry input only: a name-free frame summary: move, rmove, btn:{b}:d|u, wheel, key:{code}:d|u,
  *   hb, release, text:{length}, unlock, paste; never text content)
  * Native to page, window.porttyBridge.receive(json):
- *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"init",debug}  {v:1,t:"cmd",c:"play"}
+ *   {v:1,t:"signal",k:"opened"|"frame"|"close",n,text?,code?}  {v:1,t:"cmd",c:"play"}
+ *   {v:1,t:"cmd",c:"init",debug,mode:"own"|"guest"} (the first init picks the mode and starts the first client)
  *   {v:1,t:"cmd",c:"wake",reason:"external"}  {v:1,t:"cmd",c:"suspend"}  {v:1,t:"cmd",c:"resume"}
  *   {v:1,t:"cmd",c:"unmute"}  {v:1,t:"cmd",c:"mute"}  {v:1,t:"cmd",c:"mode",mode:"view"|"control"}
  *   {v:1,t:"cmd",c:"surfaces"}  {v:1,t:"cmd",c:"select",kind:"display"|"window",id}
@@ -135,6 +137,7 @@ export type PageMessage =
     }
   | { t: 'event'; e: 'probe'; d: Probe }
   | { t: 'event'; e: 'inputProbe'; d: { s: string } }
+  | { t: 'event'; e: 'admission'; d: { state: 'waiting' | 'admitted' } }
 
 /** Sends one message to native and resolves with native's reply. */
 export type Post = (m: PageMessage) => Promise<unknown>

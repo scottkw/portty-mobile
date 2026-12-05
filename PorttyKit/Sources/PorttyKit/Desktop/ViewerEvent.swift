@@ -138,6 +138,12 @@ public struct DesktopSurfaceList: Sendable, Equatable {
     }
 }
 
+/// Where a guest connection stands at the share server's Admit prompt (the page's admission event).
+public enum GuestAdmission: String, Sendable {
+    case waiting
+    case admitted
+}
+
 public enum DesktopClipOp: String, Sendable, Equatable {
     case copy
     case paste
@@ -191,6 +197,8 @@ public enum ViewerEvent: Sendable, Equatable {
     /// The stage's local zoom changed: `scale` 1 to 5 (clamped here), `fit` when a fit set it.
     case zoom(scale: Double, fit: Bool)
     case probe(ViewerProbe)
+    /// A guest connection's admission: waiting at the Mac's Admit prompt, then admitted.
+    case admission(GuestAdmission)
     /// DEBUG dry input only: a name-free summary of one frame the page kept back (`move`, `btn:0:d`, `key:KeyA:u`...).
     case inputProbe(String)
     /// An event name this build does not handle. Ignored; its payload is never kept or logged.
@@ -251,6 +259,10 @@ public enum ViewerEvent: Sendable, Equatable {
             guard let n = fields["scale"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite
             else { throw .malformed }
             return .zoom(scale: min(5, max(1, n.doubleValue)), fit: try bool(fields["fit"]))
+        case "admission":
+            // A state this build does not know is ignored like an unknown event, never thrown with its payload.
+            guard let state = (fields["state"] as? String).flatMap(GuestAdmission.init) else { return .unknown(name) }
+            return .admission(state)
         case "needsPlay":
             return .needsPlay
         case "state":

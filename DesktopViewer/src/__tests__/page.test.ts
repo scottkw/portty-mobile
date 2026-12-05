@@ -76,8 +76,8 @@ let raw: string[]
 const msgs = () => raw.map((s) => JSON.parse(s) as Record<string, unknown>)
 const ofType = (t: string) => msgs().filter((m) => m.t === t)
 
-/** A fresh page with a fake native that answers check with retry and beforeRedial with go. */
-async function loadPage() {
+/** A fresh page with a fake native that answers check with retry and beforeRedial with go, after native's init. */
+async function loadPage(mode: 'own' | 'guest' = 'own') {
   vi.resetModules()
   made.length = 0
   pcs.length = 0
@@ -95,6 +95,9 @@ async function loadPage() {
     },
   }
   await import('../main')
+  // Native answers ready with init; no client exists before it.
+  expect(made.length).toBe(0)
+  window.porttyBridge!.receive(cmd('init', { debug: false, mode }))
   return window.porttyBridge!.receive
 }
 
@@ -190,6 +193,48 @@ describe('page lifecycle commands', () => {
     receive(cmd('suspend'))
     onStatus({ kind: 'streaming' })
     expect(statuses().length).toBe(4)
+  })
+})
+
+describe('guest mode', () => {
+  // The share server's lines as v2.0.1 sends them (vendored fixture).
+  const guestWire = (name: string) =>
+    JSON.stringify(
+      readFileSync(
+        resolve(
+          import.meta.dirname,
+          '../../../PorttyKit/Tests/PorttyKitTests/Fixtures/mac-v2.0.1/signal-guest-v1.jsonl',
+        ),
+        'utf8',
+      )
+        .split('\n')
+        .filter((l) => l.trim() !== '')
+        .map((l) => JSON.parse(l) as { name: string; wire: object })
+        .find((f) => f.name === name)!.wire,
+    )
+
+  it('forwards waiting at Admit and sends no offer before admission; a second init makes no second client', async () => {
+    const receive = await loadPage('guest')
+    expect(made.length).toBe(1)
+    receive(signal('opened', 1))
+    await vi.waitFor(() => expect(ofType('signal.send').length).toBe(1))
+    receive(signal('frame', 1, { text: guestWire('hello-guest') }))
+    receive(signal('frame', 1, { text: guestWire('admission-waiting') }))
+    await vi.waitFor(() => expect(ofType('event').some((m) => m.e === 'admission')).toBe(true))
+    expect(ofType('event').find((m) => m.e === 'admission')).toEqual({
+      v: 1,
+      t: 'event',
+      e: 'admission',
+      d: { state: 'waiting' },
+    })
+    // Only the viewer's hello went out: no peer connection, no offer.
+    expect(ofType('signal.send').map((m) => (JSON.parse(m.frame as string) as { type: string }).type)).toEqual([
+      'hello',
+    ])
+    expect(pcs.length).toBe(0)
+
+    receive(cmd('init', { debug: false, mode: 'own' }))
+    expect(made.length).toBe(1)
   })
 })
 

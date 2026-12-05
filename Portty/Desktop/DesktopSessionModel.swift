@@ -131,6 +131,10 @@ final class DesktopSessionModel {
     var noPicture: Bool { !hasPicture && (localNetworkBlocked || (status == .unreachable && macAnswered)) }
 
     let host: MacHost
+    /// Own account (minted capability) or someone else's Share Desktop link. Never logged: a guest link holds its token.
+    let desktopMode: DesktopMode
+    /// The guest connection's place at the Mac's Admit prompt; nil for own-account desktops and before the first word.
+    private(set) var guestAdmission: GuestAdmission?
 
     /// Delivers one bridge message to the page; ViewerWebHost sets it.
     @ObservationIgnored var post: (String) -> Void = { _ in }
@@ -203,15 +207,17 @@ final class DesktopSessionModel {
     #endif
 
     init(
-        host: MacHost, backend: any MacBackend, touchStore: DesktopTouchModeStore = DesktopTouchModeStore(),
+        host: MacHost, backend: any MacBackend, mode: DesktopMode = .own,
+        touchStore: DesktopTouchModeStore = DesktopTouchModeStore(),
         haptics: any HapticSink = LiveHapticSink.shared, timing: LaunchTiming = .shared
     ) {
         self.host = host
+        desktopMode = mode
         self.touchStore = touchStore
         self.haptics = haptics
         self.timing = timing
         touchMode = touchStore.mode
-        let relay = DesktopSignalRelay(backend: backend)
+        let relay = DesktopSignalRelay(backend: backend, mode: mode)
         self.relay = relay
         hardwareKeys.model = self
         // Both loops live as long as the model. The Mac's frames go to the page in the relay's order.
@@ -251,7 +257,7 @@ final class DesktopSessionModel {
         onPageMessage?(message)
         switch message {
         case .ready:
-            post(ViewerOutbound.command(name: "init", json: Self.debugProbe ? #"{"debug":true}"# : #"{"debug":false}"#).encode())
+            post(ViewerOutbound.command(name: "init", json: #"{"debug":\#(Self.debugProbe),"mode":"\#(desktopMode.pageName)"}"#).encode())
             #if DEBUG
             if dryInput { post(ViewerOutbound.command(name: "testMode", json: #"{"dryInput":true}"#).encode()) }
             #endif
@@ -267,13 +273,16 @@ final class DesktopSessionModel {
         case .signalSend, .signalClose:
             signals.continuation.yield(message)
         case .check:
+            // shortcut: a guest's check is always retry (its beforeRedial stops the page); plan 05-04 asks guestCheck.
+            if isGuest { return DesktopCheckVerdict.retry.rawValue }
             // Answered from the last open failure, never from the Mac's /desktop/check (D-05 reconciled).
             guard let failure = await relay.lastOpenFailure else { return DesktopCheckVerdict.retry.rawValue }
             if let final = DesktopOpenVerdict.final(for: failure) { enterFinal(final) }
             return DesktopOpenVerdict.check(for: failure).rawValue
         case .beforeRedial:
-            // A final state never redials on its own (CONTEXT D-06, D-07).
-            return isFinal ? "stop" : "go"
+            // A final state never redials on its own (CONTEXT D-06, D-07). Nor does a guest: each redial would ask the
+            // Mac's owner to Admit again, so it waits for plan 05-04's explicit Reconnect (CONTEXT D-16).
+            return isFinal || isGuest ? "stop" : "go"
         case .event(let name, let json):
             apply(event: name, json: json)
         }
@@ -307,10 +316,8 @@ final class DesktopSessionModel {
         var event = event
         // D-06: the first 4401 for this page client becomes a redial (1012: the page redials at once and the relay mints
         // afresh on the next open); the page's forked client would otherwise end on it. A second one, with no hello
-        // between, is final.
-        // shortcut: every desktop screen is own-account until Phase 5; gate this on DesktopMode.own when guest links land
-        // (a guest's 4401 is a link that is gone, and its capability cannot be re-minted).
-        if case .signalClosed(let n, 4401) = event, !tokenRetryUsed {
+        // between, is final. Own account only: a guest's 4401 is a link that is gone, and its token cannot be re-minted.
+        if case .signalClosed(let n, 4401) = event, !isGuest, !tokenRetryUsed {
             tokenRetryUsed = true
             event = .signalClosed(n: n, code: 1012)
         }
@@ -443,6 +450,9 @@ final class DesktopSessionModel {
         case .needsPlay:
             // The page's play() was refused; WebKit runs native's call into the page as a user gesture, so play now starts.
             post(ViewerOutbound.command(name: "play", json: "{}").encode())
+        case .admission(let state):
+            guard isGuest else { return }
+            guestAdmission = state
         case .probe(let probe):
             self.probe = probe
         #if DEBUG
@@ -937,6 +947,8 @@ final class DesktopSessionModel {
 
     /// The page may open signalling only while the screen is visible, in the foreground and not in a final state.
     private var acceptsOpens: Bool { !suspended && !isFinal && !stopped }
+
+    private var isGuest: Bool { desktopMode != .own }
 
     private var isFinal: Bool {
         if case .final = status { return true }

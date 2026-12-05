@@ -100,6 +100,8 @@ async function loadPage({ mode = 'control', videoHeight = 400 } = {}) {
     },
   }
   await import('../../main')
+  // Native answers ready with init, which starts the first client.
+  window.porttyBridge!.receive(JSON.stringify({ v: 1, t: 'cmd', c: 'init', debug: false, mode: 'own' }))
   receive = window.porttyBridge!.receive
   video = document.querySelector('video')!
   for (const [k, v] of Object.entries({ clientWidth: 400, clientHeight: 400, videoWidth: 400, videoHeight }))

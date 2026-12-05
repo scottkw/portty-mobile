@@ -49,6 +49,8 @@ let pc: RTCPeerConnection | null = null
 // The transport generation runs across clients, so a stopped client's late messages never match the current one.
 let n = 0
 let client: DesktopClient | null = null
+// Set once by native's init: a guest link's page. Null until then, so no client starts before native says which.
+let guest: boolean | null = null
 let stopWatch = () => {}
 // The current client is streaming: only then does touch send input (paused, with no ripple, while reconnecting).
 let live = false
@@ -141,7 +143,7 @@ function startClient() {
     },
     check: () => askCheck(post),
     beforeRedial: () => askBeforeRedial(post),
-    guest: false,
+    guest: guest === true,
     // Kept so the debug probe can read this connection's stats. Each one is watched for a blocked media path
     // (the Mac app's ICE heuristic: answer applied, ICE still new after 10 s or failed before checking).
     createPeerConnection: () => {
@@ -226,6 +228,10 @@ function startClient() {
     if (c === client)
       fire({ t: 'event', e: 'control', d: { heldAtMac: l.state === 'physical' || l.state === 'owner' } })
   })
+  // A guest connection's place at the Mac's Admit prompt.
+  c.on('admission', (a) => {
+    if (c === client) fire({ t: 'event', e: 'admission', d: { state: a.state } })
+  })
   c.start()
 }
 
@@ -293,11 +299,16 @@ inbox.onCommand('suspend', () => {
   stage.lose()
 })
 inbox.onCommand('resume', () => {
-  if (!client) startClient()
+  if (!client && guest !== null) startClient()
 })
 
 let probeTimer: ReturnType<typeof setInterval> | null = null
 inbox.onCommand('init', (m) => {
+  // The first init picks the mode and starts the first client; a suspend native sends right after it stops that client.
+  if (guest === null) {
+    guest = m.mode === 'guest'
+    startClient()
+  }
   if (m.debug !== true || probeTimer !== null) return
   debug = true
   const h264 =
@@ -328,4 +339,3 @@ inbox.onCommand('testMode', (m) => {
 })
 
 fire({ t: 'ready' })
-startClient()

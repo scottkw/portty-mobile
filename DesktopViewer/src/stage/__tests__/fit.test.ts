@@ -219,6 +219,8 @@ describe('fit: the page on a resizing stage', () => {
       },
     }
     await import('../../main')
+    // Native answers ready with init, which starts the first client.
+    window.porttyBridge!.receive(JSON.stringify({ v: 1, t: 'cmd', c: 'init', debug: false, mode: 'own' }))
     receive = window.porttyBridge!.receive
     video = document.querySelector('video')!
     size(video, { clientWidth: 1024, clientHeight: 768, videoWidth: 1600, videoHeight: 1000 })
