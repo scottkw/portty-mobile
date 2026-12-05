@@ -1,0 +1,108 @@
+#if GUEST_LINKS
+import Foundation
+import PorttyKit
+import Security
+import Synchronization
+
+enum GuestLinkStoreError: Error, Equatable {
+    /// The device is locked: transient (RESEARCH Pitfall 9).
+    case locked
+    case failure(OSStatus)
+    /// A stored item that does not decode or no longer validates.
+    case unreadable
+}
+
+/// Saved guest links, one Keychain generic password per Mac host and port: this device only, after first unlock,
+/// never synchronized, always in the explicit shared access group so the share extension can reach them and the
+/// Tailscale credential (default group) stays out of its reach (CONTEXT D-13, D-18; RESEARCH Pitfall 1).
+/// The layout is GuestLinkRecord's. Nothing in this file logs a value, and every failure throws to the caller.
+final class GuestLinkStore: @unchecked Sendable {
+    private let service: String
+
+    init(service: String = GuestLinkRecord.service) {
+        self.service = service
+    }
+
+    /// One item per host and port: a new link for the same Mac replaces the old token (a new share invalidates the
+    /// old link, UI-SPEC U-13) and keeps the first saved date.
+    @discardableResult
+    func save(_ link: GuestLink, now: Date = Date()) throws -> GuestLinkRecord {
+        let group = try Self.sharedGroup()
+        let record = GuestLinkRecord(id: UUID().uuidString, link: link, savedAt: now, openedAt: now)
+        let add: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccessGroup: group,
+            kSecAttrSynchronizable: false, kSecAttrAccount: record.id,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, kSecValueData: try record.encoded(),
+        ]
+        let status = SecItemAdd(add as CFDictionary, nil)
+        guard status == errSecSuccess else { throw Self.error(status) }
+        return record
+    }
+
+    /// Recents, newest opened first. The pending share-sheet item is not a recent. One bad item throws for the whole
+    /// list rather than vanishing from it.
+    func loadAll() throws -> [GuestLinkRecord] {
+        var query = try baseQuery()
+        query[kSecMatchLimit] = kSecMatchLimitAll
+        query[kSecReturnAttributes] = true
+        query[kSecReturnData] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess else { throw Self.error(status) }
+        guard let items = result as? [[String: Any]] else { throw GuestLinkStoreError.unreadable }
+        let records = try items.compactMap { item -> GuestLinkRecord? in
+            guard let account = item[kSecAttrAccount as String] as? String else { throw GuestLinkStoreError.unreadable }
+            if account == GuestLinkRecord.pendingAccount { return nil }
+            guard let data = item[kSecValueData as String] as? Data,
+                  let record = try? GuestLinkRecord.decode(data, id: account)
+            else { throw GuestLinkStoreError.unreadable }
+            return record
+        }
+        return records
+    }
+
+    func delete(id: String) throws {
+        var query = try baseQuery()
+        query[kSecAttrAccount] = id
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status) }
+    }
+
+    // MARK: Helpers
+
+    private func baseQuery() throws -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccessGroup: try Self.sharedGroup(),
+         kSecAttrSynchronizable: false]
+    }
+
+    private static func error(_ status: OSStatus) -> GuestLinkStoreError {
+        status == errSecInteractionNotAllowed ? .locked : .failure(status)
+    }
+
+    private static let cachedGroup = Mutex<String?>(nil)
+
+    /// `<team prefix>.app.portty.mobile.shared`. The prefix is read once from the app's default access group (a
+    /// throwaway item saved with no group lands there), so no team ID is written in source. Only success is cached.
+    static func sharedGroup() throws -> String {
+        if let group = cachedGroup.withLock({ $0 }) { return group }
+        let probe: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: "app.portty.mobile.groupprobe",
+            kSecAttrAccount: UUID().uuidString, kSecAttrSynchronizable: false,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        var add = probe
+        add[kSecReturnAttributes] = true
+        var result: CFTypeRef?
+        let status = SecItemAdd(add as CFDictionary, &result)
+        guard status == errSecSuccess else { throw error(status) }
+        SecItemDelete(probe as CFDictionary)  // a leftover probe holds no data; the group is what matters
+        guard let defaultGroup = (result as? [String: Any])?[kSecAttrAccessGroup as String] as? String,
+              let dot = defaultGroup.firstIndex(of: "."), dot != defaultGroup.startIndex
+        else { throw GuestLinkStoreError.failure(errSecMissingEntitlement) }
+        let group = "\(defaultGroup[..<dot]).\(GuestLinkRecord.groupSuffix)"
+        cachedGroup.withLock { $0 = group }
+        return group
+    }
+}
+#endif
