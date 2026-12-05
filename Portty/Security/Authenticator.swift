@@ -36,7 +36,10 @@ protocol Authenticator {
 struct LiveAuthenticator: Authenticator {
     var availability: LockAvailability {
         let context = LAContext()
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return .unavailable }
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            return Self.availability(whenPolicyFails: error)
+        }
         // biometryType reports the hardware even when nothing is enrolled; the biometrics policy says it is usable.
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return .passcode }
         switch context.biometryType {
@@ -44,6 +47,12 @@ struct LiveAuthenticator: Authenticator {
         case .touchID: return .touchID
         default: return .passcode
         }
+    }
+
+    /// Only a missing device passcode makes the lock unavailable (and lets LockCoordinator turn it off). Any other
+    /// failure (not interactive, a system error) reads as passcode: the lock stays on and Unlock Portty retries.
+    static func availability(whenPolicyFails error: Error?) -> LockAvailability {
+        (error as? LAError)?.code == .passcodeNotSet ? .unavailable : .passcode
     }
 
     func authenticate(reason: String) async -> Bool {

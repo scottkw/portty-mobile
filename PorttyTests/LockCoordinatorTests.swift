@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import SwiftUI
 import Testing
 import UIKit
@@ -176,6 +177,15 @@ struct LockCoordinatorTests {
         #expect(lock.state == .unlocked)
         #expect(!lock.isEnabled)
         #expect(auth.prompts == 0)
+    }
+
+    /// WR-02: only a removed passcode is unavailable (the case above turns the lock off); any other policy failure keeps
+    /// the lock on. The NSError form is what canEvaluatePolicy hands back.
+    @Test func onlyPasscodeNotSetIsUnavailable() {
+        let unavailable: [Error] = [LAError(.passcodeNotSet), NSError(domain: LAErrorDomain, code: LAError.passcodeNotSet.rawValue)]
+        for error in unavailable { #expect(LiveAuthenticator.availability(whenPolicyFails: error) == .unavailable) }
+        let other: [Error?] = [nil, LAError(.notInteractive), LAError(.biometryNotEnrolled), NSError(domain: "x", code: -5)]
+        for error in other { #expect(LiveAuthenticator.availability(whenPolicyFails: error) == .passcode) }
     }
 
     @Test func settingIsTheOnlyStoredValue() async {
