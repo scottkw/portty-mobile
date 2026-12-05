@@ -52,5 +52,96 @@ struct GuestLinkStoreTests {
         #expect(group.hasSuffix(".app.portty.mobile.shared"))
         #expect(attributes(account: saved.id)?[kSecAttrAccessGroup as String] as? String == group)
     }
+
+    @Test func emptyStoreLoadsEmpty() throws {
+        defer { cleanUp() }
+        #expect(try store.loadAll().isEmpty)
+    }
+
+    @Test func sameHostAndPortKeepsOneItem() throws {
+        defer { cleanUp() }
+        let first = try store.save(Self.link(token: "token-one"), now: Date(timeIntervalSince1970: 1_800_000_000))
+        let second = try store.save(Self.link(token: "token-two"), now: Date(timeIntervalSince1970: 1_800_000_500))
+        let loaded = try store.loadAll()
+        #expect(loaded.count == 1)
+        #expect(second.id == first.id)
+        #expect(loaded.first?.link.capability.token == "token-two")
+        #expect(loaded.first?.openedAt == Date(timeIntervalSince1970: 1_800_000_500))
+        #expect(loaded.first?.savedAt == Date(timeIntervalSince1970: 1_800_000_000))
+    }
+
+    @Test func differentPortIsASecondItem() throws {
+        defer { cleanUp() }
+        try store.save(Self.link(port: 7444))
+        try store.save(Self.link(port: 7445))
+        #expect(Set(try store.loadAll().map(\.port)) == [7444, 7445])
+    }
+
+    @Test func credentialAndGuestItemsUseDifferentGroups() throws {
+        defer {
+            cleanUp()
+            try? KeychainCredentialStore(service: service + ".credential").delete()
+        }
+        let credentials = KeychainCredentialStore(service: service + ".credential")
+        try credentials.save(StoredCredential(credential: .apiKey("tskey-api-kTEST1CNTRL-fakesecretfakesecret0123"),
+                                              expiresAt: nil, expirySource: nil))
+        let guest = try store.save(Self.link())
+        let credentialGroup = try #require(attributes(account: "apiKey", service: service + ".credential")?[kSecAttrAccessGroup as String] as? String)
+        let guestGroup = try #require(attributes(account: guest.id)?[kSecAttrAccessGroup as String] as? String)
+        #expect(guestGroup == (try GuestLinkStore.sharedGroup()))
+        #expect(credentialGroup != guestGroup)
+        // The credential stays in the app's own (default) group: the team prefix plus the bundle ID.
+        #expect(credentialGroup == guestGroup.replacingOccurrences(of: ".app.portty.mobile.shared", with: ".app.portty.mobile"))
+    }
+
+    @Test func loadAllIsNewestOpenedFirst() throws {
+        defer { cleanUp() }
+        try store.save(Self.link(port: 7001), now: Date(timeIntervalSince1970: 1_800_000_100))
+        try store.save(Self.link(port: 7002), now: Date(timeIntervalSince1970: 1_800_000_300))
+        try store.save(Self.link(port: 7003), now: Date(timeIntervalSince1970: 1_800_000_200))
+        #expect(try store.loadAll().map(\.port) == [7002, 7003, 7001])
+    }
+
+    @Test func deleteRemovesOne() throws {
+        defer { cleanUp() }
+        let keep = try store.save(Self.link(port: 7444))
+        let gone = try store.save(Self.link(port: 7445))
+        try store.delete(id: gone.id)
+        #expect(try store.loadAll() == [keep])
+        try store.delete(id: gone.id)
+    }
+
+    @Test func corruptItemThrowsInsteadOfLookingEmpty() throws {
+        defer { cleanUp() }
+        try store.save(Self.link())
+        let add: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: UUID().uuidString,
+            kSecAttrAccessGroup: try GuestLinkStore.sharedGroup(), kSecAttrSynchronizable: false,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, kSecValueData: Data("{\"v\":2}".utf8),
+        ]
+        #expect(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
+        #expect(throws: GuestLinkStoreError.unreadable) { try store.loadAll() }
+    }
+
+    @Test func pendingItemIsNotARecent() throws {
+        defer { cleanUp() }
+        let pending = GuestLinkRecord(id: GuestLinkRecord.pendingAccount, link: try Self.link(port: 7999), savedAt: Date(), openedAt: Date())
+        let add: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: GuestLinkRecord.pendingAccount,
+            kSecAttrAccessGroup: try GuestLinkStore.sharedGroup(), kSecAttrSynchronizable: false,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, kSecValueData: try pending.encoded(),
+        ]
+        #expect(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
+        let recent = try store.save(Self.link(port: 7444))
+        #expect(try store.loadAll() == [recent])
+    }
+
+    @Test func itemIsThisDeviceOnlyAndNotSynchronizable() throws {
+        defer { cleanUp() }
+        let saved = try store.save(Self.link())
+        let attrs = try #require(attributes(account: saved.id))
+        #expect(attrs[kSecAttrAccessible as String] as? String == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        #expect((attrs[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue != true)
+    }
 }
 #endif
