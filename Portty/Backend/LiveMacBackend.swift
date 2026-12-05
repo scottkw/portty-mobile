@@ -94,12 +94,43 @@ struct LiveMacBackend: MacBackend {
         var query = [URLQueryItem(name: "cap", value: cap.token)]
         if let resume { query.append(URLQueryItem(name: "resume", value: String(resume))) }
         query.append(URLQueryItem(name: "client", value: "portty-ios"))
-        return try await openWire(url: host.webSocketURL(path: "/sessions/\(sessionID)/ws", query: query))
+        return try await openWire(webSocketRequest(host.webSocketURL(path: "/sessions/\(sessionID)/ws", query: query), origin: host.origin))
     }
 
     func openDesktopSignal(cap: Capability) async throws -> any WireConnection {
-        let query = [URLQueryItem(name: "cap", value: cap.token)]
-        return try await openWire(url: host.webSocketURL(path: "/desktop/ws", query: query))
+        try await openWire(desktopSignalRequest(cap: cap))
+    }
+
+    func desktopSignalRequest(cap: Capability) -> URLRequest {
+        webSocketRequest(host.webSocketURL(path: "/desktop/ws", query: [URLQueryItem(name: "cap", value: cap.token)]), origin: host.origin)
+    }
+
+    // MARK: Guest (someone else's Share Desktop link)
+
+    /// The link's own host and port, never this backend's MacHost: the guest Mac is not in the directory.
+    func openGuestSignal(link: GuestLink) async throws -> any WireConnection {
+        try await openWire(guestSignalRequest(for: link))
+    }
+
+    func guestSignalRequest(for link: GuestLink) -> URLRequest {
+        webSocketRequest(link.signalURL, origin: link.origin)
+    }
+
+    func guestCheck(link: GuestLink) async throws -> GuestCheckResult {
+        var request = URLRequest(url: link.checkURL)
+        request.timeoutInterval = Self.probeTimeout
+        return Self.guestCheckResult(status: try await fetch(request).status)
+    }
+
+    /// desktop_guest_routes.go GET /desktop/guest/check and writeDesktopRefusal.
+    static func guestCheckResult(status: Int) -> GuestCheckResult {
+        switch status {
+        case 204: .ok
+        case 401, 410: .linkInvalid(status: status)
+        case 403: .refused
+        case 429: .full
+        default: .other(status: status)
+        }
     }
 
     // MARK: HTTP
@@ -143,16 +174,21 @@ struct LiveMacBackend: MacBackend {
 
     // MARK: WebSocket
 
-    private func openWire(url: URL) async throws -> any WireConnection {
+    private func webSocketRequest(_ url: URL, origin: String) -> URLRequest {
+        var request = URLRequest(url: url)
+        // The Mac compares Origin byte for byte against its own BaseURL (origin_mw.go).
+        if sendsOrigin { request.setValue(origin, forHTTPHeaderField: "Origin") }
+        return request
+    }
+
+    private func openWire(_ request: URLRequest) async throws -> any WireConnection {
         switch transport {
         case .urlSession:
-            var request = URLRequest(url: url)
-            // The Mac compares Origin byte for byte against its own BaseURL (origin_mw.go).
-            if sendsOrigin { request.setValue(host.origin, forHTTPHeaderField: "Origin") }
             return try await URLSessionWire.open(request, maximumMessageSize: Self.maximumMessageSize, timeout: Self.handshakeTimeout)
         case .network:
+            guard let url = request.url else { throw MacBackendError.malformedResponse("no WebSocket URL") }
             return try await NetworkWire.open(
-                url: url, origin: sendsOrigin ? host.origin : nil,
+                url: url, origin: request.value(forHTTPHeaderField: "Origin"),
                 maximumMessageSize: Self.maximumMessageSize, timeout: Self.handshakeTimeout)
         }
     }

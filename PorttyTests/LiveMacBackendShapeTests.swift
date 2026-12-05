@@ -14,6 +14,44 @@ struct LiveMacBackendShapeTests {
         #expect(UnreachableKind.classify(shape) == .refused)
     }
 
+    /// A guest dials the link's own host and port (8443, not MacHost's 7444) with the link's Origin byte for byte.
+    @Test func guestSignalRequestCarriesLinkOrigin() throws {
+        let link = try GuestLink.parse("https://studio.tail1234.ts.net:8443/desktop/guest/?cap=abc.DEF-1_~").get()
+        let request = LiveMacBackend(host: try MacHost(link.host)).guestSignalRequest(for: link)
+        let url = try #require(request.url)
+        let parts = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        #expect(parts.scheme == "wss")
+        #expect(parts.host == "studio.tail1234.ts.net")
+        #expect(parts.port == 8443)
+        #expect(parts.path == "/desktop/guest/ws")
+        #expect(parts.queryItems == [URLQueryItem(name: "cap", value: "abc.DEF-1_~")])
+        #expect(url.query == "cap=abc.DEF-1_~")
+        #expect(request.value(forHTTPHeaderField: "Origin") == "https://studio.tail1234.ts.net:8443")
+        #expect(request.allHTTPHeaderFields?.count == 1)
+    }
+
+    /// Refactor regression: the own-account desktop signal keeps the host's Origin.
+    @Test func desktopSignalRequestCarriesHostOrigin() throws {
+        let host = try MacHost("studio.tail1234.ts.net")
+        let request = LiveMacBackend(host: host).desktopSignalRequest(cap: Capability(token: "t0k"))
+        #expect(request.url?.absoluteString == "wss://studio.tail1234.ts.net:7444/desktop/ws?cap=t0k")
+        #expect(request.value(forHTTPHeaderField: "Origin") == host.origin)
+        #expect(host.origin == "https://studio.tail1234.ts.net:7444")
+    }
+
+    @Test(arguments: [
+        (204, GuestCheckResult.ok),
+        (401, .linkInvalid(status: 401)),
+        (410, .linkInvalid(status: 410)),
+        (403, .refused),
+        (429, .full),
+        (500, .other(status: 500)),
+        (200, .other(status: 200)),
+    ] as [(Int, GuestCheckResult)])
+    func guestCheckStatus(status: Int, expected: GuestCheckResult) {
+        #expect(LiveMacBackend.guestCheckResult(status: status) == expected)
+    }
+
     @Test func plainURLErrorHasNoStreamKeys() {
         #expect(LiveMacBackend.shape(of: URLError(.timedOut)) == NetworkErrorShape(urlErrorCode: -1001, streamErrorDomain: nil, streamErrorCode: nil))
     }
