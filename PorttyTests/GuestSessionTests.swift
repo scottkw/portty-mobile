@@ -1,5 +1,6 @@
 import Foundation
 import PorttyKit
+import SwiftUI
 import Synchronization
 import Testing
 import UIKit
@@ -231,6 +232,64 @@ struct GuestSessionTests {
             #expect(model.mode == (granted ? .control : .view))
             #expect(model.guestEnded == nil)
             #expect(backend.guestOpenCount == 1)
+        }
+    }
+
+    /// An admitted guest's socket drops: the page redials through its own backoff, the Mac re-admits it silently, and the
+    /// chrome follows the restored rights (RESEARCH Q4, Pitfall 5).
+    @Test func scriptedBlipReadmits() async throws {
+        let backend = Self.backend([.blip, .readmit])
+        let model = try Self.model(backend)
+        let secondOpened = Mutex(false)
+        let waitingAfterBlip = Mutex(false)
+        model.onPageMessage = { message in
+            switch message {
+            case .signalOpen(let n) where n >= 2: secondOpened.withLock { $0 = true }
+            case .event("admission", let json) where json.contains("waiting"):
+                if secondOpened.withLock({ $0 }) { waitingAfterBlip.withLock { $0 = true } }
+            default: break
+            }
+        }
+        try await hosted(model) { _ in
+            #expect(await wait(.seconds(15)) {
+                backend.guestOpenCount == 2 && backend.guestHelloCount == 2 && model.guestAdmission == .admitted
+                    && model.rights?.control == true
+            })
+            try await Task.sleep(for: .seconds(1))
+            #expect(backend.guestOpenCount == 2)
+            #expect(model.guestEnded == nil)
+            #expect(model.guestAdmission == .admitted)
+            #expect(model.rights?.control == true)
+            #expect(model.rights?.clipboard == true)
+            #expect(!waitingAfterBlip.withLock { $0 })
+        }
+    }
+
+    /// Background ends a guest connection; coming back resumes nothing, and only Reconnect starts exactly one new
+    /// connection (CONTEXT D-16).
+    @Test func backgroundNeverRedials() async throws {
+        let backend = Self.backend([.admittedViewOnly])
+        let model = try Self.model(backend)
+        try await hosted(model) { posted in
+            #expect(await wait(.seconds(10)) { model.guestAdmission == .admitted })
+            let before = posted.all.count
+            model.scene(.background)
+            #expect(model.guestEnded == .backgrounded)
+            #expect(posted.all.dropFirst(before).contains { $0.contains(#""c":"suspend""#) })
+            model.scene(.active)
+            try await Task.sleep(for: .seconds(2))
+            #expect(!posted.all.dropFirst(before).contains { $0.contains(#""c":"resume""#) })
+            #expect(backend.guestOpenCount == 1)
+            #expect(model.guestEnded == .backgrounded)
+
+            model.tryAgain()
+            model.tryAgain()
+            #expect(model.guestEnded == nil)
+            #expect(posted.all.dropFirst(before).filter { $0.contains(#""c":"resume""#) }.count == 1)
+            #expect(await wait(.seconds(10)) { backend.guestOpenCount == 2 && model.guestAdmission == .admitted })
+            try await Task.sleep(for: .seconds(2))
+            #expect(backend.guestOpenCount == 2)
+            #expect(model.guestEnded == nil)
         }
     }
 

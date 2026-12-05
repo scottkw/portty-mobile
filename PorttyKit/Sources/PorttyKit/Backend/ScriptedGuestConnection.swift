@@ -37,6 +37,11 @@ public enum GuestScenario: String, Sendable, CaseIterable {
     case admitGrant
     /// Admitted view-only and left so (the connection stays).
     case admittedViewOnly
+    /// Admitted with control and clipboard, then the socket drops (a network blip).
+    case blip
+    /// The redial after a blip: the Mac re-admits this device at once with its stored grants, no waiting card
+    /// (guest_viewer.go:133-141).
+    case readmit
 
     public var steps: [GuestStep] {
         switch self {
@@ -58,6 +63,8 @@ public enum GuestScenario: String, Sendable, CaseIterable {
             [Self.helloGuest, Self.admissionWaiting, Self.beat, Self.admitted, Self.rightsViewOnly, Self.beat,
              Self.rightsControlAndClipboard]
         case .admittedViewOnly: [Self.helloGuest, Self.admitted, Self.rightsViewOnly]
+        case .blip: [Self.helloGuest, Self.admitted, Self.rightsControlAndClipboard, Self.beat, .drop(code: 1006, reason: "")]
+        case .readmit: [Self.helloGuest, Self.admitted, Self.rightsControlAndClipboard]
         }
     }
 

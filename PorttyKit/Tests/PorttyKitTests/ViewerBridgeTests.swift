@@ -285,6 +285,22 @@ struct ViewerBridgeTests {
         #expect(h.log.all == [.signalOpened(n: 1), .signalOpened(n: 1)])
     }
 
+    /// RESEARCH Pitfall 4: an old socket's late 4434, arriving after a newer generation opened, never surfaces as the
+    /// newer generation's close. What the old socket said before is tagged with its own generation.
+    @Test func aSupersededSocketsLateCloseNeverCarriesTheNewGeneration() async throws {
+        let a = HeldConnection(), b = HeldConnection()
+        let h = RelayHarness(HandOutBackend([a, b]))
+        defer { h.cancel() }
+        await h.relay.open(n: 1)
+        a.feed.yield(.message(.text("first")))
+        #expect(await h.waitFor(2))
+        await h.relay.open(n: 2)
+        a.feed.yield(.closed(code: 4434, reason: "replaced"))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(h.log.all == [.signalOpened(n: 1), .signalFrame(n: 1, text: "first"), .signalOpened(n: 2)])
+        #expect(!h.log.all.contains(.signalClosed(n: 2, code: 4434)))
+    }
+
     // MARK: Re-mint once (CONTEXT D-06, T-03-43)
 
     private static let refused401 = MacBackendError.handshakeRefused(status: 401, porttyMarker: true)
