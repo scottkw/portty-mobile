@@ -82,14 +82,17 @@ struct GuestSessionTests {
         await model.stop()
     }
 
-    /// T-05-42: until plan 05-04 a guest never redials (each redial would ask the Mac's owner to Admit again), while
-    /// an own-account desktop still does.
-    @Test func guestNeverRedialsYet() async throws {
+    /// T-05-42: a guest that was never admitted never redials (each redial would ask the Mac's owner to Admit again):
+    /// it ends as Can't reach, while an own-account desktop still redials.
+    @Test func guestNeverRedialsBeforeAdmission() async throws {
         let guest = try Self.model(Self.backend([.waiting]))
         guest.post = { _ in }
+        guest.tailscaleUp = { false }
         #expect(await guest.handle(#"{"v":1,"t":"beforeRedial"}"#) == "stop")
+        #expect(guest.guestEnded == .unreachable(tailscaleOff: true))
         #expect(await guest.handle(#"{"v":1,"t":"check"}"#) == "retry")
         #expect(await guest.handle(#"{"v":1,"t":"beforeRedial"}"#) == "stop")
+        #expect(guest.guestEnded == .unreachable(tailscaleOff: true))
 
         let own = DesktopSessionModel(host: try MacHost("mac.example.invalid"), backend: Self.backend([]))
         own.post = { _ in }
@@ -109,12 +112,35 @@ struct GuestSessionTests {
         #expect(await wait(.seconds(5)) { posted.all.contains { $0.contains(#""k":"close""#) } })
         #expect(posted.all.contains { $0.contains(#""code":4401"#) })
         #expect(!posted.all.contains { $0.contains(#""code":1012"#) })
-        guard case .final = model.status else {
-            Issue.record("status \(model.status) is not final")
-            return
-        }
+        #expect(model.guestEnded == .linkInvalid)
+        #expect(posted.all.contains { $0.contains(#""c":"suspend""#) })
         #expect(backend.guestOpenCount == 1)
         #expect(backend.desktopMintCount == 0)
+    }
+
+    /// The host denies a waiting guest: one final state, the page stops, and nothing redials (GUEST-03, D-16).
+    @Test func scriptedDenyEndsWithoutRedial() async throws {
+        let backend = Self.backend([.deny])
+        let model = try Self.model(backend)
+        let host = ViewerWebHost(model: model)
+        let posted = Texts()
+        let deliver = model.post
+        model.post = { json in
+            posted.append(json)
+            deliver(json)
+        }
+        let window = try DesktopSliceTests.show(host)
+        defer {
+            host.tearDown()
+            window.isHidden = true
+        }
+
+        #expect(await wait(.seconds(10)) { model.guestEnded == .denied })
+        #expect(posted.all.contains { $0.contains(#""c":"suspend""#) })
+        try await Task.sleep(for: .seconds(3))
+        #expect(backend.guestOpenCount == 1)
+        #expect(model.guestEnded == .denied)
+        await model.stop()
     }
 
     /// An admission event without a known state changes nothing (and the model logs no event payload).

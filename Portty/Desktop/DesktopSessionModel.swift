@@ -135,6 +135,10 @@ final class DesktopSessionModel {
     let desktopMode: DesktopMode
     /// The guest connection's place at the Mac's Admit prompt; nil for own-account desktops and before the first word.
     private(set) var guestAdmission: GuestAdmission?
+    /// How the guest connection ended for good (GuestSessionPolicy); nil while it lives. Plan 05-09 shows and speaks it.
+    private(set) var guestEnded: GuestEnd?
+    /// Who holds the input lease, as the guest's Mac last said. Memory only, never logged (T-05-14).
+    private(set) var guestLease: GuestLease?
 
     /// Delivers one bridge message to the page; ViewerWebHost sets it.
     @ObservationIgnored var post: (String) -> Void = { _ in }
@@ -148,6 +152,11 @@ final class DesktopSessionModel {
     @ObservationIgnored var onPageMessage: ((ViewerInbound) -> Void)?
 
     @ObservationIgnored private let relay: DesktopSignalRelay
+    @ObservationIgnored private let backend: any MacBackend
+    /// Every guest relay event, open failure, check, redial question and scene change goes through this (05-04).
+    @ObservationIgnored private var guestPolicy = GuestSessionPolicy()
+    /// Whether this device has a tailnet address: relabels a guest's first failed connect as Tailscale off. Tests set it.
+    @ObservationIgnored var tailscaleUp: () -> Bool = TailscaleInterface.isUp
     @ObservationIgnored private let signals = AsyncStream<ViewerInbound>.makeStream()
     @ObservationIgnored private var generation: Int?
     /// The page was suspended for the background; the next active phase resumes it.
@@ -216,6 +225,7 @@ final class DesktopSessionModel {
         self.touchStore = touchStore
         self.haptics = haptics
         self.timing = timing
+        self.backend = backend
         touchMode = touchStore.mode
         let relay = DesktopSignalRelay(backend: backend, mode: mode)
         self.relay = relay
@@ -273,16 +283,19 @@ final class DesktopSessionModel {
         case .signalSend, .signalClose:
             signals.continuation.yield(message)
         case .check:
-            // shortcut: a guest's check is always retry (its beforeRedial stops the page); plan 05-04 asks guestCheck.
-            if isGuest { return DesktopCheckVerdict.retry.rawValue }
+            if case .guest(let link) = desktopMode { return await guestCheck(link) }
             // Answered from the last open failure, never from the Mac's /desktop/check (D-05 reconciled).
             guard let failure = await relay.lastOpenFailure else { return DesktopCheckVerdict.retry.rawValue }
             if let final = DesktopOpenVerdict.final(for: failure) { enterFinal(final) }
             return DesktopOpenVerdict.check(for: failure).rawValue
         case .beforeRedial:
-            // A final state never redials on its own (CONTEXT D-06, D-07). Nor does a guest: each redial would ask the
-            // Mac's owner to Admit again, so it waits for plan 05-04's explicit Reconnect (CONTEXT D-16).
-            return isFinal || isGuest ? "stop" : "go"
+            if isGuest {
+                let answer = guestPolicy.beforeRedial(tailscaleUp: tailscaleUp())
+                perform(answer.actions)
+                return answer.verdict
+            }
+            // A final state never redials on its own (CONTEXT D-06, D-07).
+            return isFinal ? "stop" : "go"
         case .event(let name, let json):
             apply(event: name, json: json)
         }
@@ -331,6 +344,14 @@ final class DesktopSessionModel {
             macAnswered = false
         default:
             break
+        }
+        if isGuest {
+            // The own-account tables below never see a guest's closes: its endings are GuestEndReason's.
+            if case .signalOpened(let n) = event { guestPolicy.opened(n: n) }
+            if case .signalClosed(let n, let code) = event {
+                perform(guestPolicy.relayClosed(n: n, code: code, reason: "", tailscaleUp: tailscaleUp()))
+            }
+            return
         }
         // The page ends its own loop on 4401 and 4410 but retries 4429; a final close stops it either way.
         if case .signalClosed(_, let code) = event,
@@ -453,6 +474,13 @@ final class DesktopSessionModel {
         case .admission(let state):
             guard isGuest else { return }
             guestAdmission = state
+            guestPolicy.admission(state)
+        case .lease(let lease):
+            guard isGuest else { return }
+            guestLease = lease
+        case .guestFinal(let reason):
+            guard isGuest else { return }
+            perform(guestPolicy.pageFinal(reason: reason))
         case .probe(let probe):
             self.probe = probe
         #if DEBUG
@@ -871,6 +899,8 @@ final class DesktopSessionModel {
     /// Try Again on a final state: one new connection attempt from a fresh page client (UI-SPEC Final states).
     /// On the Can't reach and No picture cards: an immediate redial; the page keeps retrying regardless.
     func tryAgain() {
+        // A guest's Reconnect: one new connection only after an ending (each one may ask the Mac's owner to Admit).
+        if isGuest { return perform(guestPolicy.reconnect()) }
         guard isFinal else { return wake(.foreground) }
         macState = nil
         isLocked = false
@@ -891,6 +921,48 @@ final class DesktopSessionModel {
         post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
     }
 
+    /// Native's check for a guest page: from the relay's last open failure, or /desktop/guest/check when it has no HTTP
+    /// status (D-14). Always retry: an ending suspends the page, and otherwise its next beforeRedial decides.
+    private func guestCheck(_ link: GuestLink) async -> String {
+        var actions = guestPolicy.openFailed(await relay.lastOpenFailure, tailscaleUp: tailscaleUp())
+        if actions == [.askCheck] {
+            // LiveMacBackend gives the check its 5 s timeout; a throw is no answer.
+            actions = guestPolicy.checkResult(try? await backend.guestCheck(link: link))
+        }
+        perform(actions)
+        return DesktopCheckVerdict.retry.rawValue
+    }
+
+    /// Carries out the guest policy's actions; guestEnded always mirrors the policy.
+    private func perform(_ actions: [GuestAction]) {
+        guestEnded = guestPolicy.ended
+        for action in actions {
+            switch action {
+            case .suspendPage:
+                post(ViewerOutbound.command(name: "suspend", json: "{}").encode())
+                hasPicture = false
+                backOnline = false
+                showingUnlock = false
+                soundOn = false
+                releaseCapture(reason: .disconnect)
+                resetNotices()
+            case .resumePage:
+                guestAdmission = nil
+                macState = nil
+                isLocked = false
+                resetNotices()
+                setStatus(.connecting)
+                post(ViewerOutbound.command(name: "resume", json: "{}").encode())
+            case .closeRelay:
+                Task { await relay.closeAll() }
+            case .announce:
+                haptics.warning()
+            case .askCheck:
+                break // only guestCheck asks, and it runs the check itself
+            }
+        }
+    }
+
     /// Foreground or a network change: the page's client probes or redials at once.
     func wake(_ signal: WakeSignal) {
         guard !suspended else { return }
@@ -900,6 +972,7 @@ final class DesktopSessionModel {
     /// Background suspends the page (its peer connection closes, so the Mac stops encoding); the next active phase
     /// resumes it with a fresh client. Inactive changes nothing (RESEARCH Pitfall 11).
     func scene(_ phase: ScenePhase) {
+        if isGuest { return guestScene(phase) }
         switch phase {
         case .background:
             // A final state stays put: a resume would start the retries it ended.
@@ -928,6 +1001,21 @@ final class DesktopSessionModel {
         }
     }
 
+    /// A guest is not redialled after the background: the user sees why and reconnects (CONTEXT D-16).
+    private func guestScene(_ phase: ScenePhase) {
+        switch phase {
+        case .background:
+            // Before the page's client stops, so its RELEASE still reaches the Mac.
+            releaseCapture(reason: .hidden)
+            perform(guestPolicy.sceneBackgrounded())
+        case .active:
+            windowBecameKey()
+            perform(guestPolicy.sceneActive())
+        default:
+            break
+        }
+    }
+
     /// The web content process died; ViewerWebHost reloads the page, which starts its own handshake (Pitfall 14).
     func contentProcessTerminated() {
         // The reloaded page starts at Fit.
@@ -944,6 +1032,7 @@ final class DesktopSessionModel {
         slowConnection = false
         slowDismissed = false
         heldAtMac = false
+        guestLease = nil
         localNetworkBlocked = false
         macAnswered = false
         openedGeneration = nil
@@ -969,9 +1058,10 @@ final class DesktopSessionModel {
 
     private var isDemo: Bool { desktopMode == .demo }
 
+    /// An own-account final state, or a guest ending.
     private var isFinal: Bool {
         if case .final = status { return true }
-        return false
+        return guestEnded != nil
     }
 
     private func setStatus(_ new: Status) {

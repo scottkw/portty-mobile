@@ -8,17 +8,20 @@ public enum GuestStep: Sendable, Equatable {
     case close(fixture: String, code: Int, reason: String)
 }
 
-/// What a scripted guest Mac does after the viewer's hello. Plan 05-04 adds the other outcomes.
+/// What a scripted guest Mac does after the viewer's hello.
 public enum GuestScenario: String, Sendable, CaseIterable {
     /// The share server's opening, then the Admit prompt that nobody answers.
     case waiting
     /// The upgrade succeeds, then the share server closes with 4401: the link is gone.
     case tokenInvalidClose
+    /// Waiting at Admit, then the Mac's owner taps Deny.
+    case deny
 
     public var steps: [GuestStep] {
         switch self {
         case .waiting: [Self.helloGuest, Self.admissionWaiting]
         case .tokenInvalidClose: [Self.helloGuest, .close(fixture: "close-token-invalid", code: 4401, reason: "token_invalid")]
+        case .deny: [Self.helloGuest, Self.admissionWaiting, .pause(milliseconds: 300), .close(fixture: "close-denied", code: 4430, reason: "denied")]
         }
     }
 

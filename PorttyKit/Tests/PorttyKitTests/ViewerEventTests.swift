@@ -11,10 +11,24 @@ struct ViewerEventTests {
         ("token_rejected", .tokenRejected),
         ("desktop_off", .desktopOff),
         ("other_account", .otherAccount),
-        ("guest_final", .unknown("guest_final")),
+        ("melted", .unknown("melted")),
     ])
     func status(kind: String, expected: DesktopPageStatus) throws {
         #expect(try ViewerEvent.decode(name: "status", json: #"{"s":"\#(kind)"}"#) == .status(expected))
+    }
+
+    /// Guest only (plan 05-04): the page's guest_final status carries its reason; the lease names only `other`.
+    @Test func guestFinalAndLease() throws {
+        #expect(try ViewerEvent.decode(name: "status", json: #"{"s":"guest_final","reason":"denied"}"#) == .guestFinal(reason: "denied"))
+        #expect(try ViewerEvent.decode(name: "status", json: #"{"s":"guest_final"}"#) == .guestFinal(reason: ""))
+        #expect(try ViewerEvent.decode(name: "lease", json: #"{"state":"other","name":"Ada"}"#) == .lease(GuestLease(state: .other, name: "Ada")))
+        #expect(try ViewerEvent.decode(name: "lease", json: #"{"state":"owner","name":"Ada"}"#) == .lease(GuestLease(state: .owner, name: "")))
+        for state in ["you", "physical", "unavailable", "free"] {
+            #expect(try ViewerEvent.decode(name: "lease", json: #"{"state":"\#(state)","name":""}"#) == .lease(GuestLease(state: GuestLeaseState(rawValue: state)!, name: "")))
+        }
+        for json in [#"{}"#, #"{"state":"bogus"}"#, #"{"state":3}"#] {
+            #expect(try ViewerEvent.decode(name: "lease", json: json) == .unknown("lease"))
+        }
     }
 
     @Test func picture() throws {

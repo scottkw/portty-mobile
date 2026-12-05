@@ -9,7 +9,7 @@ public enum DesktopPageStatus: Sendable, Equatable {
     case tokenRejected
     case desktopOff
     case otherAccount
-    /// A kind this app does not know (guest_final, or one a later Mac adds).
+    /// A kind this app does not know (one a later Mac adds). guest_final decodes as ViewerEvent.guestFinal.
     case unknown(String)
 
     public init(kind: String) {
@@ -144,6 +144,22 @@ public enum GuestAdmission: String, Sendable {
     case admitted
 }
 
+/// Who holds the 2 s input lease, from a guest viewer's side (desktopClient.ts LeaseState).
+public enum GuestLeaseState: String, Sendable {
+    case you, other, owner, physical, unavailable, free
+}
+
+/// A guest's lease message. `name` is set only for `other` (cleaned upstream and again here); never logged.
+public struct GuestLease: Sendable, Equatable {
+    public let state: GuestLeaseState
+    public let name: String
+
+    public init(state: GuestLeaseState, name: String) {
+        self.state = state
+        self.name = name
+    }
+}
+
 public enum DesktopClipOp: String, Sendable, Equatable {
     case copy
     case paste
@@ -199,6 +215,10 @@ public enum ViewerEvent: Sendable, Equatable {
     case probe(ViewerProbe)
     /// A guest connection's admission: waiting at the Mac's Admit prompt, then admitted.
     case admission(GuestAdmission)
+    /// Guest only: who holds the input lease.
+    case lease(GuestLease)
+    /// Guest only: the page's client ended for good (its `guest_final` status) with this reason.
+    case guestFinal(reason: String)
     /// DEBUG dry input only: a name-free summary of one frame the page kept back (`move`, `btn:0:d`, `key:KeyA:u`...).
     case inputProbe(String)
     /// An event name this build does not handle. Ignored; its payload is never kept or logged.
@@ -211,6 +231,7 @@ public enum ViewerEvent: Sendable, Equatable {
         switch name {
         case "status":
             guard let kind = fields["s"] as? String else { throw .malformed }
+            if kind == "guest_final" { return .guestFinal(reason: fields["reason"] as? String ?? "") }
             return .status(DesktopPageStatus(kind: kind))
         case "picture":
             return .picture(try bool(fields["on"]))
@@ -263,6 +284,11 @@ public enum ViewerEvent: Sendable, Equatable {
             // A state this build does not know is ignored like an unknown event, never thrown with its payload.
             guard let state = (fields["state"] as? String).flatMap(GuestAdmission.init) else { return .unknown(name) }
             return .admission(state)
+        case "lease":
+            // A state this build does not know is ignored, never thrown with its payload.
+            guard let state = (fields["state"] as? String).flatMap(GuestLeaseState.init) else { return .unknown(name) }
+            let holder = state == .other ? fields["name"] as? String ?? "" : ""
+            return .lease(GuestLease(state: state, name: DesktopBarAvailability.cleanName(holder)))
         case "needsPlay":
             return .needsPlay
         case "state":
