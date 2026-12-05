@@ -27,13 +27,19 @@ final class GuestLinkStore: @unchecked Sendable {
     /// old link, UI-SPEC U-13) and keeps the first saved date.
     @discardableResult
     func save(_ link: GuestLink, now: Date = Date()) throws -> GuestLinkRecord {
-        let group = try Self.sharedGroup()
+        if let existing = try loadAll().first(where: { $0.host == link.host && $0.port == link.port }) {
+            let record = GuestLinkRecord(id: existing.id, link: link, savedAt: existing.savedAt, openedAt: now)
+            var match = try baseQuery()
+            match[kSecAttrAccount] = record.id
+            let status = SecItemUpdate(match as CFDictionary, [kSecValueData: try record.encoded()] as CFDictionary)
+            guard status == errSecSuccess else { throw Self.error(status) }
+            return record
+        }
         let record = GuestLinkRecord(id: UUID().uuidString, link: link, savedAt: now, openedAt: now)
-        let add: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccessGroup: group,
-            kSecAttrSynchronizable: false, kSecAttrAccount: record.id,
-            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, kSecValueData: try record.encoded(),
-        ]
+        var add = try baseQuery()
+        add[kSecAttrAccount] = record.id
+        add[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        add[kSecValueData] = try record.encoded()
         let status = SecItemAdd(add as CFDictionary, nil)
         guard status == errSecSuccess else { throw Self.error(status) }
         return record
@@ -59,7 +65,7 @@ final class GuestLinkStore: @unchecked Sendable {
             else { throw GuestLinkStoreError.unreadable }
             return record
         }
-        return records
+        return records.sorted { $0.openedAt > $1.openedAt }
     }
 
     func delete(id: String) throws {
