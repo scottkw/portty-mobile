@@ -8,6 +8,8 @@
 #        portty-mobile-spike as each device's last step).
 #        UI_SIGN=adhoc signs the build ad hoc (as ci.yml does) instead of leaving it unsigned, so the app keeps its
 #        keychain-access-groups entitlement and rows that save guest links can use the Simulator Keychain.
+#        UI_GUEST_LINKS=off builds with the guest-link flag off (GUEST_LINKS_CONDITION= GUEST_LINKS_EXCLUDE=PorttyShare.appex,
+#        as a review build) and tells the tests (PORTTY_UI_GUEST_LINKS=off, read by GuestFlagOffUITests). Default: on.
 #
 # Names: the Mac, peer and offline-device names come from `tailscale status --json` at runtime and reach the tests
 # only as environment variables. Every log line passes through redact() before it is written; the result bundle
@@ -137,9 +139,11 @@ recreate_spike() { # same mechanism as plan 02-03: new in /tmp, rename, share; t
 }
 
 if [ "${UI_SIGN:-}" = adhoc ]; then SIGNING=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-); else SIGNING=(CODE_SIGNING_ALLOWED=NO); fi
+GUEST=()
+if [ "${UI_GUEST_LINKS:-on}" = off ]; then GUEST=(GUEST_LINKS_CONDITION= GUEST_LINKS_EXCLUDE=PorttyShare.appex); fi
 xcodebuild build-for-testing -project Portty.xcodeproj -scheme PorttyUITests \
   -destination "platform=iOS Simulator,id=$(udid_for "iPhone 17")" -derivedDataPath build/dd \
-  -skipPackagePluginValidation "${SIGNING[@]}" 2>&1 | redact > "$OUT/build.log" ||
+  -skipPackagePluginValidation "${SIGNING[@]}" ${GUEST[@]+"${GUEST[@]}"} 2>&1 | redact > "$OUT/build.log" ||
   { echo "build failed, see build/ui/build.log" >&2; exit 1; }
 
 run_device() {
@@ -156,6 +160,7 @@ run_device() {
   TEST_RUNNER_PORTTY_UI_MAC=$MAC TEST_RUNNER_PORTTY_UI_PEER=$PEER TEST_RUNNER_PORTTY_UI_OFFLINE=$OFFLINE \
   TEST_RUNNER_PORTTY_UI_RPC=$RPC TEST_RUNNER_PORTTY_UI_SHOTS=$SHOTS TEST_RUNNER_PORTTY_UI_KILL=${UI_KILL:-0} \
   TEST_RUNNER_PORTTY_UI_BG_SECS=${UI_BG_SECS:-120} TEST_RUNNER_PORTTY_UI_LOCK_SECS=${UI_LOCK_SECS:-600} \
+  TEST_RUNNER_PORTTY_UI_GUEST_LINKS=${UI_GUEST_LINKS:-on} \
     caffeinate -i xcodebuild test-without-building -project Portty.xcodeproj -scheme PorttyUITests \
       -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/dd \
       -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
