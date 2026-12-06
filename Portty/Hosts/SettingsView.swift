@@ -70,8 +70,8 @@ struct SettingsCredentialRow: Equatable {
     }
 }
 
-/// Settings sheet: the Tailscale credential, the terminal font size, the app lock, Help, Diagnostics (Diagnostics builds
-/// only) and licences.
+/// Settings sheet: the Tailscale credential, the terminal font size, the app lock, Guest Links (guest builds only), Help,
+/// Diagnostics (Diagnostics builds only) and licences.
 struct SettingsView: View {
     let directory: HostDirectory
     /// Records what Help asked for; the window runs it once this sheet has gone.
@@ -81,6 +81,11 @@ struct SettingsView: View {
     @State private var removing: TailscaleCredential.Kind?
     @State private var removeFailed = false
     @Environment(\.dismiss) private var dismiss
+    #if GUEST_LINKS
+    @Environment(GuestLinks.self) private var guestLinks: GuestLinks?
+    @State private var confirmingDeleteAll = false
+    @State private var deleteAllFailed = false
+    #endif
 
     /// The stored per-device size, or the UI-SPEC default 14 pt when none is stored (sessions then follow the Mac).
     static func fontSize(defaults: UserDefaults = .standard) -> Int {
@@ -106,7 +111,10 @@ struct SettingsView: View {
                     Text("Pinch in a session to change this too.")
                 }
                 securitySection
-                // UI-SPEC U-21: Help after the app lock (Guest Links, when built, goes between them).
+                // UI-SPEC U-21: Guest Links between the app lock and Help.
+                #if GUEST_LINKS
+                if let guestLinks { guestLinksSection(guestLinks) }
+                #endif
                 Section("Help") {
                     NavigationLink("Setup Help") {
                         SetupHelpView(directory: directory, addMac: { leave(.addMacs) }, tryDemo: { leave(.demo) })
@@ -164,6 +172,38 @@ struct SettingsView: View {
             Text(lock.footer)
         }
     }
+
+    #if GUEST_LINKS
+    /// UI-SPEC Settings additions: the count and Delete All behind a confirmation (CONTEXT D-18).
+    private func guestLinksSection(_ guestLinks: GuestLinks) -> some View {
+        Section {
+            LabeledContent("Saved links", value: "\(guestLinks.recents.count)")
+                .accessibilityIdentifier("settings.guestCount")
+            Button("Delete All Guest Links", role: .destructive) { confirmingDeleteAll = true }
+                .disabled(guestLinks.recents.isEmpty && !guestLinks.unreadable)
+            if deleteAllFailed {
+                Text("Couldn't remove this from your device. Try again.").foregroundStyle(.red)
+            }
+        } header: {
+            Text("Guest Links")
+        } footer: {
+            Text("Links you open are kept on this device only, never in iCloud. Portty keeps the 20 most recent.")
+        }
+        .confirmationDialog("Delete all guest links?", isPresented: $confirmingDeleteAll, titleVisibility: .visible) {
+            Button("Delete All Links", role: .destructive) {
+                do {
+                    try guestLinks.deleteAll()
+                    deleteAllFailed = false
+                } catch {
+                    deleteAllFailed = true
+                }
+            }
+            Button("Keep Links", role: .cancel) {}
+        } message: {
+            Text("Portty forgets every Share Desktop link saved on this device. To watch those Macs again, you'll need new links.")
+        }
+    }
+    #endif
 
     private var tailscaleSection: some View {
         let row = SettingsCredentialRow.make(summary: directory.credential, banner: directory.credentialBanner)

@@ -136,6 +136,63 @@ struct GuestLinkStoreTests {
         #expect(try store.loadAll() == [recent])
     }
 
+    @Test func twentyFirstLinkDropsTheLeastRecentlyOpened() throws {
+        defer { cleanUp() }
+        // Re-opening 7001 leaves 7002 as the least recently opened when the 21st link arrives.
+        for port in 7001...7020 { try store.save(Self.link(port: port), now: Date(timeIntervalSince1970: 1_800_000_000 + Double(port))) }
+        try store.save(Self.link(port: 7001), now: Date(timeIntervalSince1970: 1_800_100_000))
+        try store.save(Self.link(port: 7021), now: Date(timeIntervalSince1970: 1_800_200_000))
+        let ports = try store.loadAll().map(\.port)
+        #expect(ports.count == GuestLinkRecord.maxRecents)
+        #expect(!ports.contains(7002))
+        #expect(ports.prefix(2) == [7021, 7001])
+    }
+
+    @Test func savingASavedLinkMovesItToTheFront() throws {
+        defer { cleanUp() }
+        let first = try store.save(Self.link(port: 7001), now: Date(timeIntervalSince1970: 1_800_000_100))
+        try store.save(Self.link(port: 7002), now: Date(timeIntervalSince1970: 1_800_000_200))
+        let reopened = try store.save(first.link, now: Date(timeIntervalSince1970: 1_800_000_300))
+        #expect(reopened.id == first.id)
+        #expect(try store.loadAll().map(\.port) == [7001, 7002])
+    }
+
+    @Test func deleteAllKeepsPendingAndCredential() throws {
+        defer {
+            cleanUp()
+            try? KeychainCredentialStore(service: service + ".credential").delete()
+        }
+        let credentials = KeychainCredentialStore(service: service + ".credential")
+        try credentials.save(StoredCredential(credential: .apiKey("tskey-api-kTEST1CNTRL-fakesecretfakesecret0123"),
+                                              expiresAt: nil, expirySource: nil))
+        let pending = GuestLinkRecord(id: GuestLinkRecord.pendingAccount, link: try Self.link(port: 7999), savedAt: Date(), openedAt: Date())
+        let add: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: GuestLinkRecord.pendingAccount,
+            kSecAttrAccessGroup: try GuestLinkStore.sharedGroup(), kSecAttrSynchronizable: false,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, kSecValueData: try pending.encoded(),
+        ]
+        #expect(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
+        try store.save(Self.link(port: 7444))
+        try store.save(Self.link(port: 7445))
+        try store.deleteAll()
+        #expect(try store.loadAll().isEmpty)
+        #expect(attributes(account: GuestLinkRecord.pendingAccount) != nil)
+        #expect(try credentials.load() != nil)
+        try store.deleteAll()
+    }
+
+    @Test func deleteAllClearsAnUnreadableItem() throws {
+        defer { cleanUp() }
+        let add: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: UUID().uuidString,
+            kSecAttrAccessGroup: try GuestLinkStore.sharedGroup(), kSecAttrSynchronizable: false,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, kSecValueData: Data("{\"v\":2}".utf8),
+        ]
+        #expect(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
+        try store.deleteAll()
+        #expect(try store.loadAll().isEmpty)
+    }
+
     @Test func itemIsThisDeviceOnlyAndNotSynchronizable() throws {
         defer { cleanUp() }
         let saved = try store.save(Self.link())

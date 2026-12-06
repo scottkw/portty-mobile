@@ -168,4 +168,81 @@ final class GuestLinkUITests: PorttyUITestCase {
         report("G5", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
+
+    func testG6_SwipeAndMenuDelete() {
+        launchGuest()
+        let opened = connectAndReturn()
+        let shown = reveal(recentRow)
+        recentRow.swipeLeft()
+        tapWhenReady(app.buttons["Delete"].firstMatch)
+        let swipeGone = waitForNonExistence(sharedHeader, timeout: 5)
+        // The context menu deletes too, with no dialog.
+        let again = connectAndReturn() && reveal(recentRow)
+        recentRow.press(forDuration: 1.2)
+        tapWhenReady(app.buttons["Delete Link"].firstMatch)
+        let menuGone = waitForNonExistence(sharedHeader, timeout: 5) && !app.alerts.firstMatch.exists
+        let ok = opened && shown && swipeGone && again && menuGone
+        let detail = "row \(shown ? "shown" : "missing"), swipe Delete \(swipeGone ? "hides the section" : "left it"), "
+            + "menu Delete Link \(again ? (menuGone ? "hides the section" : "left it") : "row not shown again")"
+        report("G6", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    private func savedCount() -> String {
+        let row = element("settings.guestCount")
+        return [row.label, row.value as? String ?? ""].joined(separator: " ")
+    }
+
+    func testG7_SettingsDeleteAll() {
+        launchGuest()
+        let opened = connectAndReturn()
+        tapWhenReady(app.navigationBars["Macs"].buttons["Settings"])
+        let deleteAll = app.buttons["Delete All Guest Links"]
+        let settingsList = app.collectionViews.firstMatch
+        for _ in 0..<5 where !onScreen(deleteAll) { settingsList.swipeUp() }
+        let one = savedCount().contains("1") && deleteAll.isEnabled
+        deleteAll.tap()
+        let asked = app.staticTexts["Delete all guest links?"].waitForExistence(timeout: 5)
+        // iOS 26 can show the dialog as a popover without its cancel button; a tap outside keeps (as Keep Links).
+        let keep = app.buttons["Keep Links"]
+        let keepShown = keep.exists
+        if keepShown { keep.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap() }
+        let kept = waitForNonExistence(app.staticTexts["Delete all guest links?"], timeout: 5) && savedCount().contains("1")
+        sleep(1)  // a tap during the popover's exit animation presents nothing
+        deleteAll.tap()
+        tapWhenReady(app.buttons["Delete All Links"])
+        let closed = waitForNonExistence(app.staticTexts["Delete all guest links?"], timeout: 5)
+        sleep(1)
+        // Disabled by behaviour: iOS 26 list buttons can report isEnabled true while disabled, so a tap must ask nothing.
+        deleteAll.tap()
+        let disabled = !app.staticTexts["Delete all guest links?"].waitForExistence(timeout: 2)
+        let emptied = closed && savedCount().contains("0") && disabled
+        tapWhenReady(app.buttons["Close Settings"])
+        let sectionGone = waitForNonExistence(sharedHeader, timeout: 5)
+        let ok = opened && one && asked && kept && emptied && sectionGone
+        let detail = "Saved links \(one ? "1" : "wrong: \(savedCount())"), Delete All \(asked ? "asks first" : "did not ask"), "
+            + "Keep Links (\(keepShown ? "button" : "tap outside")) \(kept ? "keeps it" : "deleted"), Delete All Links \(emptied ? "empties and disables" : "left \(savedCount()), closed \(closed), disabled \(disabled)"), "
+            + "host list section \(sectionGone ? "gone" : "still shown")"
+        report("G7", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    func testG8_HiddenInDemo() {
+        launchGuest()
+        let opened = connectAndReturn()
+        let shown = reveal(recentRow)
+        // The checklist's Try Demo Mode, above the section.
+        let tryDemo = app.buttons["Try Demo Mode"].firstMatch
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<5 where !onScreen(tryDemo) { list.swipeDown() }
+        tryDemo.tap()
+        let demo = element("demo.banner").waitForExistence(timeout: 10)
+        for _ in 0..<3 { app.collectionViews.firstMatch.swipeUp() }
+        let hidden = !sharedHeader.exists && !recentRow.exists
+        let ok = opened && shown && demo && hidden
+        let detail = "row \(shown ? "shown" : "missing") before Demo, Demo \(demo ? "started" : "did not start"), "
+            + "Shared with You \(hidden ? "hidden" : "shown") in Demo"
+        report("G8", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }
