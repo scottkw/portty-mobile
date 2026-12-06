@@ -10,6 +10,10 @@ struct WorkspaceRoot: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(DemoMode.self) private var demoMode: DemoMode?
+    #if GUEST_LINKS
+    /// Optional: hosted tests build the root without the app's environment.
+    @Environment(GuestLinks.self) private var guestLinks: GuestLinks?
+    #endif
     private let lock = LockCoordinator.shared
 
     init(window: Binding<WindowValue>, directory: HostDirectory) {
@@ -110,7 +114,7 @@ struct WorkspaceRoot: View {
                 if let ref = workspace.surface {
                     surfaceView(ref).id(ref)
                 } else {
-                    DetailPlaceholder(hasMacs: !directory.entries.isEmpty)
+                    noSurface
                 }
             }
             .toastOverlay(workspace.toast)
@@ -121,8 +125,38 @@ struct WorkspaceRoot: View {
         NavigationStack(path: $workspace.compactPath) {
             HostListView(directory: directory, selection: nil)
                 .navigationDestination(for: SurfaceRef.self) { surfaceView($0) }
+                #if GUEST_LINKS
+                // Outside the [SurfaceRef] path: a guest is never a SurfaceRef. The system back ends it.
+                .navigationDestination(isPresented: Binding(
+                    get: { workspace.guest != nil },
+                    set: { if !$0 { workspace.closeGuest() } })) { guestScreen }
+                #endif
         }
     }
+
+    /// The detail column with no own surface: a guest desktop, else the placeholder.
+    @ViewBuilder
+    private var noSurface: some View {
+        #if GUEST_LINKS
+        if workspace.guest != nil {
+            guestScreen
+        } else {
+            DetailPlaceholder(hasMacs: !directory.entries.isEmpty)
+        }
+        #else
+        DetailPlaceholder(hasMacs: !directory.entries.isEmpty)
+        #endif
+    }
+
+    #if GUEST_LINKS
+    @ViewBuilder
+    private var guestScreen: some View {
+        if let guest = workspace.guest {
+            // A new guest gets a fresh page.
+            DesktopScreen(model: guest.model, web: guest.web).id(ObjectIdentifier(guest.web))
+        }
+    }
+    #endif
 
     @ViewBuilder
     private func surfaceView(_ ref: SurfaceRef) -> some View {
@@ -163,6 +197,10 @@ struct WorkspaceRoot: View {
                         ToolbarItem(placement: .cancellationAction) { Button("Close") { workspace.presentedSheet = nil } }
                     }
             }
+        #if GUEST_LINKS
+        case .guestLink:
+            if let guestLinks { GuestPasteSheet(guestLinks: guestLinks, workspace: workspace) }
+        #endif
         }
     }
 

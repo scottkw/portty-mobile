@@ -7,6 +7,9 @@ struct PorttyApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var directory: HostDirectory
     @State private var demoMode: DemoMode
+    #if GUEST_LINKS
+    @State private var guestLinks: GuestLinks
+    #endif
     /// One app-wide monitor; every live window's sessions get the wake (SceneRegistry).
     @State private var pathMonitor: PathMonitor?
 
@@ -31,6 +34,16 @@ struct PorttyApp: App {
         if UITestArguments.current().contains("-uitest-demo") { demoMode.enter() }
         #endif
         _demoMode = State(initialValue: demoMode)
+        #if GUEST_LINKS
+        var guestLinks = GuestLinks()
+        #if DEBUG
+        // XCUITest only: guest links open on a scripted share server, never a real Mac.
+        if let backend = UITestGuest.makeBackend(in: UITestArguments.current()) {
+            guestLinks = GuestLinks(makeBackend: backend)
+        }
+        #endif
+        _guestLinks = State(initialValue: guestLinks)
+        #endif
         AppRouter.shared.attach(directory: directory)
         TerminalTheme.registerBundledFonts()
         #if DIAGNOSTICS
@@ -64,6 +77,9 @@ struct PorttyApp: App {
                 }
             }
             .environment(demoMode)
+            #if GUEST_LINKS
+            .environment(guestLinks)
+            #endif
             .task {
                 guard pathMonitor == nil else { return }
                 let directory = directory

@@ -102,6 +102,21 @@ class PorttyUITestCase: XCTestCase {
         return !element.exists
     }
 
+    /// Plan 05-07: the Macs bar's + menu, then Open a Guest Link.
+    func openGuestLinkSheet() {
+        tapWhenReady(app.navigationBars["Macs"].buttons["Add"])
+        tapWhenReady(app.buttons["Open a Guest Link"])
+        XCTAssertTrue(app.navigationBars["Open a Guest Link"].waitForExistence(timeout: 5), "guest sheet missing")
+    }
+
+    /// iPhone: the navigation back button. iPad: nothing, the sidebar stays beside the detail column.
+    func backToMacs() {
+        guard !isPad else { return }
+        let back = app.navigationBars.buttons["BackButton"].exists
+            ? app.navigationBars.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy: 0)
+        tapWhenReady(back)
+    }
+
     func addTypedMac(_ name: String) {
         XCTAssertFalse(name.isEmpty, "no Mac name")
         app.navigationBars["Macs"].buttons["Add Mac"].tap()
@@ -169,5 +184,27 @@ class PorttyUITestCase: XCTestCase {
     func shot(_ name: String) {
         let url = URL(fileURLWithPath: env("PORTTY_UI_SHOTS")).appending(path: "\(name)-\(device).png")
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url)
+    }
+}
+
+extension XCUIApplication {
+    /// The Macs bar's +: with the guest flag a menu ("Add", then its "Add a Mac" item), else the "Add Mac" button.
+    func openAddMacs() {
+        let bar = navigationBars["Macs"]
+        let menu = bar.buttons["Add"]
+        let plain = bar.buttons["Add Mac"]
+        let deadline = Date().addingTimeInterval(10)
+        while !menu.exists && !plain.exists && Date() < deadline { usleep(200_000) }
+        guard menu.exists else { return plain.tap() }
+        menu.tap()
+        // The checklist header has its own "Add a Mac" button: take the one beside the menu's other item.
+        let guestItem = buttons["Open a Guest Link"]
+        XCTAssertTrue(guestItem.waitForExistence(timeout: 5), "Add menu did not open")
+        let items = buttons.matching(identifier: "Add a Mac").allElementsBoundByIndex
+        let near = guestItem.frame
+        let distance = { (e: XCUIElement) in hypot(e.frame.midX - near.midX, e.frame.midY - near.midY) }
+        let item = items.min { distance($0) < distance($1) }
+        XCTAssertNotNil(item, "Add a Mac item missing")
+        item?.tap()
     }
 }

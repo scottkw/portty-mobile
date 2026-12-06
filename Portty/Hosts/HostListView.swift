@@ -39,9 +39,19 @@ struct HostListView: View {
                     }
                 } else {
                     ToolbarItem(placement: .primaryAction) {
+                        #if GUEST_LINKS
+                        // UI-SPEC U-10: the + becomes a menu only with the guest flag.
+                        Menu {
+                            Button("Add a Mac", systemImage: "desktopcomputer") { workspace.presentedSheet = .addMacs }
+                            Button("Open a Guest Link", systemImage: "link") { workspace.presentedSheet = .guestLink }
+                        } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("Add")
+                            .help("Add")
+                        #else
                         Button { workspace.presentedSheet = .addMacs } label: { Image(systemName: "plus") }
                             .accessibilityLabel("Add Mac")
                             .help("Add Mac")
+                        #endif
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Button { workspace.presentedSheet = .settings } label: { Image(systemName: "gearshape") }

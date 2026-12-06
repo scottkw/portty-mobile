@@ -6,6 +6,8 @@
 # Env:   UI_NO_MAC=1 for the fake-Mac layout tests (-only-testing:PorttyUITests/AccessibilityLayoutUITests),
 #        UI_BG_SECS (default 120), UI_LOCK_SECS (default 600), UI_KILL=1 to run row 28 (kills and recreates
 #        portty-mobile-spike as each device's last step).
+#        UI_SIGN=adhoc signs the build ad hoc (as ci.yml does) instead of leaving it unsigned, so the app keeps its
+#        keychain-access-groups entitlement and rows that save guest links can use the Simulator Keychain.
 #
 # Names: the Mac, peer and offline-device names come from `tailscale status --json` at runtime and reach the tests
 # only as environment variables. Every log line passes through redact() before it is written; the result bundle
@@ -134,9 +136,10 @@ recreate_spike() { # same mechanism as plan 02-03: new in /tmp, rename, share; t
   capfix claim "$MAC" "$SESSION" 220 50 | redact
 }
 
+if [ "${UI_SIGN:-}" = adhoc ]; then SIGNING=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-); else SIGNING=(CODE_SIGNING_ALLOWED=NO); fi
 xcodebuild build-for-testing -project Portty.xcodeproj -scheme PorttyUITests \
   -destination "platform=iOS Simulator,id=$(udid_for "iPhone 17")" -derivedDataPath build/dd \
-  -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO 2>&1 | redact > "$OUT/build.log" ||
+  -skipPackagePluginValidation "${SIGNING[@]}" 2>&1 | redact > "$OUT/build.log" ||
   { echo "build failed, see build/ui/build.log" >&2; exit 1; }
 
 run_device() {

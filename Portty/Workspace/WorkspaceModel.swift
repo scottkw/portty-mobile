@@ -13,6 +13,9 @@ final class WorkspaceModel {
         case replace(TailscaleCredential.Kind)
         /// From "No online Macs found" (plan 05-06): the window's one sheet, so a size-class swap keeps it.
         case setupHelp
+        #if GUEST_LINKS
+        case guestLink
+        #endif
 
         var id: Self { self }
     }
@@ -56,6 +59,34 @@ final class WorkspaceModel {
     private(set) var desktopGeneration = 0
     @ObservationIgnored private var closed = false
 
+    #if GUEST_LINKS
+    /// Someone else's shared desktop (plan 05-07). Memory only: never a SurfaceRef, the scene value, launch history or
+    /// quick actions, so the link's token never reaches scene storage (SurfaceRef.swift:3-5; CONTEXT D-11).
+    struct GuestHandle {
+        let link: GuestLink
+        let model: DesktopSessionModel
+        let web: ViewerWebHost
+    }
+    private(set) var guest: GuestHandle?
+
+    /// Clears this window's own surface (so its scene value holds none) and shows the guest desktop instead.
+    func openGuest(_ link: GuestLink, backend: any MacBackend) throws {
+        let host = try MacHost(link.host)
+        closeGuest()
+        clearSurface()
+        let model = Self.makeDesktopModel(host: host, backend: backend, mode: .guest(link))
+        guest = GuestHandle(link: link, model: model, web: ViewerWebHost(model: model))
+    }
+
+    /// Back, Back to Macs, another surface or the window closing: the same teardown `stopCurrent()` does for a desktop.
+    func closeGuest() {
+        guard let guest else { return }
+        guest.web.tearDown()
+        enqueue { await guest.model.stop() }
+        self.guest = nil
+    }
+    #endif
+
     /// No side effects: SwiftUI may build and drop several of these before keeping one (`activate()` does the work).
     /// With a router the window starts on its launch surface (CONTEXT D-18), so the compact stack shows it at once
     /// with no push and Back returns to the list.
@@ -80,6 +111,8 @@ final class WorkspaceModel {
     var compactPath: [SurfaceRef] {
         get { surface.map { [$0] } ?? [] }
         set {
+            // A guest desktop is pushed outside the path; a write-back of the empty path must not end it.
+            guard newValue != compactPath else { return }
             if let ref = newValue.last { open(ref) } else { clearSurface() }
         }
     }
@@ -134,6 +167,9 @@ final class WorkspaceModel {
     }
 
     func open(_ ref: SurfaceRef) {
+        #if GUEST_LINKS
+        closeGuest()
+        #endif
         guard ref != surface else { return }
         stopCurrent()
         desktop = nil
@@ -144,6 +180,9 @@ final class WorkspaceModel {
 
     /// Back to Macs: the placeholder at regular width, the list at compact width.
     func clearSurface() {
+        #if GUEST_LINKS
+        closeGuest()
+        #endif
         guard surface != nil else { return }
         stopCurrent()
         surface = nil
@@ -152,6 +191,9 @@ final class WorkspaceModel {
 
     /// The window is gone. Only the open surface runs (opening another stops it, eviction stops the rest).
     func close() {
+        #if GUEST_LINKS
+        closeGuest()
+        #endif
         stopCurrent()
         closed = true
         SceneRegistry.shared.changed()
@@ -222,7 +264,11 @@ final class WorkspaceModel {
     /// The one way a desktop connection is built, so the live test runs the window's own path. Demo Mode's desktop is the
     /// page's drawn sample desktop over the demo directory's scripted backend (CONTEXT D-09).
     static func makeDesktopModel(host: MacHost, directory: HostDirectory) -> DesktopSessionModel {
-        DesktopSessionModel(host: host, backend: directory.backend(for: host), mode: directory.isDemo ? .demo : .own)
+        makeDesktopModel(host: host, backend: directory.backend(for: host), mode: directory.isDemo ? .demo : .own)
+    }
+
+    static func makeDesktopModel(host: MacHost, backend: any MacBackend, mode: DesktopMode) -> DesktopSessionModel {
+        DesktopSessionModel(host: host, backend: backend, mode: mode)
     }
 
     /// The desktop and its web view for the shown desktop, made on first use (a restored surface or `open`). A stale ref
@@ -246,6 +292,9 @@ final class WorkspaceModel {
     func wake(_ signal: WakeSignal) {
         store.wakeAll(signal)
         shownDesktop?.wake(signal)
+        #if GUEST_LINKS
+        guest?.model.wake(signal)
+        #endif
     }
 
     /// Per-scene phase (CONTEXT D-05): `.inactive` fires on every focus change in Split View and Stage Manager, so
@@ -256,12 +305,18 @@ final class WorkspaceModel {
             backgrounded = true
             // Phase 3's suspend: the page closes its peer connection, so the Mac stops encoding.
             shownDesktop?.scene(.background)
+            #if GUEST_LINKS
+            guest?.model.scene(.background)
+            #endif
         case .active:
             if backgrounded {
                 backgrounded = false
                 store.wakeAll(.foreground)
                 // Resumes the suspended page with a fresh client.
                 shownDesktop?.scene(.active)
+                #if GUEST_LINKS
+                guest?.model.scene(.active)
+                #endif
             }
         default: break
         }

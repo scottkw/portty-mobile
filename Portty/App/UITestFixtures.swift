@@ -97,6 +97,27 @@ enum UITestFixture: String {
     }
 }
 
+#if GUEST_LINKS
+/// `-uitest-guest <scenario,...>`: guest links open on a scripted share server playing those scenarios in order.
+enum UITestGuest {
+    /// nil when the argument is absent. An unknown or missing name stops the launch.
+    static func makeBackend(in arguments: [String]) -> ((GuestLink) throws -> any MacBackend)? {
+        guard let index = arguments.firstIndex(of: "-uitest-guest") else { return nil }
+        let names = arguments.dropFirst(index + 1).first ?? ""
+        let scenarios = names.split(separator: ",").map { name in
+            guard let scenario = GuestScenario(rawValue: String(name)) else { fatalError("unknown -uitest-guest \(name)") }
+            return scenario
+        }
+        guard !scenarios.isEmpty else { fatalError("-uitest-guest needs scenario names") }
+        return { _ in
+            ScriptedMacBackend(script: MacScript(
+                probe: MacProbe(sessions: [], desktopAlways: false), sessionCaps: [:], desktopCap: nil,
+                terminal: [], desktop: [], guest: scenarios))
+        }
+    }
+}
+#endif
+
 /// Answers every probe with one configured result; nothing else is scripted.
 private struct FixtureMacBackend: MacBackend {
     let probe: Result<MacProbe, MacBackendError>
