@@ -336,6 +336,37 @@ struct TerminalInputTests {
         await model.stop()
     }
 
+    /// Debug terminal-resign-hang: SwiftUI was handed the container itself and re-parented it while the old screen still
+    /// showed it, so the focused terminal resigned inside SwiftUI's update and the app hung. A slot moves nothing when
+    /// made, takes the container in its own window without a resign, and from another window only after a main-queue turn.
+    @Test func terminalSlotTakesTheContainerOnlyOnScreen() async throws {
+        let model = try Self.model(recorder: SentRecorder())
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let first = TerminalSlot(container: model.container)
+        #expect(model.container.superview == nil)
+        window.addSubview(first)
+        #expect(model.container.superview === first)
+        #expect(model.terminalView.becomeFirstResponder())
+
+        let second = TerminalSlot(container: model.container)
+        #expect(model.container.superview === first)
+        window.addSubview(second)
+        #expect(model.container.superview === second)
+        #expect(model.terminalView.isFirstResponder)
+
+        let other = UIWindow(windowScene: scene)
+        defer { other.isHidden = true }
+        let third = TerminalSlot(container: model.container)
+        other.addSubview(third)
+        #expect(model.container.superview === second)
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        #expect(model.container.superview === third)
+    }
+
     @Test func keyboardToggleShowsAndHidesTheKeyboard() throws {
         let model = try Self.model(recorder: SentRecorder())
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

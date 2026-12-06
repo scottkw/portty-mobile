@@ -191,6 +191,8 @@ struct WorkspaceModelTests {
         #expect(await wait { !Self.hasSplit(window.rootViewController) && model.container.window === window })
         window.traitOverrides.horizontalSizeClass = .regular
         #expect(await wait { Self.hasSplit(window.rootViewController) && model.container.window === window })
+        // SwiftUI hosts a slot, never the container: re-parenting it in SwiftUI's update hung the app (terminal-resign-hang).
+        #expect(model.container.superview is TerminalSlot)
 
         #expect(workspace.terminalModel(for: ref) === model)
         #expect(dials(recorder) == 1)

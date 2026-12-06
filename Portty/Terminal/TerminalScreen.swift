@@ -5,15 +5,54 @@ import UIKit
 private struct TerminalHost: UIViewRepresentable {
     let model: TerminalSessionModel
 
-    func makeUIView(context: Context) -> GridScrollContainer {
+    func makeUIView(context: Context) -> TerminalSlot {
         let terminal = model.terminalView
         if !model.isReadOnly, model.presentation.finalContent == nil {
             DispatchQueue.main.async { _ = terminal.becomeFirstResponder() }
         }
-        return model.container
+        return TerminalSlot(container: model.container)
     }
 
-    func updateUIView(_ container: GridScrollContainer, context: Context) {}
+    func updateUIView(_ slot: TerminalSlot, context: Context) {}
+}
+
+/// Each terminal screen gets its own slot; the model's one container moves into it only once the slot is on screen.
+/// Handing SwiftUI the container itself let it re-parent the container while the previous screen still showed it (a
+/// size-class swap, or the same session pushed during a transition): UIKit then resigned the focused terminal inside
+/// SwiftUI's update, and the keyboard change re-entered that update and hung the app (debug terminal-resign-hang).
+final class TerminalSlot: UIView {
+    private let container: UIView
+
+    init(container: UIView) {
+        self.container = container
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let window, container.superview !== self else { return }
+        if container.window == nil || container.window === window {
+            adopt()  // No window change, so nothing resigns: a focused terminal keeps its keyboard.
+        } else {
+            // From another window the move resigns the terminal, so it waits until SwiftUI's update is over.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, container.superview !== self else { return }
+                adopt()
+            }
+        }
+    }
+
+    private func adopt() {
+        addSubview(container)
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if container.superview === self { container.frame = bounds }
+    }
 }
 
 struct TerminalScreen: View {
