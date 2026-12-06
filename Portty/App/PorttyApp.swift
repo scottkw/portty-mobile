@@ -58,6 +58,9 @@ struct PorttyApp: App {
     private static func resetLocalState() {
         try? FileManager.default.removeItem(at: HostCacheFile.defaultURL)
         try? KeychainCredentialStore().delete()
+        #if GUEST_LINKS
+        try? GuestLinkStore().deleteAll()
+        #endif
         if let domain = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: domain) }
     }
     #endif

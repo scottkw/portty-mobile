@@ -121,4 +121,51 @@ final class GuestLinkUITests: PorttyUITestCase {
         report("G4", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
+
+    // MARK: Plan 05-08: Shared with You and Settings > Guest Links
+
+    private static let recentLabel = "my-mac, guest link, opened today"
+    private var recentRow: XCUIElement { app.buttons[Self.recentLabel].firstMatch }
+    private var sharedHeader: XCUIElement { app.staticTexts["Shared with You"].firstMatch }
+
+    /// Types the link, connects, waits for the guest desktop, then returns to the Macs list (iPad: the sidebar stays).
+    private func connectAndReturn() -> Bool {
+        openGuestLinkSheet()
+        tapWhenReady(field)
+        field.typeText(Self.link)
+        tapWhenReady(app.buttons["Check Link"])
+        tapWhenReady(app.buttons["Connect"])
+        let opened = element("desktop.stage").waitForExistence(timeout: 10)
+        backToMacs()
+        return opened
+    }
+
+    /// On screen by frame: iOS 26 list buttons can report isHittable false.
+    private func onScreen(_ element: XCUIElement) -> Bool {
+        element.exists && app.windows.firstMatch.frame.contains(CGPoint(x: element.frame.midX, y: element.frame.midY))
+    }
+
+    /// Shared with You is the last section, below the checklist: scroll until the element is on screen.
+    @discardableResult
+    private func reveal(_ element: XCUIElement) -> Bool {
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<5 where !onScreen(element) { list.swipeUp() }
+        return onScreen(element)
+    }
+
+    func testG5_RecentLinkReopens() {
+        launchGuest()
+        let hiddenWhenEmpty = !sharedHeader.exists
+        let opened = connectAndReturn()
+        let row = reveal(recentRow)
+        let header = sharedHeader.exists
+        let shown = row && header
+        recentRow.tap()
+        let reopened = element("desktop.stage").waitForExistence(timeout: 10)
+        let ok = hiddenWhenEmpty && opened && shown && reopened
+        let detail = "section \(hiddenWhenEmpty ? "hidden" : "shown") with no links, first open \(opened ? "ok" : "failed"), "
+            + "row \(row ? "shows Mac and Opened today" : "missing"), header \(header ? "shown" : "missing"), tap \(reopened ? "reopens the guest desktop" : "opened nothing")"
+        report("G5", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }

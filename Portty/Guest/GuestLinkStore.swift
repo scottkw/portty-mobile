@@ -24,7 +24,8 @@ final class GuestLinkStore: @unchecked Sendable {
     }
 
     /// One item per host and port: a new link for the same Mac replaces the old token (a new share invalidates the
-    /// old link, UI-SPEC U-13) and keeps the first saved date.
+    /// old link, UI-SPEC U-13) and keeps the first saved date. Saving an existing link is also how it is marked opened.
+    /// Past `GuestLinkRecord.maxRecents` the least recently opened go (CONTEXT D-18).
     @discardableResult
     func save(_ link: GuestLink, now: Date = Date()) throws -> GuestLinkRecord {
         if let existing = try loadAll().first(where: { $0.host == link.host && $0.port == link.port }) {
@@ -42,6 +43,7 @@ final class GuestLinkStore: @unchecked Sendable {
         add[kSecValueData] = try record.encoded()
         let status = SecItemAdd(add as CFDictionary, nil)
         guard status == errSecSuccess else { throw Self.error(status) }
+        for old in try loadAll().dropFirst(GuestLinkRecord.maxRecents) { try delete(id: old.id) }
         return record
     }
 
@@ -73,6 +75,21 @@ final class GuestLinkStore: @unchecked Sendable {
         query[kSecAttrAccount] = id
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status) }
+    }
+
+    /// Every recent, read by account only so an unreadable item goes too. The pending share-sheet item stays: it has
+    /// its own Dismiss (plans 05-17, 05-10).
+    func deleteAll() throws {
+        var query = try baseQuery()
+        query[kSecMatchLimit] = kSecMatchLimitAll
+        query[kSecReturnAttributes] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return }
+        guard status == errSecSuccess else { throw Self.error(status) }
+        guard let items = result as? [[String: Any]] else { throw GuestLinkStoreError.unreadable }
+        let accounts = items.compactMap { $0[kSecAttrAccount as String] as? String }
+        for account in accounts where account != GuestLinkRecord.pendingAccount { try delete(id: account) }
     }
 
     // MARK: Helpers

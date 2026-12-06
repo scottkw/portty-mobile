@@ -23,10 +23,13 @@ struct HostListView: View {
     @Environment(WorkspaceModel.self) private var workspace
     /// Optional so views built without the app's environment (tests) still render.
     @Environment(DemoMode.self) private var demoMode: DemoMode?
+    #if GUEST_LINKS
+    @Environment(GuestLinks.self) private var guestLinks: GuestLinks?
+    #endif
 
     var body: some View {
         list
-            .overlay { if !hasNotice && !showsFullChecklist { emptyOrLoading } }
+            .overlay { if !emptyIsRow && !showsFullChecklist { emptyOrLoading } }
             .animation(.easeInOut(duration: 0.2), value: directory.isSetUp)
             .navigationTitle("Macs")
             .refreshable { await directory.refresh() }
@@ -118,10 +121,27 @@ struct HostListView: View {
             HostSectionView(entry: entry, directory: directory)
         }
         // Below a banner the empty state is a row: as an overlay it drew over the banner and took its taps.
-        if hasNotice && !showsFullChecklist {
+        if emptyIsRow && !showsFullChecklist {
             Section { emptyOrLoading }.listRowBackground(Color.clear)
         }
+        #if GUEST_LINKS
+        // UI-SPEC: the last section, below every own Mac; hidden when empty and in Demo Mode (CONTEXT D-19, D-10).
+        if let guestLinks, showsSharedWithYou {
+            SharedWithYouSection(guestLinks: guestLinks)
+        }
+        #endif
     }
+
+    private var showsSharedWithYou: Bool {
+        #if GUEST_LINKS
+        !directory.isDemo && !(guestLinks?.recents.isEmpty ?? true)
+        #else
+        false
+        #endif
+    }
+
+    /// With other rows in the list, the empty state is a row too, so it never draws over them.
+    private var emptyIsRow: Bool { hasNotice || showsSharedWithYou }
 
     /// CONTEXT D-01: with no Mac in the list, the checklist shows while there is no credential or no Mac has ever
     /// worked; set up with a credential, "No online Macs found" shows instead. Demo Mode never shows it (D-06).
