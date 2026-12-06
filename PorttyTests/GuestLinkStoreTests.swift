@@ -112,16 +112,37 @@ struct GuestLinkStoreTests {
         try store.delete(id: gone.id)
     }
 
-    @Test func corruptItemThrowsInsteadOfLookingEmpty() throws {
+    /// 05-REVIEW WR-02: one bad item is skipped and flagged, never deleted, and never blocks the valid links.
+    @Test func corruptItemIsSkippedAndFlaggedWithoutBlockingValidLinks() throws {
         defer { cleanUp() }
-        try store.save(Self.link())
+        let kept = try store.save(Self.link(port: 7444))
+        let bad = UUID().uuidString
         let add: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: UUID().uuidString,
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: bad,
             kSecAttrAccessGroup: try GuestLinkStore.sharedGroup(), kSecAttrSynchronizable: false,
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, kSecValueData: Data("{\"v\":2}".utf8),
         ]
         #expect(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
-        #expect(throws: GuestLinkStoreError.unreadable) { try store.loadAll() }
+        let loaded = try store.loadRecents()
+        #expect(loaded.records == [kept] && loaded.unreadable == 1)
+
+        let links = GuestLinks(store: store, makeBackend: { _ in GuestSessionTests.backend([.waiting]) })
+        #expect(links.unreadable && links.recents == [kept])
+        // Save, open and delete still work for valid links.
+        let workspace = WorkspaceModel(directory: HostDirectory { _ in GuestSessionTests.backend([]) })
+        defer { workspace.close() }
+        let other = try Self.link(port: 7445)
+        try links.connect(other, in: workspace)
+        #expect(workspace.guest?.link == other)
+        #expect(Set(links.recents.map(\.port)) == [7444, 7445])  // both opened in the same second
+        try links.delete(link: kept.link)
+        #expect(links.recents.map(\.port) == [7445])
+        #expect(links.unreadable)
+        #expect(attributes(account: bad) != nil)
+
+        try links.deleteAll()
+        #expect(!links.unreadable && links.recents.isEmpty)
+        #expect(attributes(account: bad) == nil)
     }
 
     @Test func pendingItemIsNotARecent() throws {

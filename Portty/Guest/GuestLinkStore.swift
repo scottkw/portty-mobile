@@ -49,27 +49,34 @@ final class GuestLinkStore: @unchecked Sendable {
         return record
     }
 
-    /// Recents, newest opened first. The pending share-sheet item is not a recent. One bad item throws for the whole
-    /// list rather than vanishing from it.
-    func loadAll() throws -> [GuestLinkRecord] {
+    /// Recents, newest opened first. The pending share-sheet item is not a recent.
+    func loadAll() throws -> [GuestLinkRecord] { try loadRecents().records }
+
+    /// Recents plus how many items no longer decode. A bad item is skipped, never deleted here: it must not block
+    /// saving, opening or deleting the valid links (05-REVIEW WR-02), and GuestLinks.unreadable shows it until Delete All.
+    func loadRecents() throws -> (records: [GuestLinkRecord], unreadable: Int) {
         var query = try baseQuery()
         query[kSecMatchLimit] = kSecMatchLimitAll
         query[kSecReturnAttributes] = true
         query[kSecReturnData] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return [] }
+        if status == errSecItemNotFound { return ([], 0) }
         guard status == errSecSuccess else { throw Self.error(status) }
         guard let items = result as? [[String: Any]] else { throw GuestLinkStoreError.unreadable }
+        var unreadable = 0
         let records = try items.compactMap { item -> GuestLinkRecord? in
             guard let account = item[kSecAttrAccount as String] as? String else { throw GuestLinkStoreError.unreadable }
             if account == GuestLinkRecord.pendingAccount { return nil }
             guard let data = item[kSecValueData as String] as? Data,
                   let record = try? GuestLinkRecord.decode(data, id: account)
-            else { throw GuestLinkStoreError.unreadable }
+            else {
+                unreadable += 1
+                return nil
+            }
             return record
         }
-        return records.sorted { $0.openedAt > $1.openedAt }
+        return (records.sorted { $0.openedAt > $1.openedAt }, unreadable)
     }
 
     func delete(id: String) throws {

@@ -22,6 +22,7 @@ GUEST_STRINGS=(
   "Got a Share Desktop link from someone?"
   "Delete All Guest Links"
   "Delete all guest links?"
+  "A saved guest link can't be read"
   "Saved from the share sheet"
   "Exit Demo to connect."
   "Couldn't read a shared link"

@@ -14,7 +14,7 @@ final class GuestLinks {
     private static let log = Logger(subsystem: "app.portty.mobile", category: "guest-links")
     /// Saved links, newest opened first (Shared with You, Settings > Guest Links).
     private(set) var recents: [GuestLinkRecord] = []
-    /// A stored item no longer decodes: saves fail until Delete All clears it, so Settings keeps that button enabled.
+    /// A stored item no longer decodes. The valid links still work; Settings says so and keeps Delete All enabled.
     private(set) var unreadable = false
     /// The link the share extension saved and the user has not connected yet (plan 05-10). Never opened without a tap.
     private(set) var pending: GuestLinkRecord?
@@ -32,9 +32,9 @@ final class GuestLinks {
     /// Assigns only on change: every window's activation calls it.
     func reload() {
         do {
-            let loaded = try store.loadAll()
+            let (loaded, bad) = try store.loadRecents()
             if recents != loaded { recents = loaded }
-            if unreadable { unreadable = false }
+            if unreadable != (bad > 0) { unreadable = bad > 0 }
         } catch GuestLinkStoreError.unreadable {
             if !unreadable { unreadable = true }
         } catch {}

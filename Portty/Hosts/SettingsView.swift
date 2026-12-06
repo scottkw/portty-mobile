@@ -182,6 +182,10 @@ struct SettingsView: View {
             Button("Delete All Guest Links", role: .destructive) { confirmingDeleteAll = true }
                 .disabled(guestLinks.recents.isEmpty && !guestLinks.unreadable && guestLinks.pending == nil
                           && !guestLinks.pendingUnreadable)
+            if guestLinks.unreadable {
+                Text("A saved guest link can't be read. Delete All Guest Links removes it.")
+                    .foregroundStyle(.secondary)
+            }
             if deleteAllFailed {
                 Text("Couldn't remove this from your device. Try again.").foregroundStyle(.red)
             }
