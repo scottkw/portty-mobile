@@ -50,4 +50,71 @@ final class GuestSessionUITests: PorttyUITestCase {
         report("GS1", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
+
+    private func button(beginsWith label: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+    }
+
+    private func openOptions() {
+        tapWhenReady(app.buttons["desktop.options"].firstMatch)
+        _ = button(beginsWith: "Fit to Screen").waitForExistence(timeout: 5)
+    }
+
+    /// Fit to Screen is local: choosing it only closes the menu.
+    private func closeOptions() {
+        let fit = button(beginsWith: "Fit to Screen")
+        if fit.exists { fit.tap() }
+        _ = waitForNonExistence(fit, timeout: 3)
+    }
+
+    /// The scripted server admits view-only, then grants control and clipboard on the same connection.
+    func testGS2_GrantsShowControls() {
+        connect("admitGrant")
+        let toast = element(labelContains: "You can now click and type on this Mac").waitForExistence(timeout: 15)
+        let line = statusContains("Guest ·", timeout: 5)
+        // The iPad's own items when its toolbar is wide enough, otherwise inside Desktop Options.
+        let padClipboard = app.buttons["desktop.clipboard"].firstMatch.exists
+        let noPadShow = !app.buttons["desktop.show"].firstMatch.exists
+        openOptions()
+        let control = button(beginsWith: "Control").exists
+        let clipboard = padClipboard || button(beginsWith: "Clipboard...").exists
+        let noShow = noPadShow && !button(beginsWith: "Show...").exists
+        let padSendKeys = app.buttons["desktop.sendKeys"].firstMatch
+        if padSendKeys.exists {
+            closeOptions()
+            tapWhenReady(padSendKeys)
+        } else {
+            tapWhenReady(button(beginsWith: "Send Keys"))
+        }
+        let sendKeys = button(beginsWith: "Mission Control").waitForExistence(timeout: 5)
+        let noLock = !button(beginsWith: "Lock Screen").exists
+        let ok = toast && line && control && clipboard && noShow && sendKeys && noLock
+        let detail = "grant toast \(toast ? "shown" : "missing"), status \(line ? "Guest" : "'\(status.label)'"), "
+            + "Control \(control ? "offered" : "missing"), Clipboard \(clipboard ? "shown" : "missing"), "
+            + "Show \(noShow ? "hidden" : "shown"), Send Keys \(sendKeys ? "open" : "missing"), "
+            + "Lock Screen \(noLock ? "absent" : "offered")"
+        report("GS2", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    /// Admitted view-only and left so: nothing that drives the Mac, no clipboard, no picker.
+    func testGS3_ViewOnlyHidesControls() {
+        connect("admittedViewOnly")
+        let opened = stage.waitForExistence(timeout: 10) && statusContains("Guest ·", timeout: 5)
+        // The admission and rights land within a second; no control may appear after them either.
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        let noBar = !app.buttons["desktop.keyboard"].firstMatch.exists && !app.buttons["desktop.sendKeys"].firstMatch.exists
+            && !app.buttons["desktop.clipboard"].firstMatch.exists && !app.buttons["desktop.show"].firstMatch.exists
+        openOptions()
+        let menu = button(beginsWith: "Fit to Screen").exists
+        let noMenu = !button(beginsWith: "Send Keys").exists && !button(beginsWith: "Clipboard...").exists
+            && !button(beginsWith: "Control").exists && !button(beginsWith: "Show...").exists
+            && !button(beginsWith: "Trackpad").exists
+        closeOptions()
+        let ok = opened && noBar && menu && noMenu
+        let detail = "desktop \(opened ? "open" : "missing"), toolbar \(noBar ? "has no keyboard, Send Keys, Clipboard or Show" : "shows a control"), "
+            + "Desktop Options \(menu ? (noMenu ? "has no Mode, Touch, Send Keys, Clipboard or Show" : "lists a control") : "did not open")"
+        report("GS3", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
 }

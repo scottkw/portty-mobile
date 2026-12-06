@@ -51,7 +51,7 @@ struct DesktopClipboardPopover: View {
                 }
             }
             if model.mode != .control {
-                Text(Self.viewOnlyCaption).font(.footnote).foregroundStyle(.secondary)
+                Text(viewOnlyCaption).font(.footnote).foregroundStyle(.secondary)
             }
             Text(Self.caption).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -61,6 +61,14 @@ struct DesktopClipboardPopover: View {
         .onChange(of: model.clipTransfer == nil) { _, idle in
             if idle { dismiss() }
         }
+    }
+
+    /// A guest without control can't turn it on: the person at the Mac has to allow it.
+    private var viewOnlyCaption: String {
+        #if GUEST_LINKS
+        if model.isGuest, model.rights?.control != true { return GuestCopy.pasteNeedsControl }
+        #endif
+        return Self.viewOnlyCaption
     }
 }
 

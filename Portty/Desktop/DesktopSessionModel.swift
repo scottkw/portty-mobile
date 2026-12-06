@@ -121,8 +121,9 @@ final class DesktopSessionModel {
     /// When the sheet last sent, with no answer since; the no-answer line shows 8 s after it.
     private(set) var unlockSentAt: ContinuousClock.Instant?
 
-    /// The hello granted unlock (own account only; guest links never get it).
-    var canUnlock: Bool { rights?.unlock == true }
+    /// The hello granted unlock. Never for a guest, whatever a rights message says: no password goes to someone
+    /// else's Mac (T-05-25), so neither the unlock sheet nor its privacy cover can show.
+    var canUnlock: Bool { rights?.unlock == true && !isGuest }
 
     /// Control when the hello grants it and the user has not chosen View Only; otherwise View Only.
     var mode: DesktopControlMode { rights?.control == true ? (chosenMode ?? .control) : .view }
@@ -139,6 +140,8 @@ final class DesktopSessionModel {
     private(set) var guestEnded: GuestEnd?
     /// Who holds the input lease, as the guest's Mac last said. Memory only, never logged (T-05-14).
     private(set) var guestLease: GuestLease?
+    /// The lease banner's holder: only while the guest has control, since without it nothing of theirs waits (U-18).
+    var leaseShown: GuestLease? { rights?.control == true ? guestLease : nil }
 
     /// Delivers one bridge message to the page; ViewerWebHost sets it.
     @ObservationIgnored var post: (String) -> Void = { _ in }
@@ -398,6 +401,13 @@ final class DesktopSessionModel {
             hasPicture = on
             // A picture proves the path; the watcher of the connection that blocked never clears on its own.
             if on { localNetworkBlocked = false }
+            #if GUEST_LINKS
+            // A guest's first picture after admission says they are in (it stands in for the sound hint).
+            if on, isGuest, !soundHintShown {
+                soundHintShown = true
+                return showToast(GuestCopy.youreIn, seconds: 3)
+            }
+            #endif
             if on, !soundHintShown, !soundOn, rights?.audio == true {
                 soundHintShown = true
                 showToast(Self.soundHint, seconds: 3)
@@ -411,6 +421,13 @@ final class DesktopSessionModel {
                 showToast("Sound isn't available from this Mac right now.")
             }
         case .rights(let rights):
+            #if GUEST_LINKS
+            if isGuest {
+                // The chrome follows the latest grant; a new control grant switches to Control at once (UI-SPEC U-17).
+                if rights.control, self.rights?.control != true { chosenMode = nil }
+                if let text = GuestCopy.rightsToast(from: self.rights, to: rights) { showToast(text, seconds: 3) }
+            }
+            #endif
             self.rights = rights
             // A hello proves the capability works: a later 4401 may be re-minted once more.
             tokenRetryUsed = false
@@ -426,6 +443,10 @@ final class DesktopSessionModel {
         case .selectFailed:
             switchFailed(nil)
         case .inputBlocked(let reason):
+            #if GUEST_LINKS
+            // The page throttles this to once per 10 s; a guest without control asks the person at the Mac.
+            if isGuest, reason == "viewOnly", rights?.control != true { return showToast(GuestCopy.viewOnlyTap, seconds: 3) }
+            #endif
             if let toast = DesktopPresentation.blockedInputToast(reason) { showToast(toast.text, seconds: toast.seconds) }
         case .clip(let op, let outcome, let text):
             // Only the outcome of the transfer the user started; a late one after a reset is dropped.
@@ -636,13 +657,14 @@ final class DesktopSessionModel {
     /// A Send Keys item: this Mac's chord at once, except Lock Screen..., which asks first. An off item sends nothing.
     func sendKeys(_ chord: SendKeysChord) {
         guard sendKeys?.enabled == true, !isOff(chord) else { return }
-        if chord == .lockScreen { confirmingLock = true } else { send(chord) }
+        guard chord == .lockScreen else { return send(chord) }
+        if offersLockScreen { confirmingLock = true }
     }
 
     /// The Lock This Mac alert's Lock Screen button. A window share never sends it, even from an alert already up.
     func confirmLock() {
         confirmingLock = false
-        guard sendKeys?.enabled == true else { return }
+        guard sendKeys?.enabled == true, offersLockScreen else { return }
         send(.lockScreen)
     }
 
@@ -766,10 +788,18 @@ final class DesktopSessionModel {
 
     /// The Mac viewer's availability rules, from this connection's state.
     func availability(_ item: DesktopBarItem) -> DesktopItemAvailability {
-        DesktopBarAvailability.availability(item, DesktopBarState(
+        DesktopBarAvailability.availability(item, barState)
+    }
+
+    /// Send Keys offers Lock Screen... (never to a guest).
+    var offersLockScreen: Bool { DesktopBarAvailability.offersLockScreen(barState) }
+
+    /// A guest's chrome is a pure function of its latest rights message, never of "guest means view-only".
+    private var barState: DesktopBarState {
+        DesktopBarState(
             locked: isLocked, reconnecting: status.isReconnecting, accessNeeded: false,
             switching: switching != nil, mode: mode, canSurface: rights?.surface == true, fullscreenAvailable: false,
-            canClipboard: rights?.clipboard == true, canControl: rights?.control == true))
+            canClipboard: rights?.clipboard == true, canControl: rights?.control == true, guest: isGuest)
     }
 
     /// The Show menu's label: the current surface, or the fallback before the first surface (or for an empty name).
@@ -948,6 +978,8 @@ final class DesktopSessionModel {
                 resetNotices()
             case .resumePage:
                 guestAdmission = nil
+                // The new connection's first picture says You're in again.
+                soundHintShown = false
                 macState = nil
                 isLocked = false
                 resetNotices()

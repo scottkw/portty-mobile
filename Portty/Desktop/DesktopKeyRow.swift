@@ -145,9 +145,9 @@ final class DesktopKeyRow: UIInputView {
         }
         var sections: [UIMenuElement] = [
             UIMenu(options: .displayInline, children: SendKeysChord.allCases.filter { $0 != .lockScreen }.map(action)),
-            // Inline menus draw the divider before Lock Screen....
-            UIMenu(options: .displayInline, children: [action(.lockScreen)]),
         ]
+        // Inline menus draw the divider before Lock Screen...; a guest gets neither.
+        if model.offersLockScreen { sections.append(UIMenu(options: .displayInline, children: [action(.lockScreen)])) }
         if let caption = state.caption {
             sections.append(UIMenu(options: .displayInline, children: [UIAction(title: caption, attributes: .disabled) { _ in }]))
         }

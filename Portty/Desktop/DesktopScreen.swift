@@ -24,12 +24,16 @@ struct DesktopScreen: View {
     private var host: MacHost { model.host }
 
     private var presentation: DesktopPresentation {
-        DesktopPresentation.make(
+        // A guest's View Only follows its latest rights, and its lease banners (only with control) replace Someone is
+        // using this Mac.
+        let guest = model.isGuest
+        let control = model.rights?.control == true
+        return DesktopPresentation.make(
             status: model.status, hasPicture: model.hasPicture,
             stillTrying: model.stillTrying, backOnline: model.backOnline, macName: host.displayName,
             macState: model.macState, noPicture: model.noPicture, slow: model.slowConnection,
-            heldAtMac: model.heldAtMac, viewOnly: model.mode == .view, locked: model.isLocked,
-            canUnlock: model.canUnlock)
+            heldAtMac: !guest && model.heldAtMac, viewOnly: guest ? !control : model.mode == .view,
+            locked: model.isLocked, canUnlock: model.canUnlock, lease: model.leaseShown)
     }
 
     private var transition: AnyTransition {
@@ -58,6 +62,10 @@ struct DesktopScreen: View {
             #if GUEST_LINKS
             if waiting { announce(GuestCopy.waiting) }
             #endif
+        }
+        // A guest hears You're in and each rights change (UI-SPEC status announcements).
+        .onChange(of: model.toast?.id) {
+            if model.isGuest, let text = model.toast?.text { announce(text) }
         }
         .onChange(of: model.backOnline) { _, shown in
             if shown { announce("Back online") }
@@ -105,6 +113,7 @@ struct DesktopScreen: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(host.displayName) desktop")
                 .accessibilityValue(presentation.statusWord)
+                .accessibilityHint(stageHint)
                 .accessibilityIdentifier("desktop.stage")
                 .accessibilityAddTraits(.allowsDirectInteraction)
                 .accessibilityHidden(presentation.finalContent != nil)
@@ -171,7 +180,7 @@ struct DesktopScreen: View {
                     TerminalToast(text: toast.text).transition(.opacity)
                 }
                 if let lock = presentation.lockCard {
-                    DesktopLockCard(card: lock) { model.showingUnlock = true }.transition(.opacity)
+                    DesktopLockCard(card: lock, atMacText: lockText) { model.showingUnlock = true }.transition(.opacity)
                 }
             }
             .padding(.bottom, presentation.lockCard == nil ? 16 : 24)
@@ -240,6 +249,22 @@ struct DesktopScreen: View {
     }
 
     private var guestWaiting: Bool { model.guestAdmission == .waiting && model.guestEnded == nil }
+
+    /// The lock card's text-only words: a guest asks the person at the Mac (it never gets the Unlock button).
+    private var lockText: String {
+        #if GUEST_LINKS
+        if model.isGuest { return GuestCopy.lockCard }
+        #endif
+        return DesktopLockCard.atMacDefault
+    }
+
+    /// The stage's VoiceOver hint: a guest without control hears who can allow it.
+    private var stageHint: String {
+        #if GUEST_LINKS
+        if model.isGuest, model.rights?.control != true { return GuestCopy.viewOnlyHint }
+        #endif
+        return ""
+    }
 
     /// The Lock This Mac alert; Don't Lock only closes it.
     private var lockBinding: Binding<Bool> {

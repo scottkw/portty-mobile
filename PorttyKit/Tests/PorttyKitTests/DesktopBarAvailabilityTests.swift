@@ -56,6 +56,15 @@ struct DesktopBarAvailabilityTests {
          all("hidden", "hidden", "hidden", "hidden", "hidden", "hidden")),
         // a guest never gets the picker, even with the surface right
         (with { $0.guest = true }, all("hidden", "ok", "ok", "ok", "ok", "ok")),
+        // guest rows (plan 05-09; the Mac never grants a guest surface): control only
+        (with { $0.guest = true; $0.canSurface = false; $0.canClipboard = false },
+         all("hidden", "ok", "hidden", "ok", "ok", "ok")),
+        // clipboard only: Clipboard, nothing that drives the Mac
+        (with { $0.guest = true; $0.canSurface = false; $0.canControl = false; $0.mode = .view },
+         all("hidden", "hidden", "ok", "hidden", "hidden", "hidden")),
+        // control and clipboard, View Only chosen: Send Keys asks for Control first
+        (with { $0.guest = true; $0.canSurface = false; $0.mode = .view },
+         all("hidden", "Turn on Control first", "ok", "ok", "ok", "ok")),
     ])
     func availability(state: DesktopBarState, expected: [DesktopBarItem: String]) {
         #expect(Self.view(state) == expected)
@@ -67,6 +76,13 @@ struct DesktopBarAvailabilityTests {
         #expect(a[.sendKeys]?.controlOnly == false)
         #expect(DesktopBarAvailability.availability(Self.with { $0.locked = true; $0.accessNeeded = true })[.control]?
             .controlOnly == false)
+    }
+
+    /// DesktopControlBar.tsx drops Lock Screen from Send Keys for guests, whatever they were granted.
+    @Test func lockScreenIsNeverOfferedToAGuest() {
+        #expect(DesktopBarAvailability.offersLockScreen(Self.streaming))
+        #expect(!DesktopBarAvailability.offersLockScreen(Self.with { $0.guest = true }))
+        #expect(!DesktopBarAvailability.offersLockScreen(Self.with { $0.guest = true; $0.canControl = false }))
     }
 
     @Test func everyItemHasAnEntry() {

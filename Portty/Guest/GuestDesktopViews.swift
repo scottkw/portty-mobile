@@ -207,23 +207,4 @@ struct GuestFinalView: View {
         }
     }
 }
-
-/// A lease banner under the connection banner; the holder's name is shown verbatim, never as markdown (T-05-26).
-struct GuestLeaseBannerView: View {
-    let banner: GuestCopy.LeaseBanner
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: banner.icon).foregroundStyle(banner.role.color).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: banner.title).font(.headline)
-                Text(banner.body).font(.body).foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .glassEffect(.regular, in: Capsule())
-    }
-}
 #endif

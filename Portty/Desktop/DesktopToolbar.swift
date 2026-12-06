@@ -67,18 +67,21 @@ struct DesktopToolbar: ToolbarContent {
 
     private var optionsMenu: some View {
         Menu {
-            Section("Mode") {
-                Toggle("View Only", isOn: modeBinding(.view))
-                Toggle(isOn: modeBinding(.control)) {
-                    Text("Control")
-                    if let reason = Self.controlReason(model) { Text(reason) }
+            // A guest sees Mode and Touch only while the Mac grants control (UI-SPEC rights-gated chrome).
+            if !model.isGuest || model.rights?.control == true {
+                Section("Mode") {
+                    Toggle("View Only", isOn: modeBinding(.view))
+                    Toggle(isOn: modeBinding(.control)) {
+                        Text("Control")
+                        if let reason = Self.controlReason(model) { Text(reason) }
+                    }
+                    .disabled(model.rights?.control != true || Self.controlReason(model) != nil)
                 }
-                .disabled(model.rights?.control != true || Self.controlReason(model) != nil)
-            }
-            // Toggles as in Mode: an inline Picker in a Menu renders no "Touch" header, even inside a Section.
-            Section("Touch") {
-                Toggle("Trackpad", isOn: touchBinding(.trackpad))
-                Toggle("Direct Touch", isOn: touchBinding(.direct))
+                // Toggles as in Mode: an inline Picker in a Menu renders no "Touch" header, even inside a Section.
+                Section("Touch") {
+                    Toggle("Trackpad", isOn: touchBinding(.trackpad))
+                    Toggle("Direct Touch", isOn: touchBinding(.direct))
+                }
             }
             // iPad only, Control only (UI-SPEC U-05); choosing it again (or the pill, or the chord) releases.
             if model.isPad, model.mode == .control {
@@ -175,8 +178,11 @@ struct DesktopSendKeysItems: View {
         let state = model.sendKeys
         Group {
             ForEach(SendKeysChord.allCases.filter { $0 != .lockScreen }, id: \.self) { item($0) }
-            Divider()
-            item(.lockScreen)
+            // Never for a guest: no divider, no Lock Screen....
+            if model.offersLockScreen {
+                Divider()
+                item(.lockScreen)
+            }
         }
         .disabled(state?.enabled != true)
         if let caption = state?.caption { Text(caption) }

@@ -108,6 +108,10 @@ public enum DesktopBarAvailability {
         }
     }
 
+    /// Send Keys' Lock Screen item: never for a guest (DesktopControlBar.tsx lines 145-146), so no password is ever
+    /// asked for on someone else's Mac.
+    public static func offersLockScreen(_ s: DesktopBarState) -> Bool { !s.guest }
+
     /// A name from the wire: control and format characters and whitespace runs become one space, the ends are trimmed,
     /// and at most 128 characters are kept (T-03-19). Render the result only as `Text`.
     public static func cleanName(_ s: String) -> String {

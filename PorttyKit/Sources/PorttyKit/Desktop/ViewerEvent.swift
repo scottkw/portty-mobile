@@ -150,7 +150,7 @@ public enum GuestLeaseState: String, Sendable {
 }
 
 /// A guest's lease message. `name` is set only for `other` (cleaned upstream and again here); never logged.
-public struct GuestLease: Sendable, Equatable {
+public struct GuestLease: Sendable, Hashable {
     public let state: GuestLeaseState
     public let name: String
 

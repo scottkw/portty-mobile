@@ -10,9 +10,11 @@ struct DesktopPresentation: Equatable {
     enum Action: Equatable { case tryAgain, backToMacs, openSettings }
 
     /// Banners under the connection banner, in stacking order (UI-SPEC Banners).
-    enum Notice: Equatable {
+    enum Notice: Hashable {
         case slowConnection
         case someoneUsing
+        /// A guest's lease holder (other, owner, physical, unavailable), only while the guest has control.
+        case lease(GuestLease)
     }
 
     /// A final state: replaces the stage, keeps the nav title and back button (UI-SPEC Final states).
@@ -75,7 +77,7 @@ struct DesktopPresentation: Equatable {
     static func make(
         status: DesktopSessionModel.Status, hasPicture: Bool, stillTrying: Bool, backOnline: Bool, macName: String,
         macState: DesktopMacState? = nil, noPicture: Bool = false, slow: Bool = false, heldAtMac: Bool = false,
-        viewOnly: Bool = false, locked: Bool = false, canUnlock: Bool = false
+        viewOnly: Bool = false, locked: Bool = false, canUnlock: Bool = false, lease: GuestLease? = nil
     ) -> DesktopPresentation {
         var word: String
         var role: StatusRole
@@ -116,6 +118,7 @@ struct DesktopPresentation: Equatable {
         if !status.isReconnecting, final == nil {
             if slow { notices.append(.slowConnection) }
             if heldAtMac { notices.append(.someoneUsing) }
+            if let lease, lease.state != .you, lease.state != .free { notices.append(.lease(lease)) }
         }
         // Any other card or a final state outranks the lock card (the Mac viewer's showUnlock); it stays while reconnecting.
         let lock: LockCard? = locked && final == nil && stage == nil ? (canUnlock ? .unlockHere : .atMac) : nil
@@ -268,6 +271,9 @@ struct DesktopStageCardView: View {
 /// one line (large Dynamic Type, a narrow iPhone).
 struct DesktopLockCard: View {
     let card: DesktopPresentation.LockCard
+    /// The text-only variant's words; a guest's says to ask the person at the Mac.
+    var atMacText = Self.atMacDefault
+    static let atMacDefault = "This Mac is locked. Unlock it at the Mac."
     let unlock: () -> Void
 
     var body: some View {
@@ -290,7 +296,7 @@ struct DesktopLockCard: View {
                 .accessibilityHidden(true)
             switch card {
             case .unlockHere: Text("This Mac is locked").font(.headline)
-            case .atMac: Text("This Mac is locked. Unlock it at the Mac.").font(.headline)
+            case .atMac: Text(atMacText).font(.headline)
             }
         }
         .accessibilityElement(children: .combine)
@@ -321,6 +327,8 @@ struct DesktopNoticeBanner: View {
                 content(
                     icon: "hand.raised.fill", role: .neutral, title: "Someone is using this Mac",
                     body: "Your clicks and typing wait until they stop.")
+            case .lease(let lease):
+                leaseContent(lease)
             }
         }
         .padding(.horizontal, 16)
@@ -328,11 +336,21 @@ struct DesktopNoticeBanner: View {
         .glassEffect(.regular, in: Capsule())
     }
 
+    /// The guest copy lives in the flagged file (UI-SPEC U-20); without the flag no lease notice is ever made.
+    @ViewBuilder private func leaseContent(_ lease: GuestLease) -> some View {
+        #if GUEST_LINKS
+        if let banner = GuestCopy.leaseBanner(lease) {
+            content(icon: banner.icon, role: banner.role, title: banner.title, body: banner.body)
+        }
+        #endif
+    }
+
     private func content(icon: String, role: DesktopPresentation.StatusRole, title: String, body: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon).foregroundStyle(role.color).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
+                // Verbatim: a lease holder's name from another guest is never read as markdown or a link (T-05-26).
+                Text(verbatim: title).font(.headline)
                 Text(body).font(.body).foregroundStyle(.secondary)
             }
         }
