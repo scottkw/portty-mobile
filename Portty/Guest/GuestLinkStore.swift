@@ -18,7 +18,7 @@ enum GuestLinkStoreError: Error, Equatable {
 /// never synchronized, always in the explicit shared access group so the share extension can reach them and the
 /// Tailscale credential (default group) stays out of its reach (CONTEXT D-13, D-18; RESEARCH Pitfall 1).
 /// The layout is GuestLinkRecord's. Nothing in this file logs a value, and every failure throws to the caller.
-final class GuestLinkStore: @unchecked Sendable {
+final class GuestLinkStore: Sendable {
     private let service: String
 
     init(service: String = GuestLinkRecord.service) {
