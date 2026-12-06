@@ -90,7 +90,7 @@ final class GuestLinks {
     }
 
     func deleteAll() throws {
-        defer { reload() }
+        defer { reloadPending() }
         try store.deleteAll()
     }
 }

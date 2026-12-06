@@ -79,8 +79,8 @@ final class GuestLinkStore: @unchecked Sendable {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status) }
     }
 
-    /// Every recent, read by account only so an unreadable item goes too. The pending share-sheet item stays: it has
-    /// its own Dismiss (plans 05-17, 05-10).
+    /// Every guest item, read by account only so an unreadable item goes too. That includes the pending share-sheet
+    /// item: Settings promises to forget every link on this device, and it holds a token too (05-REVIEW WR-01).
     func deleteAll() throws {
         var query = try baseQuery()
         query[kSecMatchLimit] = kSecMatchLimitAll
@@ -91,7 +91,7 @@ final class GuestLinkStore: @unchecked Sendable {
         guard status == errSecSuccess else { throw Self.error(status) }
         guard let items = result as? [[String: Any]] else { throw GuestLinkStoreError.unreadable }
         let accounts = items.compactMap { $0[kSecAttrAccount as String] as? String }
-        for account in accounts where account != GuestLinkRecord.pendingAccount { try delete(id: account) }
+        for account in accounts { try delete(id: account) }
     }
 
     // MARK: Pending share-sheet link (plans 05-17, 05-10)

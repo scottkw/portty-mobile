@@ -158,7 +158,7 @@ struct GuestLinkStoreTests {
         #expect(try store.loadAll().map(\.port) == [7001, 7002])
     }
 
-    @Test func deleteAllKeepsPendingAndCredential() throws {
+    @Test func deleteAllClearsPendingButKeepsCredential() throws {
         defer {
             cleanUp()
             try? KeychainCredentialStore(service: service + ".credential").delete()
@@ -175,9 +175,12 @@ struct GuestLinkStoreTests {
         #expect(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
         try store.save(Self.link(port: 7444))
         try store.save(Self.link(port: 7445))
-        try store.deleteAll()
+        let links = GuestLinks(store: store)
+        #expect(links.pending != nil)
+        try links.deleteAll()
+        #expect(links.pending == nil && links.recents.isEmpty)
         #expect(try store.loadAll().isEmpty)
-        #expect(attributes(account: GuestLinkRecord.pendingAccount) != nil)
+        #expect(attributes(account: GuestLinkRecord.pendingAccount) == nil)
         #expect(try credentials.load() != nil)
         try store.deleteAll()
     }

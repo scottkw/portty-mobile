@@ -180,7 +180,8 @@ struct SettingsView: View {
             LabeledContent("Saved links", value: "\(guestLinks.recents.count)")
                 .accessibilityIdentifier("settings.guestCount")
             Button("Delete All Guest Links", role: .destructive) { confirmingDeleteAll = true }
-                .disabled(guestLinks.recents.isEmpty && !guestLinks.unreadable)
+                .disabled(guestLinks.recents.isEmpty && !guestLinks.unreadable && guestLinks.pending == nil
+                          && !guestLinks.pendingUnreadable)
             if deleteAllFailed {
                 Text("Couldn't remove this from your device. Try again.").foregroundStyle(.red)
             }

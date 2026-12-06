@@ -63,7 +63,6 @@ struct PorttyApp: App {
         try? KeychainCredentialStore().delete()
         #if GUEST_LINKS
         try? GuestLinkStore().deleteAll()
-        try? GuestLinkStore().deletePending()
         #endif
         if let domain = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: domain) }
     }
