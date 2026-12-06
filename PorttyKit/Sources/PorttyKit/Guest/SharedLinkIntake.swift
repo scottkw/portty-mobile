@@ -14,10 +14,12 @@ public enum SharedLinkIntake {
         GuestLink.parse(url.absoluteString).mapError { _ in .notGuestLink }
     }
 
-    public static func from(text: String) -> Result<GuestLink, SharedLinkIntakeError> {
+    /// Line breaks go first, as in the app's paste sheet: Notes and Mail share wrapped links.
+    public static func from(text shared: String) -> Result<GuestLink, SharedLinkIntakeError> {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
             preconditionFailure("NSDataDetector refused the .link type")
         }
+        let text = shared.filter { !$0.isNewline }
         guard let match = detector.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let range = Range(match.range, in: text)
         else { return .failure(.noLink) }

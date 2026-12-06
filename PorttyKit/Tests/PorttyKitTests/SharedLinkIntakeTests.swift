@@ -39,6 +39,13 @@ struct SharedLinkIntakeTests {
         #expect(link.capability.token == "eyJ2IjoxfQ.sig-Abc_9")
     }
 
+    /// 05-REVIEW IN-02: a link wrapped across lines (Notes, Mail) reads whole, as it does in the app's paste sheet.
+    @Test func wrappedLinkReadsWhole() throws {
+        let wrapped = "Join me: https://studio.tail1234.ts.net:7444/desktop/gu\nest/?cap=eyJ2Ijox\r\nfQ.sig-Abc_9 thanks"
+        let link = try SharedLinkIntake.from(text: wrapped).get()
+        #expect(link == (try GuestLink.parse(Self.link).get()))
+    }
+
     @Test(arguments: ["no link here", "", "   \n"])
     func textWithoutAURLIsNoLink(text: String) {
         #expect(SharedLinkIntake.from(text: text) == .failure(.noLink))
