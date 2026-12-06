@@ -10,6 +10,8 @@ enum GuestLinkStoreError: Error, Equatable {
     case failure(OSStatus)
     /// A stored item that does not decode or no longer validates.
     case unreadable
+    /// The pending share-sheet item does not decode or no longer validates: shown, never opened, never dropped silently.
+    case unreadablePending
 }
 
 /// Saved guest links, one Keychain generic password per Mac host and port: this device only, after first unlock,
@@ -90,6 +92,53 @@ final class GuestLinkStore: @unchecked Sendable {
         guard let items = result as? [[String: Any]] else { throw GuestLinkStoreError.unreadable }
         let accounts = items.compactMap { $0[kSecAttrAccount as String] as? String }
         for account in accounts where account != GuestLinkRecord.pendingAccount { try delete(id: account) }
+    }
+
+    // MARK: Pending share-sheet link (plans 05-17, 05-10)
+
+    /// nil only when there is no pending item. Whatever another process wrote is re-validated by the decode.
+    func loadPending() throws -> GuestLinkRecord? {
+        var query = try baseQuery()
+        query[kSecAttrAccount] = GuestLinkRecord.pendingAccount
+        query[kSecReturnData] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw Self.error(status) }
+        guard let data = result as? Data,
+              let record = try? GuestLinkRecord.decode(data, id: GuestLinkRecord.pendingAccount)
+        else { throw GuestLinkStoreError.unreadablePending }
+        return record
+    }
+
+    /// Writes or replaces the single pending item, the layout the share extension's PendingLinkWriter writes.
+    func savePending(_ link: GuestLink, now: Date = Date()) throws {
+        try writePending(GuestLinkRecord(id: GuestLinkRecord.pendingAccount, link: link, savedAt: now, openedAt: now).encoded())
+    }
+
+    /// Raw bytes under the pending account: savePending, and tests planting an unreadable item.
+    func writePending(_ data: Data) throws {
+        try deletePending()
+        var add = try baseQuery()
+        add[kSecAttrAccount] = GuestLinkRecord.pendingAccount
+        add[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        add[kSecValueData] = data
+        let status = SecItemAdd(add as CFDictionary, nil)
+        guard status == errSecSuccess else { throw Self.error(status) }
+    }
+
+    func deletePending() throws {
+        try delete(id: GuestLinkRecord.pendingAccount)
+    }
+
+    /// Moves the pending link into recents (host:port de-duplication, 20-item cap), then clears the slot. nil when the
+    /// slot is empty; an unreadable item throws and stays.
+    @discardableResult
+    func promotePending(now: Date = Date()) throws -> GuestLinkRecord? {
+        guard let pending = try loadPending() else { return nil }
+        let record = try save(pending.link, now: now)
+        try deletePending()
+        return record
     }
 
     // MARK: Helpers

@@ -91,6 +91,10 @@ struct WorkspaceRoot: View {
             lock.sceneBecameActive()
             // Back from the Tailscale app or the App Store: the checklist's row 1 re-reads the interface.
             directory.refreshInterface()
+            #if GUEST_LINKS
+            // Back from the share sheet: shows a pending link (never opens it) and recents another window changed.
+            guestLinks?.reloadPending()
+            #endif
         }
         .onChange(of: workspace.surface) { _, surface in
             if window.surface != surface { window.surface = surface }

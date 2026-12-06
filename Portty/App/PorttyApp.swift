@@ -35,6 +35,9 @@ struct PorttyApp: App {
         #endif
         _demoMode = State(initialValue: demoMode)
         #if GUEST_LINKS
+        #if DEBUG
+        UITestPendingLink.plant(in: UITestArguments.current())
+        #endif
         var guestLinks = GuestLinks()
         #if DEBUG
         // XCUITest only: guest links open on a scripted share server, never a real Mac.
@@ -60,6 +63,7 @@ struct PorttyApp: App {
         try? KeychainCredentialStore().delete()
         #if GUEST_LINKS
         try? GuestLinkStore().deleteAll()
+        try? GuestLinkStore().deletePending()
         #endif
         if let domain = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: domain) }
     }

@@ -127,6 +127,25 @@ enum UITestGuest {
 }
 #endif
 
+#if GUEST_LINKS
+/// Plan 05-10: plants the share extension's pending item before the UI loads, so rows can test the pending section
+/// without driving another app's share sheet. `-uitest-pending-link <url>` saves that link (the test passes it, so no
+/// host name enters app source); `-uitest-pending-corrupt` saves bytes that do not decode. Needs UI_SIGN=adhoc.
+enum UITestPendingLink {
+    static func plant(in arguments: [String]) {
+        if let index = arguments.firstIndex(of: "-uitest-pending-link") {
+            guard case .success(let link) = GuestLink.parse(arguments.dropFirst(index + 1).first ?? "") else {
+                fatalError("-uitest-pending-link needs a valid guest link")
+            }
+            do { try GuestLinkStore().savePending(link) } catch { fatalError("-uitest-pending-link could not save") }
+        }
+        if arguments.contains("-uitest-pending-corrupt") {
+            do { try GuestLinkStore().writePending(Data("not a link".utf8)) } catch { fatalError("-uitest-pending-corrupt could not save") }
+        }
+    }
+}
+#endif
+
 /// Answers every probe with one configured result; nothing else is scripted.
 private struct FixtureMacBackend: MacBackend {
     let probe: Result<MacProbe, MacBackendError>

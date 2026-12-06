@@ -1,6 +1,7 @@
 #if GUEST_LINKS
 import Foundation
 import PorttyKit
+import Security
 import SwiftUI
 import Testing
 import UIKit
@@ -124,6 +125,33 @@ struct GuestWorkspaceTests {
         workspace.open(ref)
         #expect(await wait(.seconds(10)) { guest.web.webView.window == nil && Self.stackDepth(window.rootViewController) == 2 })
         #expect(workspace.guest == nil)
+    }
+
+    /// Plan 05-10: Connect on a share-sheet link while the compact stack shows a pushed terminal or desktop (a relaunch
+    /// restores the last surface on iPhone) shows the guest page instead of crashing or dropping it.
+    @Test(.enabled(if: guestKeychainUsable, "unsigned build: run with CODE_SIGN_IDENTITY=- to use the Keychain"),
+          arguments: [SurfaceRef.Kind.session(id: "a"), .desktop])
+    func pendingLinkReplacesAPushedSurface(_ kind: SurfaceRef.Kind) async throws {
+        let service = "app.portty.mobile.tests.\(UUID().uuidString)"
+        let store = GuestLinkStore(service: service)
+        defer { SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary) }
+        let backend = GuestSessionTests.backend([.waiting])
+        let (window, workspace) = try await compactWindow(backend)
+        defer { window.isHidden = true }
+        defer { workspace.close() }
+        workspace.open(SurfaceRef(host: try MacHost("mac.example.invalid"), kind: kind))
+        #expect(await wait { Self.stackDepth(window.rootViewController) == 2 })
+
+        try store.savePending(try GuestSessionTests.link())
+        let links = GuestLinks(store: store, makeBackend: { _ in backend })
+        #expect(workspace.guest == nil)
+        try links.connectPending(in: workspace)
+        let guest = try #require(workspace.guest)
+        #expect(await wait(.seconds(10)) { guest.web.webView.window === window })
+        #expect(Self.stackDepth(window.rootViewController) == 2)
+        #expect(workspace.surface == nil)
+        #expect(links.pending == nil)
+        #expect(links.recents.map(\.link) == [try GuestSessionTests.link()])
     }
 
     /// The compact stack pushes the guest and the detail column shows it at regular width; swapping between them keeps

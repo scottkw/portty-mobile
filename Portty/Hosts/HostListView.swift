@@ -76,6 +76,12 @@ struct HostListView: View {
 
     @ViewBuilder
     private var rows: some View {
+        #if GUEST_LINKS
+        // UI-SPEC: the first section, above credential banners, in Demo Mode too (CONTEXT D-10, D-13).
+        if let guestLinks, showsPending {
+            PendingGuestLinkSection(guestLinks: guestLinks, isDemo: directory.isDemo)
+        }
+        #endif
         if directory.isDemo { DemoModeBanner() }
         if let banner = directory.credentialBanner, let kind = directory.credential?.kind {
             let deadEnd = banner.deadEnd(for: kind)
@@ -140,8 +146,16 @@ struct HostListView: View {
         #endif
     }
 
+    private var showsPending: Bool {
+        #if GUEST_LINKS
+        guestLinks.map { $0.pending != nil || $0.pendingUnreadable } ?? false
+        #else
+        false
+        #endif
+    }
+
     /// With other rows in the list, the empty state is a row too, so it never draws over them.
-    private var emptyIsRow: Bool { hasNotice || showsSharedWithYou }
+    private var emptyIsRow: Bool { hasNotice || showsSharedWithYou || showsPending }
 
     /// CONTEXT D-01: with no Mac in the list, the checklist shows while there is no credential or no Mac has ever
     /// worked; set up with a credential, "No online Macs found" shows instead. Demo Mode never shows it (D-06).
