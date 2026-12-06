@@ -87,9 +87,12 @@ class PorttyUITestCase: XCTestCase {
     }
 
     func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 10) {
+        // Assert the wait's own result: a second `exists` query can land in a one-frame layout gap (a list row
+        // unloaded mid-animation) and fail an element that is there; tap() re-resolves it.
+        let found = element.waitForExistence(timeout: timeout)
         // The hierarchy helps a failed run; the script redacts names from the log.
-        if !element.waitForExistence(timeout: timeout) { print(app.debugDescription) }
-        XCTAssertTrue(element.exists, "\(element) missing")
+        if !found { print(app.debugDescription) }
+        XCTAssertTrue(found, "\(element) missing")
         element.tap()
     }
 

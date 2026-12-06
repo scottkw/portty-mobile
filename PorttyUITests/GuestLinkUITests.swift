@@ -26,7 +26,12 @@ final class GuestLinkUITests: PorttyUITestCase {
         launchGuest()
         openGuestLinkSheet()
         tapWhenReady(field)
+        // iPhone: the sheet holds .large while typing (the Simulator's typing hides the soft keyboard, and at .medium
+        // the sheet bounced under the next tap). The iPad form sheet has no detents.
+        let bar = app.navigationBars["Open a Guest Link"]
+        let barY = bar.frame.minY
         field.typeText(Self.link)
+        let held = isPad || bar.frame.minY == barY
         tapWhenReady(app.buttons["Check Link"])
         let confirmed = app.staticTexts["my-mac"].waitForExistence(timeout: 5)
             && app.staticTexts["Share Desktop link for \(Self.host)"].exists
@@ -40,8 +45,9 @@ final class GuestLinkUITests: PorttyUITestCase {
             back = app.navigationBars["Macs"].waitForExistence(timeout: 5)
                 && waitForNonExistence(element("desktop.stage"), timeout: 5)
         }
-        let ok = confirmed && cleared && opened && back
-        let detail = "confirmation \(confirmed ? "shows Mac and host" : "missing"), field \(cleared ? "empty" : "kept text"), "
+        let ok = held && confirmed && cleared && opened && back
+        let detail = "sheet \(held ? "held still" : "moved") while typing, "
+            + "confirmation \(confirmed ? "shows Mac and host" : "missing"), field \(cleared ? "empty" : "kept text"), "
             + "desktop \(opened ? "opened" : "missing"), back \(back ? "returns to Macs" : "failed")"
         report("G1", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
@@ -95,7 +101,8 @@ final class GuestLinkUITests: PorttyUITestCase {
         tapWhenReady(check)
         let noPortRefused = errorShows(wrongShape) && !app.buttons["Connect"].exists
         clearField(noPort.count)
-        let disabledCleared = fieldIsEmpty && !check.isEnabled
+        // typeText returns before the app has taken every delete (quiescence is skipped): wait for the cleared state.
+        let disabledCleared = check.wait(for: \.isEnabled, toEqual: false, timeout: 5) && fieldIsEmpty
         let ok = disabledEmpty && noLink && httpRefused && noPortRefused && disabledCleared
         let detail = "Check Link \(disabledEmpty ? "disabled" : "enabled") when empty, no-link error \(noLink ? "shown" : "missing"), "
             + "http \(httpRefused ? "refused" : "accepted"), no port \(noPortRefused ? "refused" : "accepted"), "

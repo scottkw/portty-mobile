@@ -10,6 +10,8 @@ struct GuestPasteSheet: View {
     @State private var typed = ""
     @State private var link: GuestLink?
     @State private var error: String?
+    @State private var detent = PresentationDetent.medium
+    @FocusState private var typing: Bool
 
     static let wrongShape = "This isn't a Portty Share Desktop link. Ask the person at the Mac to copy it again from Share Desktop."
     static let noLink = "Your clipboard doesn't have a link. Copy the Share Desktop link, then tap Paste."
@@ -37,7 +39,7 @@ struct GuestPasteSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { workspace.presentedSheet = nil } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
         .presentationSizing(.form)
     }
 
@@ -57,6 +59,10 @@ struct GuestPasteSheet: View {
                 .autocorrectionDisabled()
                 .privacySensitive()
                 .accessibilityIdentifier("guest.field")
+                .focused($typing)
+                // Typing holds .large: at .medium the sheet drops whenever the soft keyboard hides (a hardware key,
+                // the Simulator's typing) and rises when it returns, moving Check Link under the finger.
+                .onChange(of: typing) { _, on in if on { detent = .large } }
                 .onChange(of: typed) { _, text in
                     guard text.contains(where: \.isNewline) else { return }
                     typed = text.filter { !$0.isNewline }
