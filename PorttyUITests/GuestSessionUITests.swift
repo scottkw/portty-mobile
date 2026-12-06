@@ -113,6 +113,7 @@ final class GuestSessionUITests: PorttyUITestCase {
     ]
 
     func testGS4_Endings() {
+        executionTimeAllowance = 600  // ten relaunches at 26-40 s each: about 320 s on iPad, over the 300 s default
         var failed: [String] = []
         for ending in Self.endings {
             connect(ending.scenario)
