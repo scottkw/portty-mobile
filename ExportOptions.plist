@@ -16,6 +16,8 @@
 	<dict>
 		<key>app.portty.mobile</key>
 		<string>Portty App Store</string>
+		<key>app.portty.mobile.share</key>
+		<string>Portty Share App Store</string>
 	</dict>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>
