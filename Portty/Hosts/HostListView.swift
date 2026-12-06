@@ -124,7 +124,7 @@ struct HostListView: View {
                 .transition(.opacity)
         }
         ForEach(directory.entries) { entry in
-            HostSectionView(entry: entry, directory: directory)
+            HostSectionView(entry: entry, directory: directory, compact: selection == nil)
         }
         // Below a banner the empty state is a row: as an overlay it drew over the banner and took its taps.
         if emptyIsRow && !showsFullChecklist {

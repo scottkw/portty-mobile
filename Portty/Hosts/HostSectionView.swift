@@ -69,6 +69,8 @@ extension HostEntry {
 struct HostSectionView: View {
     let entry: HostEntry
     let directory: HostDirectory
+    /// The compact stack's path holds CompactRoute values; the sidebar's selection holds SurfaceRef values.
+    let compact: Bool
     @Environment(TerminalSessionStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -110,8 +112,18 @@ struct HostSectionView: View {
         }
     }
 
+    /// A row's link: a value of the wrong type pushes nothing (no destination matches it).
+    @ViewBuilder
+    private func link<Content: View>(_ ref: SurfaceRef, @ViewBuilder label: () -> Content) -> some View {
+        if compact {
+            NavigationLink(value: WorkspaceModel.CompactRoute.surface(ref), label: label)
+        } else {
+            NavigationLink(value: ref, label: label)
+        }
+    }
+
     private func desktopRow(_ item: SidebarItem) -> some View {
-        NavigationLink(value: item.surface) {
+        link(item.surface) {
             Label {
                 Text("Desktop")
             } icon: {
@@ -129,7 +141,7 @@ struct HostSectionView: View {
     private func sessionRow(_ item: SidebarItem, id: String) -> some View {
         let readOnly = store.isKnownReadOnly(fqdn: entry.id, sessionID: id)
         let ref = item.surface
-        return NavigationLink(value: ref) {
+        return link(ref) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title)
                     .lineLimit(nameLines)
