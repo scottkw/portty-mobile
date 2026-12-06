@@ -94,7 +94,7 @@ struct WorkspaceModelTests {
         let recorder = SentRecorder()
         let workspace = WorkspaceModel(directory: Self.directory(recorder))
         let model = try await liveModel(workspace, Self.ref("a"))
-        workspace.compactPath = [Self.ref("a")]
+        workspace.compactPath = [.surface(Self.ref("a"))]
         try await Task.sleep(for: .milliseconds(300))
         #expect(model.isRunning)
         #expect(dials(recorder) == 1)
@@ -195,7 +195,7 @@ struct WorkspaceModelTests {
         #expect(workspace.terminalModel(for: ref) === model)
         #expect(dials(recorder) == 1)
         #expect(model.isRunning && model.status == .live)
-        #expect(workspace.compactPath == [ref])
+        #expect(workspace.compactPath == [.surface(ref)])
         #expect(claims(recorder).isEmpty)
         workspace.close()
     }

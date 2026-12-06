@@ -100,7 +100,7 @@ struct QuickCheckTests {
 
         let workspace = WorkspaceModel(directory: directory, router: Self.router(isPhone: true, defaults: defaults))
         #expect(workspace.surface == Self.ref("a"))
-        #expect(workspace.compactPath == [Self.ref("a")])
+        #expect(workspace.compactPath == [.surface(Self.ref("a"))])
         workspace.activate()
         let model = try #require(workspace.terminalModel(for: Self.ref("a")))
         #expect(await wait { model.hasRendered })

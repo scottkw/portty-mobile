@@ -124,13 +124,15 @@ struct WorkspaceRoot: View {
     private var stack: some View {
         NavigationStack(path: $workspace.compactPath) {
             HostListView(directory: directory, selection: nil)
-                .navigationDestination(for: SurfaceRef.self) { surfaceView($0) }
-                #if GUEST_LINKS
-                // Outside the [SurfaceRef] path: a guest is never a SurfaceRef. The system back ends it.
-                .navigationDestination(isPresented: Binding(
-                    get: { workspace.guest != nil },
-                    set: { if !$0 { workspace.closeGuest() } })) { guestScreen }
-                #endif
+                // The system back writes an empty path, which ends a guest too (clearSurface).
+                .navigationDestination(for: WorkspaceModel.CompactRoute.self) { route in
+                    switch route {
+                    case .surface(let ref): surfaceView(ref)
+                    #if GUEST_LINKS
+                    case .guest: guestScreen
+                    #endif
+                    }
+                }
         }
     }
 

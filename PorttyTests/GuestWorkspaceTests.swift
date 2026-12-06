@@ -36,7 +36,7 @@ struct GuestWorkspaceTests {
         let own = try #require(workspace.desktop(for: Self.ownRef))
         try Self.openGuest(workspace)
         #expect(workspace.surface == nil)
-        #expect(workspace.compactPath.isEmpty)
+        #expect(workspace.compactPath == [.guest])
         #expect(workspace.guest?.model.desktopMode == .guest(try GuestSessionTests.link()))
         // The own desktop's page ended with its surface.
         #expect(own.web.webView.navigationDelegate == nil)
@@ -80,22 +80,58 @@ struct GuestWorkspaceTests {
         #expect(web.webView.navigationDelegate == nil)
     }
 
-    /// The compact stack pushes the guest outside its [SurfaceRef] path and the detail column shows it at regular
-    /// width; swapping between them keeps the one page and its one connection (RESEARCH Pitfall 3).
-    @Test func guestSurvivesSizeClassSwap() async throws {
-        let backend = GuestSessionTests.backend([.waiting])
+    /// A compact WorkspaceRoot window and its model, found by its own window id (other windows register too). On
+    /// iPhone it may start on the app-wide history's last surface (AppRouter.shared), left by earlier tests.
+    private func compactWindow(_ backend: ScriptedMacBackend) async throws -> (UIWindow, WorkspaceModel) {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.traitOverrides.horizontalSizeClass = .compact
-        // Found by its own window id: other suites run in parallel and register windows too.
         let id = UUID()
         window.rootViewController = UIHostingController(
             rootView: WorkspaceRoot(window: .constant(WindowValue(id: id, surface: nil)), directory: HostDirectory { _ in backend }))
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
         let isOurs = { (model: WorkspaceModel) in model.windowID == id }
         #expect(await wait { SceneRegistry.shared.all.contains(where: isOurs) })
-        let workspace = try #require(SceneRegistry.shared.all.first(where: isOurs))
+        return (window, try #require(SceneRegistry.shared.all.first(where: isOurs)))
+    }
+
+    /// How many screens the window's compact stack holds (the list counts as one).
+    private static func stackDepth(_ controller: UIViewController?) -> Int? {
+        guard let controller else { return nil }
+        if let stack = controller as? UINavigationController { return stack.viewControllers.count }
+        return controller.children.lazy.compactMap { stackDepth($0) }.first
+    }
+
+    /// A guest link opened while the compact stack shows an own surface replaces that screen with the guest page.
+    /// Popping the surface and pushing the guest as two navigation changes in one update dropped the page or crashed
+    /// SwiftUI ("Can't remove more items from a collection than it contains").
+    @Test func guestReplacesAPushedSurface() async throws {
+        let backend = GuestSessionTests.backend([.waiting])
+        let (window, workspace) = try await compactWindow(backend)
+        defer { window.isHidden = true }
+        defer { workspace.close() }
+        let ref = SurfaceRef(host: try MacHost("mac.example.invalid"), kind: .session(id: "a"))
+        workspace.open(ref)
+        #expect(await wait { Self.stackDepth(window.rootViewController) == 2 })
+
+        try Self.openGuest(workspace, backend)
+        let guest = try #require(workspace.guest)
+        #expect(await wait(.seconds(10)) { guest.web.webView.window === window })
+        #expect(Self.stackDepth(window.rootViewController) == 2)
+        #expect(workspace.surface == nil)
+
+        // And back: an own surface replaces the guest the same way.
+        workspace.open(ref)
+        #expect(await wait(.seconds(10)) { guest.web.webView.window == nil && Self.stackDepth(window.rootViewController) == 2 })
+        #expect(workspace.guest == nil)
+    }
+
+    /// The compact stack pushes the guest and the detail column shows it at regular width; swapping between them keeps
+    /// the one page and its one connection (RESEARCH Pitfall 3).
+    @Test func guestSurvivesSizeClassSwap() async throws {
+        let backend = GuestSessionTests.backend([.waiting])
+        let (window, workspace) = try await compactWindow(backend)
+        defer { window.isHidden = true }
         defer { workspace.close() }
 
         try Self.openGuest(workspace, backend)

@@ -107,13 +107,34 @@ final class WorkspaceModel {
         }
     }
 
-    /// The compact NavigationStack path: a view of `surface`, so writing the current value back does nothing.
-    var compactPath: [SurfaceRef] {
-        get { surface.map { [$0] } ?? [] }
+    /// One screen pushed on the compact stack. The guest is in the path too: popping a surface and pushing a separate
+    /// `isPresented` destination in one update dropped the guest or crashed SwiftUI's NavigationStack.
+    enum CompactRoute: Hashable {
+        case surface(SurfaceRef)
+        #if GUEST_LINKS
+        /// No link: the token stays on the handle.
+        case guest
+        #endif
+    }
+
+    /// The compact NavigationStack path: a view of `surface` (or the guest), so writing the current value back does
+    /// nothing. Every change is one path replacement.
+    var compactPath: [CompactRoute] {
+        get {
+            #if GUEST_LINKS
+            if guest != nil { return [.guest] }
+            #endif
+            return surface.map { [.surface($0)] } ?? []
+        }
         set {
-            // A guest desktop is pushed outside the path; a write-back of the empty path must not end it.
             guard newValue != compactPath else { return }
-            if let ref = newValue.last { open(ref) } else { clearSurface() }
+            switch newValue.last {
+            case .surface(let ref)?: open(ref)
+            case nil: clearSurface()
+            #if GUEST_LINKS
+            case .guest?: break  // Only openGuest shows a guest.
+            #endif
+            }
         }
     }
 
