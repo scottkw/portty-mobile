@@ -13,45 +13,36 @@ public enum DesktopBarItem: CaseIterable, Sendable, Hashable {
     case clipboard
     case swap
     case control
-    case fullscreen
 }
 
-/// The Mac's `BarState` (DesktopControlBar.tsx lines 42-63).
+/// The Mac's `BarState` (DesktopControlBar.tsx lines 42-63), minus accessNeeded, fullscreenAvailable and embedded:
+/// this app never had a value for them (no Accessibility signal, no Full Screen item, not the Mac's own tab).
 public struct DesktopBarState: Sendable, Equatable {
     public var locked: Bool
     public var reconnecting: Bool
-    /// Posted input has no effect on the Mac (Control needs Accessibility).
-    public var accessNeeded: Bool
     /// A pick is in flight.
     public var switching: Bool
     public var mode: DesktopControlMode
     /// The hello grants surface choice.
     public var canSurface: Bool
-    public var fullscreenAvailable: Bool
     /// The hello grants the clipboard right.
     public var canClipboard: Bool
     /// The viewer holds the control right.
     public var canControl: Bool
     public var guest: Bool
-    /// The Mac app's own Desktop tab: Swap is not offered.
-    public var embedded: Bool
 
     public init(
-        locked: Bool, reconnecting: Bool, accessNeeded: Bool, switching: Bool, mode: DesktopControlMode,
-        canSurface: Bool, fullscreenAvailable: Bool, canClipboard: Bool, canControl: Bool = true, guest: Bool = false,
-        embedded: Bool = false
+        locked: Bool, reconnecting: Bool, switching: Bool, mode: DesktopControlMode, canSurface: Bool,
+        canClipboard: Bool, canControl: Bool = true, guest: Bool = false
     ) {
         self.locked = locked
         self.reconnecting = reconnecting
-        self.accessNeeded = accessNeeded
         self.switching = switching
         self.mode = mode
         self.canSurface = canSurface
-        self.fullscreenAvailable = fullscreenAvailable
         self.canClipboard = canClipboard
         self.canControl = canControl
         self.guest = guest
-        self.embedded = embedded
     }
 }
 
@@ -62,14 +53,11 @@ public struct DesktopItemAvailability: Sendable, Equatable {
     /// It cannot be used now; `reason` says why.
     public var disabled: Bool
     public var reason: String?
-    /// Only the Control choice is greyed; View Only stays selectable (Control needs Accessibility).
-    public var controlOnly: Bool
 
-    public init(hidden: Bool, disabled: Bool, reason: String?, controlOnly: Bool = false) {
+    public init(hidden: Bool, disabled: Bool, reason: String?) {
         self.hidden = hidden
         self.disabled = disabled
         self.reason = reason
-        self.controlOnly = controlOnly
     }
 }
 
@@ -91,20 +79,14 @@ public enum DesktopBarAvailability {
         case .picker:
             return grey(lost ?? (s.switching ? "Switching..." : nil), hidden: !s.canSurface || s.guest)
         case .sendKeys:
-            let reason = lost ?? (s.accessNeeded ? "Control needs Accessibility" : s.mode == .view ? "Turn on Control first" : nil)
+            let reason = lost ?? (s.mode == .view ? "Turn on Control first" : nil)
             return grey(reason, hidden: noControl)
         case .clipboard:
             return grey(lost, hidden: !s.canClipboard)
         case .swap:
-            return grey(nil, hidden: noControl || s.embedded)
+            return grey(nil, hidden: noControl)
         case .control:
-            if lost == nil, s.accessNeeded {
-                return DesktopItemAvailability(
-                    hidden: noControl, disabled: true, reason: "Control needs Accessibility", controlOnly: true)
-            }
             return grey(lost, hidden: noControl)
-        case .fullscreen:
-            return grey(nil, hidden: !s.fullscreenAvailable || noControl)
         }
     }
 

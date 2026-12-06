@@ -797,9 +797,9 @@ final class DesktopSessionModel {
     /// A guest's chrome is a pure function of its latest rights message, never of "guest means view-only".
     private var barState: DesktopBarState {
         DesktopBarState(
-            locked: isLocked, reconnecting: status.isReconnecting, accessNeeded: false,
-            switching: switching != nil, mode: mode, canSurface: rights?.surface == true, fullscreenAvailable: false,
-            canClipboard: rights?.clipboard == true, canControl: rights?.control == true, guest: isGuest)
+            locked: isLocked, reconnecting: status.isReconnecting, switching: switching != nil, mode: mode,
+            canSurface: rights?.surface == true, canClipboard: rights?.clipboard == true,
+            canControl: rights?.control == true, guest: isGuest)
     }
 
     /// The Show menu's label: the current surface, or the fallback before the first surface (or for an empty name).

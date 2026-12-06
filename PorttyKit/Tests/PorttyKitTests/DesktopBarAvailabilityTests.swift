@@ -6,8 +6,7 @@ import Testing
 @Suite("DesktopBarAvailabilityTests")
 struct DesktopBarAvailabilityTests {
     private static let streaming = DesktopBarState(
-        locked: false, reconnecting: false, accessNeeded: false, switching: false, mode: .control, canSurface: true,
-        fullscreenAvailable: true, canClipboard: true)
+        locked: false, reconnecting: false, switching: false, mode: .control, canSurface: true, canClipboard: true)
 
     private static func with(_ change: (inout DesktopBarState) -> Void) -> DesktopBarState {
         var s = streaming
@@ -22,60 +21,46 @@ struct DesktopBarAvailabilityTests {
         }
     }
 
-    private static func all(_ picker: String, _ sendKeys: String, _ clipboard: String, _ swap: String, _ control: String,
-                            _ fullscreen: String) -> [DesktopBarItem: String] {
-        [.picker: picker, .sendKeys: sendKeys, .clipboard: clipboard, .swap: swap, .control: control,
-         .fullscreen: fullscreen]
+    private static func all(_ picker: String, _ sendKeys: String, _ clipboard: String, _ swap: String, _ control: String)
+        -> [DesktopBarItem: String] {
+        [.picker: picker, .sendKeys: sendKeys, .clipboard: clipboard, .swap: swap, .control: control]
     }
 
     @Test(arguments: [
         // streaming: everything enabled
-        (streaming, all("ok", "ok", "ok", "ok", "ok", "ok")),
-        // locked: what sends is greyed Locked; Swap and Full Screen stay
-        (with { $0.locked = true }, all("Locked", "Locked", "Locked", "ok", "Locked", "ok")),
+        (streaming, all("ok", "ok", "ok", "ok", "ok")),
+        // locked: what sends is greyed Locked; Swap stays
+        (with { $0.locked = true }, all("Locked", "Locked", "Locked", "ok", "Locked")),
         // reconnecting: the same with Reconnecting
-        (with { $0.reconnecting = true }, all("Reconnecting", "Reconnecting", "Reconnecting", "ok", "Reconnecting", "ok")),
-        // needs accessibility: Send Keys and the Control segment only
-        (with { $0.accessNeeded = true },
-         all("ok", "Control needs Accessibility", "ok", "ok", "Control needs Accessibility", "ok")),
+        (with { $0.reconnecting = true }, all("Reconnecting", "Reconnecting", "Reconnecting", "ok", "Reconnecting")),
         // switching greys the picker only
-        (with { $0.switching = true }, all("Switching...", "ok", "ok", "ok", "ok", "ok")),
+        (with { $0.switching = true }, all("Switching...", "ok", "ok", "ok", "ok")),
         // View Only greys Send Keys with Turn on Control first
-        (with { $0.mode = .view }, all("ok", "Turn on Control first", "ok", "ok", "ok", "ok")),
+        (with { $0.mode = .view }, all("ok", "Turn on Control first", "ok", "ok", "ok")),
         // hides what this viewer can never use
-        (with { $0.canSurface = false; $0.fullscreenAvailable = false }, all("hidden", "ok", "ok", "ok", "ok", "hidden")),
-        (with { $0.canClipboard = false }, all("ok", "ok", "hidden", "ok", "ok", "ok")),
+        (with { $0.canSurface = false }, all("hidden", "ok", "ok", "ok", "ok")),
+        (with { $0.canClipboard = false }, all("ok", "ok", "hidden", "ok", "ok")),
         // locked wins over View Only
-        (with { $0.locked = true; $0.mode = .view }, all("Locked", "Locked", "Locked", "ok", "Locked", "ok")),
-        // embedded (the Mac app's Desktop tab) hides Swap only
-        (with { $0.embedded = true }, all("ok", "ok", "ok", "hidden", "ok", "ok")),
+        (with { $0.locked = true; $0.mode = .view }, all("Locked", "Locked", "Locked", "ok", "Locked")),
         // without the control right nothing that drives the Mac is offered
-        (with { $0.canControl = false }, all("ok", "hidden", "ok", "hidden", "hidden", "hidden")),
+        (with { $0.canControl = false }, all("ok", "hidden", "ok", "hidden", "hidden")),
         // a guest with no grants: every item hidden
         (with { $0.guest = true; $0.canControl = false; $0.canSurface = false; $0.canClipboard = false },
-         all("hidden", "hidden", "hidden", "hidden", "hidden", "hidden")),
+         all("hidden", "hidden", "hidden", "hidden", "hidden")),
         // a guest never gets the picker, even with the surface right
-        (with { $0.guest = true }, all("hidden", "ok", "ok", "ok", "ok", "ok")),
+        (with { $0.guest = true }, all("hidden", "ok", "ok", "ok", "ok")),
         // guest rows (plan 05-09; the Mac never grants a guest surface): control only
         (with { $0.guest = true; $0.canSurface = false; $0.canClipboard = false },
-         all("hidden", "ok", "hidden", "ok", "ok", "ok")),
+         all("hidden", "ok", "hidden", "ok", "ok")),
         // clipboard only: Clipboard, nothing that drives the Mac
         (with { $0.guest = true; $0.canSurface = false; $0.canControl = false; $0.mode = .view },
-         all("hidden", "hidden", "ok", "hidden", "hidden", "hidden")),
+         all("hidden", "hidden", "ok", "hidden", "hidden")),
         // control and clipboard, View Only chosen: Send Keys asks for Control first
         (with { $0.guest = true; $0.canSurface = false; $0.mode = .view },
-         all("hidden", "Turn on Control first", "ok", "ok", "ok", "ok")),
+         all("hidden", "Turn on Control first", "ok", "ok", "ok")),
     ])
     func availability(state: DesktopBarState, expected: [DesktopBarItem: String]) {
         #expect(Self.view(state) == expected)
-    }
-
-    @Test func onlyTheControlSegmentIsMarkedControlOnly() {
-        let a = DesktopBarAvailability.availability(Self.with { $0.accessNeeded = true })
-        #expect(a[.control]?.controlOnly == true)
-        #expect(a[.sendKeys]?.controlOnly == false)
-        #expect(DesktopBarAvailability.availability(Self.with { $0.locked = true; $0.accessNeeded = true })[.control]?
-            .controlOnly == false)
     }
 
     /// DesktopControlBar.tsx drops Lock Screen from Send Keys for guests, whatever they were granted.
