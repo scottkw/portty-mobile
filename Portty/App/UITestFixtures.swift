@@ -12,6 +12,8 @@ enum UITestFixture: String {
     case firstrunNothingShared = "firstrun-nothing-shared"
     case firstrunReady = "firstrun-ready"
     case firstrunDesktopOnly = "firstrun-desktop-only"
+    /// Plan 05-06: one typed Mac per Mac-row dead end, set up before.
+    case deadends
 
     /// The set-up flag's own suite, cleared at every launch, so a UI row never marks the real app as set up.
     private static let defaultsSuite = "app.portty.mobile.uitest"
@@ -26,26 +28,37 @@ enum UITestFixture: String {
 
     private var interfaceUp: Bool { self != .firstrunOffline }
 
-    /// nil: no Mac in the list. Otherwise one typed Mac answering this.
-    private var probe: Result<MacProbe, MacBackendError>? {
+    private var setUp: Bool { self == .deadends }
+
+    /// The typed Macs and what each answers; empty: no Mac in the list.
+    private var macs: [(fqdn: String, probe: Result<MacProbe, MacBackendError>)] {
+        let studio = "studio.uitest.invalid"
         let session = SessionMeta(id: "s1", name: "build", status: "running", url: "https://studio.uitest.invalid:7444/sessions/s1")
         return switch self {
-        case .firstrunOffline, .firstrunOnline: nil
-        case .firstrunOtherAccount: .failure(.otherAccount)
-        case .firstrunNotPortty: .failure(.notPortty(status: 404))
-        case .firstrunNothingShared: .success(MacProbe(sessions: [], desktopAlways: false))
-        case .firstrunReady: .success(MacProbe(sessions: [session], desktopAlways: false))
-        case .firstrunDesktopOnly: .success(MacProbe(sessions: [], desktopAlways: true))
+        case .firstrunOffline, .firstrunOnline: []
+        case .firstrunOtherAccount: [(studio, .failure(.otherAccount))]
+        case .firstrunNotPortty: [(studio, .failure(.notPortty(status: 404)))]
+        case .firstrunNothingShared: [(studio, .success(MacProbe(sessions: [], desktopAlways: false)))]
+        case .firstrunReady: [(studio, .success(MacProbe(sessions: [session], desktopAlways: false)))]
+        case .firstrunDesktopOnly: [(studio, .success(MacProbe(sessions: [], desktopAlways: true)))]
+        case .deadends: [
+            ("mac-unreachable.uitest.invalid", .failure(.unreachable(.timeout))),
+            ("mac-other.uitest.invalid", .failure(.otherAccount)),
+            ("mac-notportty.uitest.invalid", .failure(.notPortty(status: 404))),
+            ("mac-nothing.uitest.invalid", .success(MacProbe(sessions: [], desktopAlways: false))),
+        ]
         }
     }
 
     @MainActor func directory() -> HostDirectory {
         let up = interfaceUp
-        let probe = probe
+        let macs = macs
+        let probes = Dictionary(uniqueKeysWithValues: macs.map { ($0.fqdn, $0.probe) })
         let defaults = UserDefaults(suiteName: Self.defaultsSuite)!
         defaults.removePersistentDomain(forName: Self.defaultsSuite)
+        if setUp { defaults.set(true, forKey: HostDirectory.setUpKey) }
         let directory = HostDirectory(
-            makeBackend: { _ in FixtureMacBackend(probe: probe ?? .failure(.unreachable(.timeout))) },
+            makeBackend: { host in FixtureMacBackend(probe: probes[host.fqdn] ?? .failure(.unreachable(.timeout))) },
             credentialStore: InMemoryCredentialStore(),
             cacheFile: nil,
             makeDirectory: { _ in ScriptedTailscaleDirectory(devicesResult: .success([]), expiry: nil) },
@@ -54,7 +67,7 @@ enum UITestFixture: String {
             calendar: .current,
             setupDefaults: defaults
         )
-        if probe != nil { try! directory.addTyped("studio.uitest.invalid") }
+        for mac in macs { try! directory.addTyped(mac.fqdn) }
         return directory
     }
 }

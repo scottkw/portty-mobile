@@ -538,8 +538,8 @@ struct HostDirectoryTests {
                 action: nil, desktopFooter: nil))
         #expect(Row.make(entry: try Self.entry(.unreachable)) ==
             Row(statusLabel: "Can't reach", symbol: "wifi.exclamationmark", role: .attention,
-                explanation: "The Mac didn't answer. It may be asleep or offline. Wake it, then check again.",
-                action: .checkAgain, desktopFooter: nil))
+                explanation: "The Mac didn't answer. It may be offline or asleep. Wake it, and to keep it reachable turn on Wake for network access in System Settings on the Mac. Then check again.",
+                action: .checkMacAgain, desktopFooter: nil))
     }
 
     @Test func checkingShowsCheckingAndKeepsTheLastKnownRows() throws {

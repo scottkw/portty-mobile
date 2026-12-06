@@ -4,14 +4,12 @@ import UIKit
 
 /// The status words, symbol, explanation and action for one Mac, with the UI-SPEC Host states copy verbatim.
 struct HostRowContent: Equatable {
-    enum Action: Equatable { case checkAgain }
-
     var statusLabel: String
     var symbol: String
     var role: TerminalPresentation.StatusRole
     /// The one non-tappable row shown instead of sessions; nil for Ready.
     var explanation: String?
-    var action: Action?
+    var action: DeadEnd.Action?
     var desktopFooter: String?
 
     static func make(entry: HostEntry) -> HostRowContent {
@@ -55,10 +53,7 @@ struct HostRowContent: Equatable {
                 explanation: "This device isn't connected to Tailscale. Open the Tailscale app and connect, then pull down to refresh.",
                 action: nil, desktopFooter: nil)
         case .unreachable:
-            row = HostRowContent(
-                statusLabel: "Can't reach", symbol: "wifi.exclamationmark", role: .attention,
-                explanation: "The Mac didn't answer. It may be asleep or offline. Wake it, then check again.",
-                action: .checkAgain, desktopFooter: nil)
+            row = HostRowContent(.macAsleep, symbol: "wifi.exclamationmark", role: .attention)
         }
         // While probing, the last known rows stay under a "Checking..." header.
         if entry.isChecking {
@@ -67,6 +62,14 @@ struct HostRowContent: Equatable {
             row.action = nil
         }
         return row
+    }
+}
+
+extension HostRowContent {
+    /// A dead-end row: the status label, explanation and action come from the one table (CONTEXT D-04).
+    init(_ deadEnd: DeadEnd, symbol: String, role: TerminalPresentation.StatusRole) {
+        self.init(statusLabel: deadEnd.title, symbol: symbol, role: role, explanation: deadEnd.body,
+                  action: deadEnd.actions.first, desktopFooter: nil)
     }
 }
 
@@ -98,8 +101,8 @@ struct HostSectionView: View {
                     Text(explanation)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if row.action == .checkAgain {
-                        Button("Check Mac Again") {
+                    if row.action == .checkMacAgain {
+                        Button(DeadEnd.Action.checkMacAgain.title) {
                             Task { await directory.checkAgain(entry.id) }
                         }
                         .buttonStyle(.borderedProminent)

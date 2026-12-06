@@ -119,4 +119,29 @@ final class FirstRunUITests: PorttyUITestCase {
         let one = waitStep(1, contains: ["Done", "Connected to your tailnet."])
         finish("FR2", one.ok, "step 1 -> \(one.ok ? "Done" : one.label)")
     }
+
+    // MARK: Dead ends (plan 05-06, STORE-02)
+
+    /// The list cell whose text contains `text`, scrolling down up to four times; lazy lists build off-screen rows late.
+    private func cell(containing text: String, timeout: TimeInterval = 5) -> XCUIElement {
+        let cell = app.cells.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        if cell.waitForExistence(timeout: timeout) { return cell }
+        for _ in 0..<4 where !cell.exists { app.swipeUp() }
+        return cell
+    }
+
+    private func hasControl(_ title: String, in scope: XCUIElement) -> Bool {
+        scope.buttons[title].exists || scope.links[title].exists
+    }
+
+    func testDE1_UnreachableOfflineOrAsleep() {
+        launchFixture("deadends")
+        let row = cell(containing: "offline or asleep")
+        let wake = row.exists && row.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Wake for network access")).firstMatch.exists
+        let again = hasControl("Check Mac Again", in: row)
+        let certain = element(labelContains: "is asleep").exists
+        shot("de1-unreachable")
+        finish("DE1", row.exists && wake && again && !certain,
+               "offline-or-asleep row \(row.exists); Wake for network access \(wake); Check Mac Again \(again); 'is asleep' anywhere \(certain)")
+    }
 }
