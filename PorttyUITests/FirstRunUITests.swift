@@ -144,4 +144,55 @@ final class FirstRunUITests: PorttyUITestCase {
         finish("DE1", row.exists && wake && again && !certain,
                "offline-or-asleep row \(row.exists); Wake for network access \(wake); Check Mac Again \(again); 'is asleep' anywhere \(certain)")
     }
+
+    func testDE2_TailscaleOff() {
+        launchFixture("deadends-tailscale-off")
+        let row = cell(containing: "Open the Tailscale app and connect")
+        let link = hasControl("Get Tailscale", in: row)
+        shot("de2-tailscale-off")
+        finish("DE2", row.exists && link, "Tailscale off row \(row.exists); Get Tailscale in it \(link)")
+    }
+
+    func testDE3_OtherAccountNoRetry() {
+        launchFixture("deadends")
+        let row = cell(containing: "Sign in to the same account")
+        let retry = hasControl("Check Mac Again", in: row)
+        finish("DE3", row.exists && !retry, "Other account row \(row.exists); Check Mac Again in it \(retry)")
+    }
+
+    func testDE4_NotRunningPortty() {
+        launchFixture("deadends")
+        let row = cell(containing: "didn't answer like a Mac running Portty")
+        let link = hasControl("Get Portty for Mac", in: row)
+        finish("DE4", row.exists && link, "Not running Portty row \(row.exists); Get Portty for Mac in it \(link)")
+    }
+
+    func testDE5_KeyExpiredAndUnreachable() {
+        launchFixture("deadends-key-expired")
+        let banner = app.staticTexts["Tailscale key expired"].firstMatch
+        let shown = banner.waitForExistence(timeout: 10)
+        let replace = app.buttons["Replace Key"].firstMatch.exists
+        let row = cell(containing: "offline or asleep")
+        let again = hasControl("Check Mac Again", in: row)
+        // Stable order: the credential banner above the Mac section.
+        let above = shown && row.exists && banner.frame.maxY <= row.frame.minY
+        shot("de5-key-expired")
+        finish("DE5", shown && replace && row.exists && again && above,
+               "banner \(shown); Replace Key \(replace); offline-or-asleep row \(row.exists); Check Mac Again \(again); banner above \(above)")
+    }
+
+    func testDE6_NoMacFound() {
+        launchFixture("deadends-no-mac-found")
+        let title = app.staticTexts["No online Macs found"].firstMatch.waitForExistence(timeout: 10)
+        let body = element(labelContains: "runs Portty 2.0 or later").exists
+        let buttons = ["Refresh Macs", "Setup Help", "Try Demo Mode"].map { app.buttons[$0].firstMatch.exists }
+        shot("de6-no-mac-found")
+        // Setup Help is the window's sheet with a Close button.
+        tapWhenReady(app.buttons["Setup Help"].firstMatch)
+        let help = app.staticTexts["Set up Portty"].waitForExistence(timeout: 5)
+        tapWhenReady(app.buttons["Close"].firstMatch)
+        let closed = waitForNonExistence(app.staticTexts["Set up Portty"], timeout: 5)
+        let ok = title && body && !buttons.contains(false) && help && closed
+        finish("DE6", ok, "title \(title); body \(body); Refresh Macs, Setup Help, Try Demo Mode \(buttons); Setup Help sheet \(help), closed \(closed)")
+    }
 }

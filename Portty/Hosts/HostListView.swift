@@ -65,12 +65,13 @@ struct HostListView: View {
     private var rows: some View {
         if directory.isDemo { DemoModeBanner() }
         if let banner = directory.credentialBanner, let kind = directory.credential?.kind {
+            let deadEnd = banner.deadEnd(for: kind)
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Label {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(banner.title(for: kind)).font(.headline)
-                            Text(banner.body(for: kind)).foregroundStyle(.secondary)
+                            Text(deadEnd.title).font(.headline)
+                            Text(deadEnd.body).foregroundStyle(.secondary)
                         }
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -85,8 +86,8 @@ struct HostListView: View {
         if directory.refreshFailed {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Couldn't reach Tailscale to refresh. Showing your last list.")
-                    Button("Refresh Macs") { Task { await directory.refresh() } }
+                    Text(DeadEnd.refreshFailed.title)
+                    Button(DeadEnd.Action.refreshMacs.title) { Task { await directory.refresh() } }
                         .buttonStyle(.borderedProminent)
                 }
             }
@@ -130,14 +131,27 @@ struct HostListView: View {
             if directory.isLoadingFirstList {
                 ProgressView()
             } else {
+                let deadEnd = DeadEnd.noMacFound
                 ContentUnavailableView {
-                    Label { Text("No online Macs found").font(.title2.weight(.semibold)) } icon: { Image(systemName: "desktopcomputer") }
+                    Label { Text(deadEnd.title).font(.title2.weight(.semibold)) } icon: { Image(systemName: "desktopcomputer") }
                 } description: {
-                    Text("Make sure Portty is running on a Mac signed in to the same Tailscale account, then pull down to refresh.")
+                    Text(deadEnd.body)
                 } actions: {
-                    Button("Refresh Macs") { Task { await directory.refresh() } }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
+                    ForEach(deadEnd.actions, id: \.self) { action in
+                        switch action {
+                        case .refreshMacs:
+                            Button(action.title) { Task { await directory.refresh() } }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.large)
+                        case .setupHelp:
+                            Button(action.title) { workspace.presentedSheet = .setupHelp }
+                                .buttonStyle(.bordered)
+                        case .tryDemo:
+                            if let tryDemo { Button(action.title, action: tryDemo).buttonStyle(.bordered) }
+                        default:
+                            EmptyView()
+                        }
+                    }
                 }
             }
         }
@@ -146,21 +160,11 @@ struct HostListView: View {
 
 extension CredentialBanner {
     /// Only an API key has a date, so `.expiring` is key copy; `.expired` on an OAuth client means Tailscale refused it.
-    func title(for kind: TailscaleCredential.Kind) -> String {
+    func deadEnd(for kind: TailscaleCredential.Kind) -> DeadEnd {
         switch (self, kind) {
-        case (.expiring(0), _): "Tailscale key expires today"
-        case (.expiring(1), _): "Tailscale key expires in 1 day"
-        case (.expiring(let days), _): "Tailscale key expires in \(days) days"
-        case (.expired, .apiKey): "Tailscale key expired"
-        case (.expired, .oauthClient): "Tailscale client stopped working"
-        }
-    }
-
-    func body(for kind: TailscaleCredential.Kind) -> String {
-        switch (self, kind) {
-        case (.expiring, _): "Replace it to keep finding new Macs."
-        case (.expired, .apiKey): "Your cached and typed Macs still work. Replace the key to find new Macs."
-        case (.expired, .oauthClient): "Your cached and typed Macs still work. Replace the client to find new Macs."
+        case (.expiring(let days), _): .keyExpiring(days: days)
+        case (.expired, .apiKey): .keyExpired
+        case (.expired, .oauthClient): .clientRejected
         }
     }
 }

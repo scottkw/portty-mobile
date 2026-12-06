@@ -28,30 +28,15 @@ struct HostRowContent: Equatable {
                 explanation: "No sessions are shared from this Mac. Share a session in Portty on the Mac, then pull down to refresh.",
                 action: nil, desktopFooter: nil)
         case .nothingShared where HostStateMapper.isHedged(.nothingShared, seenPortty: entry.seenPortty):
-            row = HostRowContent(
-                statusLabel: "Nothing shared, or Portty isn't running", symbol: "tray", role: .neutral,
-                explanation: "This Mac refused the connection. Share a session in Portty on this Mac, or open Portty on it, then pull down to refresh.",
-                action: nil, desktopFooter: nil)
+            row = HostRowContent(.nothingSharedHedged, symbol: "tray", role: .neutral)
         case .nothingShared:
-            row = HostRowContent(
-                statusLabel: "Nothing shared", symbol: "tray", role: .neutral,
-                explanation: "Portty is running, but nothing is shared from this Mac. Share a session in Portty on the Mac, then pull down to refresh.",
-                action: nil, desktopFooter: nil)
+            row = HostRowContent(.nothingShared, symbol: "tray", role: .neutral)
         case .notRunningPortty:
-            row = HostRowContent(
-                statusLabel: "Not running Portty", symbol: "questionmark.app", role: .neutral,
-                explanation: "This device didn't answer like a Mac running Portty. Check the name, and that Portty 2.0 or later is running.",
-                action: nil, desktopFooter: nil)
+            row = HostRowContent(.notRunningPortty, symbol: "questionmark.app", role: .neutral)
         case .otherAccount:
-            row = HostRowContent(
-                statusLabel: "Other account", symbol: "person.crop.circle.badge.exclamationmark", role: .attention,
-                explanation: "This Mac uses a different Tailscale account. Portty only opens Macs signed in to the same account. Sign in to the same account in the Tailscale app.",
-                action: nil, desktopFooter: nil)
+            row = HostRowContent(.otherAccount, symbol: "person.crop.circle.badge.exclamationmark", role: .attention)
         case .tailscaleOff:
-            row = HostRowContent(
-                statusLabel: "Tailscale off", symbol: "network.slash", role: .attention,
-                explanation: "This device isn't connected to Tailscale. Open the Tailscale app and connect, then pull down to refresh.",
-                action: nil, desktopFooter: nil)
+            row = HostRowContent(.tailscaleOff, symbol: "network.slash", role: .attention)
         case .unreachable:
             row = HostRowContent(.macAsleep, symbol: "wifi.exclamationmark", role: .attention)
         }
@@ -106,6 +91,11 @@ struct HostSectionView: View {
                             Task { await directory.checkAgain(entry.id) }
                         }
                         .buttonStyle(.borderedProminent)
+                    } else if let link = row.action?.link {
+                        // Opens outside the app and changes nothing; the row updates on the next probe (UI-SPEC).
+                        Link(destination: link.url) { Label(link.title, systemImage: "arrow.up.forward.app") }
+                            .buttonStyle(.bordered)
+                            .accessibilityHint(link.hint)
                     }
                 }
                 .frame(minHeight: 44)

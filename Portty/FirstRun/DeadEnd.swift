@@ -2,7 +2,7 @@ import Foundation
 
 /// Every host-list dead end (UI-SPEC "Dead ends (STORE-02)", CONTEXT D-04): a title (a Mac row's status label), the
 /// cause then the next step, and the actions that help. Guest final states (05-09) follow the same shape (D-05).
-/// No message says a Mac is asleep as a fact: it is always "offline or asleep".
+/// No message claims to know a Mac sleeps: it always says "offline or asleep".
 enum DeadEnd: Equatable {
     case noMacFound, keyExpired, keyExpiring(days: Int), clientRejected, macAsleep, tailscaleOff, otherAccount,
          notRunningPortty, nothingShared, nothingSharedHedged, refreshFailed

@@ -11,6 +11,8 @@ final class WorkspaceModel {
     enum Sheet: Hashable, Identifiable {
         case addMacs, settings
         case replace(TailscaleCredential.Kind)
+        /// From "No online Macs found" (plan 05-06): the window's one sheet, so a size-class swap keeps it.
+        case setupHelp
 
         var id: Self { self }
     }
@@ -32,7 +34,7 @@ final class WorkspaceModel {
     var presentedSheet: Sheet?
     /// "Manage in Settings" in Add Macs: Settings opens once that sheet has gone.
     var settingsAfterAdd = false
-    /// What Settings > Help asked for, run once Settings has gone (one sheet at a time).
+    /// What Settings > Help or the Setup Help sheet asked for, run once that sheet has gone (one sheet at a time).
     enum AfterSettings { case addMacs, demo }
     @ObservationIgnored var afterSettings: AfterSettings?
     /// A bottom toast in the detail column, for example a refused new window.

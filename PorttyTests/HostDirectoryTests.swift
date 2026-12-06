@@ -527,7 +527,7 @@ struct HostDirectoryTests {
         #expect(Row.make(entry: try Self.entry(.notRunningPortty)) ==
             Row(statusLabel: "Not running Portty", symbol: "questionmark.app", role: .neutral,
                 explanation: "This device didn't answer like a Mac running Portty. Check the name, and that Portty 2.0 or later is running.",
-                action: nil, desktopFooter: nil))
+                action: .getPortty, desktopFooter: nil))
         #expect(Row.make(entry: try Self.entry(.otherAccount)) ==
             Row(statusLabel: "Other account", symbol: "person.crop.circle.badge.exclamationmark", role: .attention,
                 explanation: "This Mac uses a different Tailscale account. Portty only opens Macs signed in to the same account. Sign in to the same account in the Tailscale app.",
@@ -535,7 +535,7 @@ struct HostDirectoryTests {
         #expect(Row.make(entry: try Self.entry(.tailscaleOff)) ==
             Row(statusLabel: "Tailscale off", symbol: "network.slash", role: .attention,
                 explanation: "This device isn't connected to Tailscale. Open the Tailscale app and connect, then pull down to refresh.",
-                action: nil, desktopFooter: nil))
+                action: .getTailscale, desktopFooter: nil))
         #expect(Row.make(entry: try Self.entry(.unreachable)) ==
             Row(statusLabel: "Can't reach", symbol: "wifi.exclamationmark", role: .attention,
                 explanation: "The Mac didn't answer. It may be offline or asleep. Wake it, and to keep it reachable turn on Wake for network access in System Settings on the Mac. Then check again.",
@@ -559,17 +559,18 @@ struct HostDirectoryTests {
     }
 
     @Test func bannerCopyPluralises() {
-        #expect(CredentialBanner.expiring(0).title(for: .apiKey) == "Tailscale key expires today")
-        #expect(CredentialBanner.expiring(1).title(for: .apiKey) == "Tailscale key expires in 1 day")
-        #expect(CredentialBanner.expiring(5).title(for: .apiKey) == "Tailscale key expires in 5 days")
-        #expect(CredentialBanner.expiring(5).body(for: .apiKey) == "Replace it to keep finding new Macs.")
-        #expect(CredentialBanner.expired.title(for: .apiKey) == "Tailscale key expired")
-        #expect(CredentialBanner.expired.body(for: .apiKey) == "Your cached and typed Macs still work. Replace the key to find new Macs.")
+        #expect(CredentialBanner.expiring(0).deadEnd(for: .apiKey).title == "Tailscale key expires today")
+        #expect(CredentialBanner.expiring(1).deadEnd(for: .apiKey).title == "Tailscale key expires in 1 day")
+        #expect(CredentialBanner.expiring(5).deadEnd(for: .apiKey).title == "Tailscale key expires in 5 days")
+        #expect(CredentialBanner.expiring(5).deadEnd(for: .apiKey).body == "Replace it to keep finding new Macs.")
+        #expect(CredentialBanner.expired.deadEnd(for: .apiKey).title == "Tailscale key expired")
+        #expect(CredentialBanner.expired.deadEnd(for: .apiKey).body ==
+            "Your cached and typed Macs still work. Replace the key to find new Macs.")
     }
 
     @Test func rejectedOAuthClientBannerSaysClientNotKey() {
-        #expect(CredentialBanner.expired.title(for: .oauthClient) == "Tailscale client stopped working")
-        #expect(CredentialBanner.expired.body(for: .oauthClient) ==
+        #expect(CredentialBanner.expired.deadEnd(for: .oauthClient).title == "Tailscale client stopped working")
+        #expect(CredentialBanner.expired.deadEnd(for: .oauthClient).body ==
             "Your cached and typed Macs still work. Replace the client to find new Macs.")
         #expect(SettingsCredentialRow.Action.replace(.oauthClient).title == "Replace Client")
     }

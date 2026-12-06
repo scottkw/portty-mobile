@@ -14,6 +14,11 @@ enum UITestFixture: String {
     case firstrunDesktopOnly = "firstrun-desktop-only"
     /// Plan 05-06: one typed Mac per Mac-row dead end, set up before.
     case deadends
+    case deadendsTailscaleOff = "deadends-tailscale-off"
+    /// An API key Tailscale rejects, plus a typed Mac that does not answer (the adjacency edge).
+    case deadendsKeyExpired = "deadends-key-expired"
+    /// An OAuth client, an empty device list, set up before.
+    case deadendsNoMacFound = "deadends-no-mac-found"
 
     /// The set-up flag's own suite, cleared at every launch, so a UI row never marks the real app as set up.
     private static let defaultsSuite = "app.portty.mobile.uitest"
@@ -26,9 +31,23 @@ enum UITestFixture: String {
         return fixture
     }
 
-    private var interfaceUp: Bool { self != .firstrunOffline }
+    private var interfaceUp: Bool { self != .firstrunOffline && self != .deadendsTailscaleOff }
 
-    private var setUp: Bool { self == .deadends }
+    private var setUp: Bool { [.deadends, .deadendsTailscaleOff, .deadendsKeyExpired, .deadendsNoMacFound].contains(self) }
+
+    /// Placeholder secrets: nothing here reaches Tailscale.
+    private var credential: StoredCredential? {
+        switch self {
+        case .deadendsKeyExpired: StoredCredential(credential: .apiKey("fixture-key"), expiresAt: nil, expirySource: nil)
+        case .deadendsNoMacFound:
+            StoredCredential(credential: .oauthClient(id: "fixture-client", secret: "fixture-secret"), expiresAt: nil, expirySource: nil)
+        default: nil
+        }
+    }
+
+    private var devices: Result<[TailscaleDevice], TailscaleDirectoryError> {
+        self == .deadendsKeyExpired ? .failure(.credentialRejected) : .success([])
+    }
 
     /// The typed Macs and what each answers; empty: no Mac in the list.
     private var macs: [(fqdn: String, probe: Result<MacProbe, MacBackendError>)] {
@@ -47,11 +66,17 @@ enum UITestFixture: String {
             ("mac-notportty.uitest.invalid", .failure(.notPortty(status: 404))),
             ("mac-nothing.uitest.invalid", .success(MacProbe(sessions: [], desktopAlways: false))),
         ]
+        case .deadendsTailscaleOff: [("mac-off.uitest.invalid", .failure(.unreachable(.dns)))]
+        case .deadendsKeyExpired: [("mac-unreachable.uitest.invalid", .failure(.unreachable(.timeout)))]
+        case .deadendsNoMacFound: []
         }
     }
 
     @MainActor func directory() -> HostDirectory {
         let up = interfaceUp
+        let devices = devices
+        let credentials = InMemoryCredentialStore()
+        if let credential { try! credentials.save(credential) }
         let macs = macs
         let probes = Dictionary(uniqueKeysWithValues: macs.map { ($0.fqdn, $0.probe) })
         let defaults = UserDefaults(suiteName: Self.defaultsSuite)!
@@ -59,9 +84,9 @@ enum UITestFixture: String {
         if setUp { defaults.set(true, forKey: HostDirectory.setUpKey) }
         let directory = HostDirectory(
             makeBackend: { host in FixtureMacBackend(probe: probes[host.fqdn] ?? .failure(.unreachable(.timeout))) },
-            credentialStore: InMemoryCredentialStore(),
+            credentialStore: credentials,
             cacheFile: nil,
-            makeDirectory: { _ in ScriptedTailscaleDirectory(devicesResult: .success([]), expiry: nil) },
+            makeDirectory: { _ in ScriptedTailscaleDirectory(devicesResult: devices, expiry: nil) },
             tailscaleInterfaceUp: { up },
             now: Date.init,
             calendar: .current,

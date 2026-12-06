@@ -155,7 +155,21 @@ struct WorkspaceRoot: View {
             }
             .presentationDetents([.medium, .large])
             .presentationSizing(.form)
+        case .setupHelp:
+            NavigationStack {
+                SetupHelpView(directory: directory, addMac: { leaveSheet(.addMacs) },
+                              tryDemo: demoMode == nil ? nil : { leaveSheet(.demo) })
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Close") { workspace.presentedSheet = nil } }
+                    }
+            }
         }
+    }
+
+    /// The sheet's onDismiss runs `next` once this sheet has gone, as Settings > Help does.
+    private func leaveSheet(_ next: WorkspaceModel.AfterSettings) {
+        workspace.afterSettings = next
+        workspace.presentedSheet = nil
     }
 }
 
