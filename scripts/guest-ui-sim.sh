@@ -124,9 +124,14 @@ already_running() {
   exit 2
 }
 
+state_unknown() { # the pre-start GET failed: a share may be running, so start nothing (never adopt the user's)
+  result 'GL*' na "could not read the Share Desktop state; nothing was started"
+  exit 2
+}
+
 start_share() { # pre-start check, then POST; sets OWN_LINK
   local s url
-  s=$(share GET /desktop/share) || s=""
+  s=$(share GET /desktop/share) || state_unknown
   jq -e '.active == true' <<<"$s" > /dev/null 2>&1 && already_running
   s=$(share POST /desktop/share) || true
   url=$(jq -r '.url // empty' <<<"$s" 2>/dev/null || true)
@@ -134,7 +139,7 @@ start_share() { # pre-start check, then POST; sets OWN_LINK
     OPENED_PORTTY=1
     open -a Portty
     sleep 5
-    s=$(share GET /desktop/share) || s=""
+    s=$(share GET /desktop/share) || state_unknown
     jq -e '.active == true' <<<"$s" > /dev/null 2>&1 && already_running
     s=$(share POST /desktop/share) || true
     url=$(jq -r '.url // empty' <<<"$s" 2>/dev/null || true)
