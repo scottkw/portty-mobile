@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SEC-02 source gate. Exits 1 and lists file:line for each violation, prints "SEC02 OK" otherwise.
-# Swift under Portty/ and PorttyKit/Sources/:
+# Swift under Portty/, PorttyKit/Sources/ and PorttyShare/:
 #   1. a Logger call (any receiver ending in log or logger: log., Self.desktopLog., relayLogger. ...) with an
 #      interpolation whose expression names cap, token, password, secret, authorization, payload, frame or url (any
 #      case) and does not say `privacy: .private`; any os_log call (use Logger)
@@ -28,7 +28,7 @@ fi
 cd "$ROOT"
 
 SWIFT=()
-for d in Portty PorttyKit/Sources; do [ -d "$d" ] && SWIFT+=("$d"); done
+for d in Portty PorttyKit/Sources PorttyShare; do [ -d "$d" ] && SWIFT+=("$d"); done
 
 FAIL=0
 report() { # report <label> <hits>

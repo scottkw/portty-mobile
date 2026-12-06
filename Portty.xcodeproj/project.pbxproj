@@ -10,6 +10,8 @@
 		A10000000000000000000001 /* PorttyKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000002 /* PorttyKit */; };
 		A10000000000000000000003 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000004 /* SwiftTerm */; };
 		A10000000000000000000005 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000006 /* SwiftTerm */; };
+		A10000000000000000000007 /* PorttyKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000008 /* PorttyKit */; };
+		A10000000000000000000009 /* PorttyShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000043 /* PorttyShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -27,12 +29,34 @@
 			remoteGlobalIDString = A10000000000000000000030;
 			remoteInfo = Portty;
 		};
+		A10000000000000000000012 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000020 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000033;
+			remoteInfo = PorttyShare;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000069 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A10000000000000000000009 /* PorttyShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000040 /* Portty.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Portty.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000041 /* PorttyTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PorttyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000042 /* PorttyUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PorttyUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000043 /* PorttyShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PorttyShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -49,6 +73,11 @@
 		A10000000000000000000052 /* PorttyUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = PorttyUITests;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000053 /* PorttyShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PorttyShare;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -78,6 +107,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1000000000000000000006A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000007 /* PorttyKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -87,6 +124,7 @@
 				A10000000000000000000050 /* Portty */,
 				A10000000000000000000051 /* PorttyTests */,
 				A10000000000000000000052 /* PorttyUITests */,
+				A10000000000000000000053 /* PorttyShare */,
 				A10000000000000000000071 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -97,6 +135,7 @@
 				A10000000000000000000040 /* Portty.app */,
 				A10000000000000000000041 /* PorttyTests.xctest */,
 				A10000000000000000000042 /* PorttyUITests.xctest */,
+				A10000000000000000000043 /* PorttyShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -111,10 +150,12 @@
 				A10000000000000000000062 /* Sources */,
 				A10000000000000000000060 /* Frameworks */,
 				A10000000000000000000063 /* Resources */,
+				A10000000000000000000069 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A10000000000000000000092 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000050 /* Portty */,
@@ -173,6 +214,29 @@
 			productReference = A10000000000000000000042 /* PorttyUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A10000000000000000000033 /* PorttyShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000084 /* Build configuration list for PBXNativeTarget "PorttyShare" */;
+			buildPhases = (
+				A1000000000000000000006B /* Sources */,
+				A1000000000000000000006A /* Frameworks */,
+				A1000000000000000000006C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000053 /* PorttyShare */,
+			);
+			name = PorttyShare;
+			packageProductDependencies = (
+				A10000000000000000000008 /* PorttyKit */,
+			);
+			productName = PorttyShare;
+			productReference = A10000000000000000000043 /* PorttyShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -193,6 +257,9 @@
 					A10000000000000000000032 = {
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = A10000000000000000000030;
+					};
+					A10000000000000000000033 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -217,6 +284,7 @@
 				A10000000000000000000030 /* Portty */,
 				A10000000000000000000031 /* PorttyTests */,
 				A10000000000000000000032 /* PorttyUITests */,
+				A10000000000000000000033 /* PorttyShare */,
 			);
 		};
 /* End PBXProject section */
@@ -237,6 +305,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A10000000000000000000068 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1000000000000000000006C /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -267,6 +342,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1000000000000000000006B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -279,6 +361,11 @@
 			isa = PBXTargetDependency;
 			target = A10000000000000000000030 /* Portty */;
 			targetProxy = A10000000000000000000011 /* PBXContainerItemProxy */;
+		};
+		A10000000000000000000092 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000033 /* PorttyShare */;
+			targetProxy = A10000000000000000000012 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -299,6 +386,7 @@
 					"$(inherited)",
 				);
 				GUEST_LINKS_CONDITION = GUEST_LINKS;
+				GUEST_LINKS_EXCLUDE = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
@@ -320,6 +408,7 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GUEST_LINKS_CONDITION = GUEST_LINKS;
+				GUEST_LINKS_EXCLUDE = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
@@ -337,6 +426,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = S2K7P43927;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(GUEST_LINKS_EXCLUDE)";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/Portty-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Portty;
@@ -365,6 +455,7 @@
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = S2K7P43927;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(GUEST_LINKS_EXCLUDE)";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/Portty-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Portty;
@@ -459,6 +550,50 @@
 			};
 			name = Release;
 		};
+		A100000000000000000000A8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/PorttyShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = S2K7P43927;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/PorttyShare-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Portty;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.portty.mobile.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A100000000000000000000A9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/PorttyShare.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = S2K7P43927;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/PorttyShare-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Portty;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.portty.mobile.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "Portty Share App Store";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -498,6 +633,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A10000000000000000000084 /* Build configuration list for PBXNativeTarget "PorttyShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A100000000000000000000A8 /* Debug */,
+				A100000000000000000000A9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -532,6 +676,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A10000000000000000000101 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
 			productName = SwiftTerm;
+		};
+		A10000000000000000000008 /* PorttyKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PorttyKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

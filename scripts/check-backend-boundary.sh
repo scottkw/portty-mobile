@@ -5,7 +5,8 @@
 #   - WKWebView only in Portty/Diagnostics/DesktopWebView.swift (Debug-only spike tooling) and
 #     Portty/Desktop/ViewerWebView.swift (bundled viewer)
 #   - PorttyKit/Sources imports no UIKit, SwiftUI, WebKit or Network
-#   - no MagicDNS name in any .swift under Portty/ or PorttyKit/Sources/ (the host is a runtime setting).
+#   - PorttyShare/ (the share extension) gets the networking, MagicDNS and web-view load scans: no networking at all
+#   - no MagicDNS name in any .swift under Portty/, PorttyKit/Sources/ or PorttyShare/ (the host is a runtime setting).
 #     One exemption: my-mac.tailnet.ts.net, the non-routable example name in the approved UI-SPEC copy.
 #     Only that exact name passes; a longer name ending in it (a.my-mac.tailnet.ts.net) still fails.
 # No Release build can load a Mac page or a file into a web view (DESK-13, CONTEXT D-09):
@@ -35,7 +36,7 @@ VIEWER_WEB="Portty/Desktop/ViewerWebView.swift"
 
 # Directories that do not exist under --root are skipped.
 DIRS=()
-for d in Portty PorttyKit/Sources; do [ -d "$ROOT/$d" ] && DIRS+=("$d"); done
+for d in Portty PorttyKit/Sources PorttyShare; do [ -d "$ROOT/$d" ] && DIRS+=("$d"); done
 [ ${#DIRS[@]} -gt 0 ] || { echo "BOUNDARY OK"; exit 0; }
 
 FAIL=0
