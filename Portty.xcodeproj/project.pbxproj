@@ -409,6 +409,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GUEST_LINKS_CONDITION = GUEST_LINKS;
 				GUEST_LINKS_EXCLUDE = "";
+				GUEST_SHARE_SIGNING = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
@@ -575,6 +576,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGNING_ALLOWED = "$(GUEST_SHARE_SIGNING)";
 				CODE_SIGN_ENTITLEMENTS = Config/PorttyShare.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
