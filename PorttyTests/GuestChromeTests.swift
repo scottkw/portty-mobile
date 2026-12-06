@@ -172,5 +172,70 @@ struct GuestChromeTests {
         model.apply(.picture(true))
         #expect(model.toast?.text != GuestCopy.youreIn)
     }
+
+    // MARK: Task 3: every ending as one final state
+
+    @Test(arguments: [
+        (GuestEnd.denied, "my-mac didn't let you in", "nosign", [GuestEndCopy.Button.close]),
+        (.admitTimeout, "No answer from my-mac", "clock", [.askAgain, .close]),
+        (.revoked, "You were disconnected", "nosign", [.close]),
+        (.shareEnded, "Sharing has ended", "stop.circle", [.deleteLink, .close]),
+        (.linkInvalid, "This link no longer works", "exclamationmark.triangle.fill", [.deleteLink, .close]),
+        (.deviceNotAllowed, "This device can't open this link", "exclamationmark.triangle.fill", [.close]),
+        (.replaced, "Opened elsewhere on this device", "rectangle.on.rectangle", [.watchHere, .close]),
+        (.tooManyViewers, "Too many viewers", "person.3.fill", [.tryAgain, .close]),
+        (.lostWhileWaiting, "Connection lost while waiting", "wifi.exclamationmark", [.askAgain, .close]),
+        (.backgrounded, "Disconnected while Portty was in the background", "moon.zzz", [.reconnect, .close]),
+        (.unreachable(tailscaleOff: false), "Can't reach my-mac", "wifi.exclamationmark", [.tryAgain, .close]),
+        (.unreachable(tailscaleOff: true), "Can't reach my-mac", "network.slash", [.tryAgain, .getTailscale, .close]),
+    ])
+    func everyEndingHasItsCopyAndButtons(end: GuestEnd, title: String, icon: String, buttons: [GuestEndCopy.Button]) {
+        let copy = GuestEndCopy(end, mac: "my-mac")
+        #expect(copy.title == title)
+        #expect(copy.icon == icon)
+        #expect(copy.buttons == buttons)
+        #expect(!copy.body.isEmpty)
+        // No jargon or close codes reach the user.
+        for word in ["token", "cap", "WebSocket", "Origin", "Admit", "4401", "4410", "4429", "443"] {
+            #expect(!copy.title.contains(word) && !copy.body.contains(word), "\(word) in \(title)")
+        }
+        // Only too many viewers holds Try Again; Delete Link only where the link can never work again.
+        #expect(GuestEndCopy.holdsTryAgain(end) == (end == .tooManyViewers))
+        #expect(buttons.contains(.deleteLink) == (end == .shareEnded || end == .linkInvalid))
+    }
+
+    @Test func theMacNameFillsTitlesAndBodies() {
+        #expect(GuestEndCopy(.tooManyViewers, mac: "Studio").body == "Studio can't take another viewer right now. Try again in a moment.")
+        #expect(GuestEndCopy(.backgrounded, mac: "Studio").body.contains("keep watching Studio. If Studio hadn't"))
+        #expect(GuestEndCopy(.shareEnded, mac: "Studio").body.hasPrefix("Studio stopped sharing"))
+    }
+
+    @Test func reconnectButtonsStartExactlyOneConnection() throws {
+        let (model, posted) = try Self.model()
+        let resumes = { posted.all.filter { $0.contains(#""c":"resume""#) }.count }
+        model.apply(.guestFinal(reason: "replaced"))
+        #expect(model.guestEnded == .replaced)
+        #expect(GuestEndCopy(.replaced, mac: "m").buttons.first?.reconnects == true)
+        model.tryAgain()
+        #expect(model.guestEnded == nil)
+        #expect(resumes() == 1)
+        // A second tap before the next ending starts nothing.
+        model.tryAgain()
+        #expect(resumes() == 1)
+        #expect(!GuestEndCopy.Button.close.reconnects && !GuestEndCopy.Button.deleteLink.reconnects)
+    }
+
+    @Test func anEndingHidesBannersCardsAndTheLockCard() {
+        let shown = DesktopPresentation.make(
+            status: .reconnecting, hasPicture: false, stillTrying: false, backOnline: false, macName: "my-mac",
+            locked: true, lease: GuestLease(state: .owner, name: ""), guestEnded: true)
+        #expect(shown.banner == nil)
+        #expect(shown.notices.isEmpty)
+        #expect(shown.lockCard == nil)
+        #expect(!shown.showsConnectingCard)
+        #expect(GuestCopy.statusLine(word: "Connecting...", waiting: true, end: .denied) == "Guest · Disconnected")
+        #expect(GuestCopy.statusLine(word: "Live · View Only", waiting: false, end: nil) == "Guest · Live · View Only")
+        #expect(GuestCopy.statusLine(word: "Connecting...", waiting: true, end: nil) == "Guest · Waiting for approval")
+    }
 }
 #endif

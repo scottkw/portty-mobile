@@ -77,7 +77,8 @@ struct DesktopPresentation: Equatable {
     static func make(
         status: DesktopSessionModel.Status, hasPicture: Bool, stillTrying: Bool, backOnline: Bool, macName: String,
         macState: DesktopMacState? = nil, noPicture: Bool = false, slow: Bool = false, heldAtMac: Bool = false,
-        viewOnly: Bool = false, locked: Bool = false, canUnlock: Bool = false, lease: GuestLease? = nil
+        viewOnly: Bool = false, locked: Bool = false, canUnlock: Bool = false, lease: GuestLease? = nil,
+        guestEnded: Bool = false
     ) -> DesktopPresentation {
         var word: String
         var role: StatusRole
@@ -105,8 +106,11 @@ struct DesktopPresentation: Equatable {
             (word, role, final) = (content.word, content.final.role, content.final)
         }
         if viewOnly, word == "Live" || word == "Locked" { word += " · View Only" }
+        // A guest ending covers the stage like a final state: no banner, card, notice or lock card shows over it.
+        let over = final != nil || guestEnded
+        if guestEnded { (banner, card) = (nil, false) }
         // Can't reach outranks a Mac state from the last connection; a Mac state explains a missing picture better.
-        let stage: StageCard? = if final != nil {
+        let stage: StageCard? = if over {
             nil
         } else if status == .unreachable, !noPicture {
             cantReach(macName)
@@ -115,13 +119,13 @@ struct DesktopPresentation: Equatable {
         }
         if stage != nil { card = false }
         var notices: [Notice] = []
-        if !status.isReconnecting, final == nil {
+        if !status.isReconnecting, !over {
             if slow { notices.append(.slowConnection) }
             if heldAtMac { notices.append(.someoneUsing) }
             if let lease, lease.state != .you, lease.state != .free { notices.append(.lease(lease)) }
         }
         // Any other card or a final state outranks the lock card (the Mac viewer's showUnlock); it stays while reconnecting.
-        let lock: LockCard? = locked && final == nil && stage == nil ? (canUnlock ? .unlockHere : .atMac) : nil
+        let lock: LockCard? = locked && !over && stage == nil ? (canUnlock ? .unlockHere : .atMac) : nil
         let shown = Array(notices.prefix(banner == nil ? 2 : 1))
         return DesktopPresentation(
             statusWord: word, dotRole: role, banner: banner, notices: shown,

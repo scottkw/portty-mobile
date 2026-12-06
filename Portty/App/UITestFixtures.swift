@@ -99,20 +99,29 @@ enum UITestFixture: String {
 
 #if GUEST_LINKS
 /// `-uitest-guest <scenario,...>`: guest links open on a scripted share server playing those scenarios in order.
+/// `fail401`, `fail403`, `fail429` and `unreachable` make the opens before them fail that way (plan 05-09).
 enum UITestGuest {
+    static let openFailures: [String: MacBackendError] = [
+        "fail401": .handshakeRefused(status: 401, porttyMarker: true),
+        "fail403": .handshakeRefused(status: 403, porttyMarker: true),
+        "fail429": .handshakeRefused(status: 429, porttyMarker: true),
+        "unreachable": .unreachable(.timeout),
+    ]
+
     /// nil when the argument is absent. An unknown or missing name stops the launch.
     static func makeBackend(in arguments: [String]) -> ((GuestLink) throws -> any MacBackend)? {
         guard let index = arguments.firstIndex(of: "-uitest-guest") else { return nil }
-        let names = arguments.dropFirst(index + 1).first ?? ""
-        let scenarios = names.split(separator: ",").map { name in
-            guard let scenario = GuestScenario(rawValue: String(name)) else { fatalError("unknown -uitest-guest \(name)") }
+        let names = (arguments.dropFirst(index + 1).first ?? "").split(separator: ",").map(String.init)
+        guard !names.isEmpty else { fatalError("-uitest-guest needs scenario names") }
+        let failures = names.compactMap { openFailures[$0] }
+        let scenarios = names.filter { openFailures[$0] == nil }.map { name in
+            guard let scenario = GuestScenario(rawValue: name) else { fatalError("unknown -uitest-guest \(name)") }
             return scenario
         }
-        guard !scenarios.isEmpty else { fatalError("-uitest-guest needs scenario names") }
         return { _ in
             ScriptedMacBackend(script: MacScript(
                 probe: MacProbe(sessions: [], desktopAlways: false), sessionCaps: [:], desktopCap: nil,
-                terminal: [], desktop: [], guest: scenarios))
+                terminal: [], desktop: [], guest: scenarios, guestOpenFailures: failures))
         }
     }
 }

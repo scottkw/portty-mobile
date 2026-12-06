@@ -8,6 +8,9 @@ struct DesktopScreen: View {
     let model: DesktopSessionModel
     let web: ViewerWebHost
     @Environment(WorkspaceModel.self) private var workspace
+    #if GUEST_LINKS
+    @Environment(GuestLinks.self) private var guestLinks: GuestLinks?
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -33,7 +36,8 @@ struct DesktopScreen: View {
             stillTrying: model.stillTrying, backOnline: model.backOnline, macName: host.displayName,
             macState: model.macState, noPicture: model.noPicture, slow: model.slowConnection,
             heldAtMac: !guest && model.heldAtMac, viewOnly: guest ? !control : model.mode == .view,
-            locked: model.isLocked, canUnlock: model.canUnlock, lease: model.leaseShown)
+            locked: model.isLocked, canUnlock: model.canUnlock, lease: model.leaseShown,
+            guestEnded: model.guestEnded != nil)
     }
 
     private var transition: AnyTransition {
@@ -61,6 +65,12 @@ struct DesktopScreen: View {
         .onChange(of: guestWaiting) { _, waiting in
             #if GUEST_LINKS
             if waiting { announce(GuestCopy.waiting) }
+            #endif
+        }
+        // The model records one ending per connection, so its title is spoken once.
+        .onChange(of: model.guestEnded) { _, end in
+            #if GUEST_LINKS
+            if let end { announce(GuestEndCopy(end, mac: host.displayName).title) }
             #endif
         }
         // A guest hears You're in and each rights change (UI-SPEC status announcements).
@@ -116,7 +126,7 @@ struct DesktopScreen: View {
                 .accessibilityHint(stageHint)
                 .accessibilityIdentifier("desktop.stage")
                 .accessibilityAddTraits(.allowsDirectInteraction)
-                .accessibilityHidden(presentation.finalContent != nil)
+                .accessibilityHidden(presentation.finalContent != nil || model.guestEnded != nil)
             if presentation.showsConnectingCard {
                 connectingCard(presentation)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
@@ -131,6 +141,14 @@ struct DesktopScreen: View {
             if let final = presentation.finalContent {
                 DesktopFinalView(content: final, perform: perform)
             }
+            #if GUEST_LINKS
+            // Every guest ending: one exact final state, never retried on its own (GUEST-03).
+            if let end = model.guestEnded {
+                GuestFinalView(
+                    copy: GuestEndCopy(end, mac: host.displayName), holdTryAgain: GuestEndCopy.holdsTryAgain(end),
+                    perform: guestAction)
+            }
+            #endif
             #if DEBUG
             if model.dryInput {
                 // UI rows check this exists (dry input is on) before they touch the stage, then read the frames kept back.
@@ -285,6 +303,28 @@ struct DesktopScreen: View {
         case .openSettings: UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
         }
     }
+
+    #if GUEST_LINKS
+    /// A guest final state's buttons. Close and Delete Link end the guest through the window's teardown; the rest start
+    /// one new connection (the model ignores a second tap until the next ending). No link is deleted on its own.
+    private func guestAction(_ button: GuestEndCopy.Button) {
+        switch button {
+        case .close: workspace.closeGuest()
+        case .askAgain, .watchHere, .tryAgain, .reconnect: model.tryAgain()
+        case .deleteLink:
+            let failed = { model.showToast(GuestCopy.removeFailed, seconds: 4) }
+            guard case .guest(let link) = model.desktopMode, let guestLinks else { return failed() }
+            do {
+                try guestLinks.delete(link: link)
+                workspace.closeGuest()
+            } catch {
+                // The final state stays so the user can try again.
+                failed()
+            }
+        case .getTailscale: break // a Link: the system opens the App Store
+        }
+    }
+    #endif
 
     /// Once per visit (RESEARCH Pitfall 13).
     private func checkThermal() {

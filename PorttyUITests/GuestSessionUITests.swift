@@ -97,6 +97,73 @@ final class GuestSessionUITests: PorttyUITestCase {
         XCTAssertTrue(ok, detail)
     }
 
+    /// Each scenario's final state: its UI-SPEC title and buttons, primary first (GUEST-03).
+    private static let endings: [(scenario: String, title: String, buttons: [String])] = [
+        ("deny", "my-mac didn't let you in", ["Close"]),
+        ("admitTimeout", "No answer from my-mac", ["Ask Again", "Close"]),
+        ("revoke", "You were disconnected", ["Close"]),
+        ("shareEnded", "Sharing has ended", ["Delete Link", "Close"]),
+        ("tokenInvalidClose", "This link no longer works", ["Delete Link", "Close"]),
+        ("fail403", "This device can't open this link", ["Close"]),
+        ("replaced", "Opened elsewhere on this device", ["Watch Here", "Close"]),
+        ("full", "Too many viewers", ["Try Again", "Close"]),
+        ("waitingThenDrop", "Connection lost while waiting", ["Ask Again", "Close"]),
+        // Get Tailscale shows too when the Simulator's Mac has no tailnet address.
+        ("unreachable", "Can't reach my-mac", ["Try Again", "Close"]),
+    ]
+
+    func testGS4_Endings() {
+        var failed: [String] = []
+        for ending in Self.endings {
+            connect(ending.scenario)
+            let title = app.staticTexts[ending.title].firstMatch.waitForExistence(timeout: 15)
+            let buttons = ending.buttons.filter { !app.buttons[$0].firstMatch.exists }
+            var extra = ""
+            if ending.scenario == "full" {
+                // Try Again is held for 2 s after the close (UI-SPEC U-15), then usable.
+                let tryAgain = app.buttons["Try Again"].firstMatch
+                let held = tryAgain.exists && !tryAgain.isEnabled
+                let released = NSPredicate(format: "isEnabled == true")
+                let enabled = XCTWaiter.wait(for: [expectation(for: released, evaluatedWith: tryAgain)], timeout: 5) == .completed
+                extra = ", Try Again \(held ? "held" : "not held") then \(enabled ? "enabled" : "still disabled")"
+                if !(held && enabled) { extra += " (fail)" }
+            }
+            if ending.scenario == "shareEnded" {
+                tapWhenReady(app.buttons["Delete Link"].firstMatch)
+                let back = backAtList()
+                extra = ", Delete Link \(back ? "returns to the list" : "left the desktop")"
+                if !back { extra += " (fail)" }
+            }
+            let ok = title && buttons.isEmpty && !extra.contains("(fail)")
+            let detail = "\(title ? "'\(ending.title)'" : "title missing") with "
+                + "\(buttons.isEmpty ? ending.buttons.joined(separator: ", ") : "missing \(buttons.joined(separator: ", "))")\(extra)"
+            report("GS4-\(ending.scenario)", ok ? "pass" : "fail", detail)
+            if !ok { failed.append("\(ending.scenario): \(detail)") }
+            app.terminate()
+        }
+        XCTAssertTrue(failed.isEmpty, failed.joined(separator: "; "))
+    }
+
+    /// Background ends a guest; back on screen it says why, and Reconnect starts one new connection.
+    func testGS5_BackgroundReconnect() {
+        connect("readmit")
+        let opened = stage.waitForExistence(timeout: 10) && statusContains("Guest ·", timeout: 5)
+        // The re-admission lands within a second of the open.
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCUIDevice.shared.press(.home)
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        app.activate()
+        let title = app.staticTexts["Disconnected while Portty was in the background"].firstMatch
+        let ended = title.waitForExistence(timeout: 10) && app.buttons["Reconnect"].firstMatch.exists
+        if ended { app.buttons["Reconnect"].firstMatch.tap() }
+        let resumed = ended && waitForNonExistence(title, timeout: 10) && !statusContains("Disconnected", timeout: 1)
+        let ok = opened && ended && resumed
+        let detail = "desktop \(opened ? "open" : "missing"), after background \(ended ? "shows the background ending with Reconnect" : "no ending shown"), "
+            + "Reconnect \(resumed ? "leaves the final state" : "did not reconnect")"
+        report("GS5", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
     /// Admitted view-only and left so: nothing that drives the Mac, no clipboard, no picker.
     func testGS3_ViewOnlyHidesControls() {
         connect("admittedViewOnly")
