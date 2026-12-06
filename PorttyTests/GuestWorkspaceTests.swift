@@ -87,14 +87,15 @@ struct GuestWorkspaceTests {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.traitOverrides.horizontalSizeClass = .compact
-        let before = Set(SceneRegistry.shared.all.map(ObjectIdentifier.init))
+        // Found by its own window id: other suites run in parallel and register windows too.
+        let id = UUID()
         window.rootViewController = UIHostingController(
-            rootView: WorkspaceRoot(window: .constant(WindowValue()), directory: HostDirectory { _ in backend }))
+            rootView: WorkspaceRoot(window: .constant(WindowValue(id: id, surface: nil)), directory: HostDirectory { _ in backend }))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        let isNew = { (model: WorkspaceModel) in !before.contains(ObjectIdentifier(model)) }
-        #expect(await wait { SceneRegistry.shared.all.contains(where: isNew) })
-        let workspace = try #require(SceneRegistry.shared.all.first(where: isNew))
+        let isOurs = { (model: WorkspaceModel) in model.windowID == id }
+        #expect(await wait { SceneRegistry.shared.all.contains(where: isOurs) })
+        let workspace = try #require(SceneRegistry.shared.all.first(where: isOurs))
         defer { workspace.close() }
 
         try Self.openGuest(workspace, backend)
