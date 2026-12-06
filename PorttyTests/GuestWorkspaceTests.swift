@@ -39,6 +39,7 @@ struct GuestWorkspaceTests {
         #expect(workspace.surface == nil)
         #expect(workspace.compactPath == [.guest])
         #expect(workspace.guest?.model.desktopMode == .guest(try GuestSessionTests.link()))
+        #expect(workspace.windowTitle == WorkspaceModel.WindowTitle(title: "Desktop", subtitle: try GuestSessionTests.link().displayName))
         // The own desktop's page ended with its surface.
         #expect(own.web.webView.navigationDelegate == nil)
         workspace.close()

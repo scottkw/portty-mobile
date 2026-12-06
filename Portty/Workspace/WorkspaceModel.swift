@@ -169,6 +169,10 @@ final class WorkspaceModel {
 
     /// UI-SPEC: Stage Manager and the app switcher label each window by what it shows.
     var windowTitle: WindowTitle {
+        #if GUEST_LINKS
+        // A guest desktop clears surface (05-REVIEW IN-05). The short name only, never the host or the token.
+        if let guest { return WindowTitle(title: "Desktop", subtitle: guest.link.displayName) }
+        #endif
         guard let surface else { return WindowTitle(title: "Macs", subtitle: nil) }
         switch surface.kind {
         case .desktop: return WindowTitle(title: "Desktop", subtitle: surface.host.displayName)
