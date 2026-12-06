@@ -1051,7 +1051,7 @@ final class DesktopSessionModel {
     /// The page may open signalling only while the screen is visible, in the foreground and not in a final state.
     private var acceptsOpens: Bool { !suspended && !isFinal && !stopped }
 
-    private var isGuest: Bool {
+    var isGuest: Bool {
         if case .guest = desktopMode { return true }
         return false
     }

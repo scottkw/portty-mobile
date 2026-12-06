@@ -54,6 +54,11 @@ struct DesktopScreen: View {
         }
         // The Desktop menu's Capture and Release Keyboard, and the suspension of every other command (WorkspaceCommands).
         .focusedSceneValue(model)
+        .onChange(of: guestWaiting) { _, waiting in
+            #if GUEST_LINKS
+            if waiting { announce(GuestCopy.waiting) }
+            #endif
+        }
         .onChange(of: model.backOnline) { _, shown in
             if shown { announce("Back online") }
         }
@@ -104,7 +109,7 @@ struct DesktopScreen: View {
                 .accessibilityAddTraits(.allowsDirectInteraction)
                 .accessibilityHidden(presentation.finalContent != nil)
             if presentation.showsConnectingCard {
-                ConnectingCard(text: presentation.connectingText)
+                connectingCard(presentation)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
             }
             if let card = presentation.stageCard {
@@ -183,7 +188,7 @@ struct DesktopScreen: View {
                     Text(host.displayName).font(.headline).lineLimit(1)
                     HStack(spacing: 4) {
                         StatusDot(role: presentation.dotRole)
-                        Text("Desktop · \(presentation.statusWord)")
+                        Text(statusLine(presentation))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -209,6 +214,32 @@ struct DesktopScreen: View {
             if let text = model.lockAnnouncement?.text { announce(text) }
         }
     }
+
+    /// A guest still at the Mac's Admit prompt sees the Waiting card instead (a silent re-admission never waits).
+    @ViewBuilder private func connectingCard(_ presentation: DesktopPresentation) -> some View {
+        #if GUEST_LINKS
+        if guestWaiting {
+            // Cancel ends the guest through the window's teardown; the link stays saved.
+            GuestWaitingCard(mac: host.displayName) { workspace.closeGuest() }
+        } else {
+            ConnectingCard(text: presentation.connectingText)
+        }
+        #else
+        ConnectingCard(text: presentation.connectingText)
+        #endif
+    }
+
+    /// Line 2 of the principal title.
+    private func statusLine(_ presentation: DesktopPresentation) -> String {
+        #if GUEST_LINKS
+        if model.isGuest {
+            return GuestCopy.statusLine(word: presentation.statusWord, waiting: guestWaiting, end: model.guestEnded)
+        }
+        #endif
+        return "Desktop · \(presentation.statusWord)"
+    }
+
+    private var guestWaiting: Bool { model.guestAdmission == .waiting && model.guestEnded == nil }
 
     /// The Lock This Mac alert; Don't Lock only closes it.
     private var lockBinding: Binding<Bool> {
