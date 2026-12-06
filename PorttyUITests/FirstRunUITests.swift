@@ -21,10 +21,10 @@ final class FirstRunUITests: PorttyUITestCase {
     }
 
     /// On screen without scrolling: inside the window and below the navigation bar.
-    private func visible(_ element: XCUIElement) -> Bool {
+    private func visible(_ element: XCUIElement, under barTitle: String = "Macs") -> Bool {
         guard element.exists else { return false }
         let window = app.windows.firstMatch.frame
-        let bar = app.navigationBars["Macs"].firstMatch.frame
+        let bar = app.navigationBars[barTitle].firstMatch.frame
         return window.contains(element.frame) && element.frame.minY >= bar.maxY - 1
     }
 
@@ -86,6 +86,32 @@ final class FirstRunUITests: PorttyUITestCase {
             parts.append("\(fixture): Mac state shown \(ready), checklist gone \(gone)")
         }
         finish("FR6", ok, parts.joined(separator: "; "))
+    }
+
+    func testFR7_SettingsHelp() {
+        launchFixture("firstrun-ready")
+        let ready = app.staticTexts["Ready"].firstMatch.waitForExistence(timeout: 10)
+        tapWhenReady(app.navigationBars["Macs"].buttons["Settings"].firstMatch)
+        // The sheet opens at the medium detent on iPhone: Help sits below the fold.
+        let help = app.buttons["Setup Help"].firstMatch
+        _ = app.navigationBars["Settings"].waitForExistence(timeout: 5)
+        for _ in 0..<3 where !(help.exists && visible(help, under: "Settings")) { app.swipeUp() }
+        tapWhenReady(help)
+        let title = app.staticTexts["Set up Portty"].waitForExistence(timeout: 5)
+        let steps = (1...4).filter { n in
+            for _ in 0..<3 where !step(n).exists { app.swipeUp() }
+            return step(n).exists
+        }.count
+        tapWhenReady(app.navigationBars["Setup Help"].buttons.firstMatch)
+        let tryDemo = app.buttons["Try Demo Mode"].firstMatch
+        for _ in 0..<3 where !(tryDemo.exists && visible(tryDemo, under: "Settings")) { app.swipeUp() }
+        tapWhenReady(tryDemo)
+        let settingsGone = waitForNonExistence(app.navigationBars["Settings"], timeout: 5)
+        let demo = element("demo.banner").waitForExistence(timeout: 10)
+        if demo { tapWhenReady(app.buttons["Exit Demo"].firstMatch) }
+        let exited = demo && waitForNonExistence(element("demo.banner"), timeout: 5)
+        let ok = ready && title && steps == 4 && settingsGone && demo && exited
+        finish("FR7", ok, "Setup Help -> title \(title), steps \(steps) of 4; Try Demo Mode -> Settings gone \(settingsGone), Demo banner \(demo), Exit Demo \(exited)")
     }
 
     func testFR2_TailscaleConnected() {

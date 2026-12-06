@@ -32,6 +32,9 @@ final class WorkspaceModel {
     var presentedSheet: Sheet?
     /// "Manage in Settings" in Add Macs: Settings opens once that sheet has gone.
     var settingsAfterAdd = false
+    /// What Settings > Help asked for, run once Settings has gone (one sheet at a time).
+    enum AfterSettings { case addMacs, demo }
+    @ObservationIgnored var afterSettings: AfterSettings?
     /// A bottom toast in the detail column, for example a refused new window.
     private(set) var toast: String?
 

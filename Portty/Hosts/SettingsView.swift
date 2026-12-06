@@ -70,9 +70,12 @@ struct SettingsCredentialRow: Equatable {
     }
 }
 
-/// Settings sheet: the Tailscale credential, the terminal font size, the app lock, Diagnostics (Diagnostics builds only) and licences.
+/// Settings sheet: the Tailscale credential, the terminal font size, the app lock, Help, Diagnostics (Diagnostics builds
+/// only) and licences.
 struct SettingsView: View {
     let directory: HostDirectory
+    /// Records what Help asked for; the window runs it once this sheet has gone.
+    var after: (WorkspaceModel.AfterSettings) -> Void = { _ in }
     @State private var path = NavigationPath()
     @State private var fontSize = SettingsView.fontSize()
     @State private var removing: TailscaleCredential.Kind?
@@ -103,6 +106,13 @@ struct SettingsView: View {
                     Text("Pinch in a session to change this too.")
                 }
                 securitySection
+                // UI-SPEC U-21: Help after the app lock (Guest Links, when built, goes between them).
+                Section("Help") {
+                    NavigationLink("Setup Help") {
+                        SetupHelpView(directory: directory, addMac: { leave(.addMacs) }, tryDemo: { leave(.demo) })
+                    }
+                    Button("Try Demo Mode") { leave(.demo) }
+                }
                 Section {
                     #if DIAGNOSTICS
                     NavigationLink("Diagnostics") { DiagnosticsView() }
@@ -132,6 +142,11 @@ struct SettingsView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationSizing(.form)
+    }
+
+    private func leave(_ next: WorkspaceModel.AfterSettings) {
+        after(next)
+        dismiss()
     }
 
     /// UI-SPEC Settings > Security: the toggle turns on only after the owner confirms once (CONTEXT D-20).

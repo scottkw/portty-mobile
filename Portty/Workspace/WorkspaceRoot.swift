@@ -9,6 +9,7 @@ struct WorkspaceRoot: View {
     @State private var workspace: WorkspaceModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(DemoMode.self) private var demoMode: DemoMode?
     private let lock = LockCoordinator.shared
 
     init(window: Binding<WindowValue>, directory: HostDirectory) {
@@ -62,6 +63,13 @@ struct WorkspaceRoot: View {
             if workspace.settingsAfterAdd {
                 workspace.settingsAfterAdd = false
                 workspace.presentedSheet = .settings
+            }
+            if let next = workspace.afterSettings {
+                workspace.afterSettings = nil
+                switch next {
+                case .addMacs: workspace.presentedSheet = .addMacs
+                case .demo: withAnimation(.easeInOut(duration: 0.2)) { demoMode?.enter() }
+                }
             }
         }) { sheet in
             sheetContent(sheet)
@@ -134,7 +142,7 @@ struct WorkspaceRoot: View {
         case .addMacs:
             AddMacsSheet(directory: directory) { workspace.settingsAfterAdd = true }
         case .settings:
-            SettingsView(directory: directory)
+            SettingsView(directory: directory) { workspace.afterSettings = $0 }
         case .replace(let kind):
             // Replace mode: the stored credential stays until Tailscale accepts the new one.
             NavigationStack {
