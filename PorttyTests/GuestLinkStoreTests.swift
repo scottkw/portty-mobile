@@ -7,14 +7,15 @@ import Testing
 
 /// Same gate as KeychainCredentialStoreTests: an unsigned build has no entitlements at all; REQUIRE_KEYCHAIN=1 (set by
 /// the ad hoc signed runs) makes a refused shared group fail the suite instead of skipping it.
-private let keychainUsable: Bool = {
+let guestKeychainUsable: Bool = {
     if ProcessInfo.processInfo.environment["REQUIRE_KEYCHAIN"] == "1" { return true }
     return (try? GuestLinkStore.sharedGroup()) != nil
 }()
 
 /// Hosted in the app, so this is the real Simulator Keychain with the app's entitlements. Each test uses its own
 /// service string and deletes its items, so saved guest links of the app itself are never touched.
-@Suite("GuestLinkStoreTests", .enabled(if: keychainUsable, "unsigned build: run with CODE_SIGN_IDENTITY=- to use the Keychain"))
+@MainActor
+@Suite("GuestLinkStoreTests", .enabled(if: guestKeychainUsable, "unsigned build: run with CODE_SIGN_IDENTITY=- to use the Keychain"))
 struct GuestLinkStoreTests {
     let service = "app.portty.mobile.tests.\(UUID().uuidString)"
     var store: GuestLinkStore { GuestLinkStore(service: service) }
@@ -191,6 +192,118 @@ struct GuestLinkStoreTests {
         #expect(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
         try store.deleteAll()
         #expect(try store.loadAll().isEmpty)
+    }
+
+    // MARK: Pending share-sheet link (plan 05-10)
+
+    @Test func savePendingReplacesAnOlderPendingLink() throws {
+        defer { cleanUp() }
+        try store.savePending(Self.link(port: 7001, token: "old"), now: Date(timeIntervalSince1970: 1_800_000_000))
+        try store.savePending(Self.link(port: 7002, token: "new"), now: Date(timeIntervalSince1970: 1_800_000_100))
+        let pending = try #require(try store.loadPending())
+        #expect(pending.port == 7002)
+        #expect(pending.link.capability.token == "new")
+        #expect(pending.id == GuestLinkRecord.pendingAccount)
+        #expect(try store.loadAll().isEmpty)
+        let attrs = try #require(attributes(account: GuestLinkRecord.pendingAccount))
+        #expect(attrs[kSecAttrAccessGroup as String] as? String == (try GuestLinkStore.sharedGroup()))
+        #expect(attrs[kSecAttrAccessible as String] as? String == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+    }
+
+    @Test func emptyPendingSlotLoadsNil() throws {
+        defer { cleanUp() }
+        #expect(try store.loadPending() == nil)
+        #expect(try store.promotePending() == nil)
+    }
+
+    @Test func promotePendingMovesItIntoRecentsAndClearsTheSlot() throws {
+        defer { cleanUp() }
+        // A recent for the same Mac takes the pending token: one item per host and port.
+        let older = try store.save(Self.link(port: 7444, token: "old"), now: Date(timeIntervalSince1970: 1_800_000_000))
+        try store.save(Self.link(port: 7445), now: Date(timeIntervalSince1970: 1_800_000_050))
+        try store.savePending(Self.link(port: 7444, token: "shared"))
+        let promoted = try #require(try store.promotePending(now: Date(timeIntervalSince1970: 1_800_000_100)))
+        #expect(promoted.id == older.id)
+        #expect(try store.loadPending() == nil)
+        let recents = try store.loadAll()
+        #expect(recents.map(\.port) == [7444, 7445])
+        #expect(recents.first?.link.capability.token == "shared")
+    }
+
+    @Test func pendingNeverCountsAgainstTheRecentsCap() throws {
+        defer { cleanUp() }
+        try store.savePending(Self.link(port: 7999))
+        for port in 7001...7021 { try store.save(Self.link(port: port), now: Date(timeIntervalSince1970: 1_800_000_000 + Double(port))) }
+        #expect(try store.loadAll().count == GuestLinkRecord.maxRecents)
+        #expect(try store.loadPending()?.port == 7999)
+    }
+
+    @Test func unreadablePendingIsKeptUntilDismissed() throws {
+        defer { cleanUp() }
+        try store.save(Self.link(port: 7444))
+        try store.writePending(Data("not a link".utf8))
+        #expect(throws: GuestLinkStoreError.unreadablePending) { try store.loadPending() }
+        // The recents still read: a bad pending item never hides them.
+        #expect(try store.loadAll().count == 1)
+
+        let links = GuestLinks(store: store, makeBackend: { _ in GuestSessionTests.backend([.waiting]) })
+        #expect(links.pendingUnreadable)
+        #expect(links.pending == nil)
+        links.reloadPending()
+        links.reloadPending()
+        #expect(links.pendingUnreadable)
+        #expect(attributes(account: GuestLinkRecord.pendingAccount) != nil)
+        // Connect cannot open it and does not delete it.
+        let workspace = WorkspaceModel(directory: HostDirectory { _ in GuestSessionTests.backend([]) })
+        defer { workspace.close() }
+        #expect(throws: GuestLinkStoreError.unreadablePending) { try links.connectPending(in: workspace) }
+        #expect(workspace.guest == nil)
+        #expect(attributes(account: GuestLinkRecord.pendingAccount) != nil)
+
+        try links.dismissPending()
+        #expect(!links.pendingUnreadable)
+        #expect(attributes(account: GuestLinkRecord.pendingAccount) == nil)
+        #expect(links.recents.count == 1)
+    }
+
+    @Test func pendingThatFailsValidationIsUnreadable() throws {
+        defer { cleanUp() }
+        // Well-formed JSON whose host is not a MagicDNS name: GuestLink.parse refuses it.
+        let json = #"{"cap":"t","host":"my-mac","openedAt":"2027-01-15T08:00:00Z","port":7444,"savedAt":"2027-01-15T08:00:00Z","v":1}"#
+        try store.writePending(Data(json.utf8))
+        #expect(throws: GuestLinkStoreError.unreadablePending) { try store.loadPending() }
+        let links = GuestLinks(store: store, makeBackend: { _ in GuestSessionTests.backend([.waiting]) })
+        #expect(links.pendingUnreadable && links.pending == nil)
+    }
+
+    @Test func dismissingAReadablePendingLinkAddsNoRecent() throws {
+        defer { cleanUp() }
+        try store.savePending(Self.link(port: 7444))
+        let links = GuestLinks(store: store, makeBackend: { _ in GuestSessionTests.backend([.waiting]) })
+        #expect(links.pending?.port == 7444)
+        try links.dismissPending()
+        #expect(links.pending == nil)
+        #expect(links.recents.isEmpty)
+        #expect(try store.loadPending() == nil)
+    }
+
+    @Test func connectPendingOpensTheGuestAndMovesItToRecents() throws {
+        defer { cleanUp() }
+        let link = try Self.link(port: 7444)
+        try store.savePending(link)
+        let links = GuestLinks(store: store, makeBackend: { _ in GuestSessionTests.backend([.waiting]) })
+        let workspace = WorkspaceModel(directory: HostDirectory { _ in GuestSessionTests.backend([]) })
+        defer { workspace.close() }
+        // Loading never opened it (CONTEXT D-13).
+        #expect(workspace.guest == nil)
+        try links.connectPending(in: workspace)
+        #expect(workspace.guest?.link == link)
+        #expect(links.pending == nil)
+        #expect(links.recents.map(\.link) == [link])
+        // A second tap on a stale button finds an empty slot and opens nothing new.
+        let web = workspace.guest?.web
+        try links.connectPending(in: workspace)
+        #expect(workspace.guest?.web === web)
     }
 
     @Test func itemIsThisDeviceOnlyAndNotSynchronizable() throws {
