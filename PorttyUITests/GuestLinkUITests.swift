@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Plan 05-07: opening someone else's Share Desktop link from the + menu. The guest Mac is a scripted share server
@@ -43,6 +44,81 @@ final class GuestLinkUITests: PorttyUITestCase {
         let detail = "confirmation \(confirmed ? "shows Mac and host" : "missing"), field \(cleared ? "empty" : "kept text"), "
             + "desktop \(opened ? "opened" : "missing"), back \(back ? "returns to Macs" : "failed")"
         report("G1", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    private func pasteText(_ text: String) {
+        // The runner and the app share the Simulator's pasteboard; only the app's Paste control reads it.
+        UIPasteboard.general.string = text
+        tapWhenReady(app.buttons["Paste"])
+    }
+
+    private func errorShows(_ text: String) -> Bool {
+        app.staticTexts[text].waitForExistence(timeout: 5)
+    }
+
+    /// Deletes what the focused field holds (the cursor stays at the end after typing and Check Link).
+    private func clearField(_ count: Int) {
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count))
+    }
+
+    func testG2_PasteValidLink() {
+        launchGuest()
+        openGuestLinkSheet()
+        pasteText(Self.link)
+        let confirmed = app.staticTexts["my-mac"].waitForExistence(timeout: 5)
+            && app.staticTexts["Share Desktop link for \(Self.host)"].exists
+        let hidden = fieldIsEmpty && !element(labelContains: "uitest-token").exists
+        let ok = confirmed && hidden
+        let detail = "Paste \(confirmed ? "shows the confirmation" : "showed no confirmation"), "
+            + "pasted text \(hidden ? "never shown" : "shown")"
+        report("G2", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    func testG3_IntakeErrors() {
+        launchGuest()
+        openGuestLinkSheet()
+        let check = app.buttons["Check Link"]
+        let disabledEmpty = check.waitForExistence(timeout: 5) && !check.isEnabled
+        pasteText("hello")
+        let noLink = errorShows("Your clipboard doesn't have a link. Copy the Share Desktop link, then tap Paste.")
+        let wrongShape = "This isn't a Portty Share Desktop link. Ask the person at the Mac to copy it again from Share Desktop."
+        let http = "http://\(Self.host):7444/desktop/guest/?cap=x"
+        tapWhenReady(field)
+        field.typeText(http)
+        tapWhenReady(check)
+        let httpRefused = errorShows(wrongShape) && !app.buttons["Connect"].exists
+        clearField(http.count)
+        let noPort = "https://\(Self.host)/desktop/guest/?cap=x"
+        app.typeText(noPort)
+        tapWhenReady(check)
+        let noPortRefused = errorShows(wrongShape) && !app.buttons["Connect"].exists
+        clearField(noPort.count)
+        let disabledCleared = fieldIsEmpty && !check.isEnabled
+        let ok = disabledEmpty && noLink && httpRefused && noPortRefused && disabledCleared
+        let detail = "Check Link \(disabledEmpty ? "disabled" : "enabled") when empty, no-link error \(noLink ? "shown" : "missing"), "
+            + "http \(httpRefused ? "refused" : "accepted"), no port \(noPortRefused ? "refused" : "accepted"), "
+            + "after clearing \(disabledCleared ? "disabled" : "enabled")"
+        report("G3", ok ? "pass" : "fail", detail)
+        XCTAssertTrue(ok, detail)
+    }
+
+    func testG4_EntryPoints() {
+        launch(reset: true, extra: ["-uitest-fixture", "firstrun-online"])
+        let footer = app.buttons["Open a Guest Link"]
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<4 where !(footer.exists && footer.isHittable) { list.swipeUp() }
+        tapWhenReady(footer)
+        let sheet = app.navigationBars["Open a Guest Link"].waitForExistence(timeout: 5)
+        app.terminate()
+        launch(reset: true, extra: ["-uitest-demo"])
+        let demo = element("demo.banner").waitForExistence(timeout: 10)
+        let noEntry = !app.navigationBars["Macs"].buttons["Add"].exists && !app.buttons["Open a Guest Link"].exists
+        let ok = sheet && demo && noEntry
+        let detail = "checklist footer \(sheet ? "opens the guest sheet" : "did not open it"), "
+            + "Demo Mode \(demo ? (noEntry ? "has no guest entry" : "shows a guest entry") : "did not start")"
+        report("G4", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }
 }

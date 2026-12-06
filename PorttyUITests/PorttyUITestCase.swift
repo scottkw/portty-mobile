@@ -104,8 +104,7 @@ class PorttyUITestCase: XCTestCase {
 
     /// Plan 05-07: the Macs bar's + menu, then Open a Guest Link.
     func openGuestLinkSheet() {
-        tapWhenReady(app.navigationBars["Macs"].buttons["Add"])
-        tapWhenReady(app.buttons["Open a Guest Link"])
+        app.tapAddMenuItem("Open a Guest Link")
         XCTAssertTrue(app.navigationBars["Open a Guest Link"].waitForExistence(timeout: 5), "guest sheet missing")
     }
 
@@ -119,7 +118,7 @@ class PorttyUITestCase: XCTestCase {
 
     func addTypedMac(_ name: String) {
         XCTAssertFalse(name.isEmpty, "no Mac name")
-        app.navigationBars["Macs"].buttons["Add Mac"].tap()
+        app.openAddMacs()
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Type a Mac name")).firstMatch)
         let field = app.textFields.firstMatch
         tapWhenReady(field)
@@ -196,15 +195,23 @@ extension XCUIApplication {
         let deadline = Date().addingTimeInterval(10)
         while !menu.exists && !plain.exists && Date() < deadline { usleep(200_000) }
         guard menu.exists else { return plain.tap() }
+        tapAddMenuItem("Add a Mac")
+    }
+
+    /// Opens the + menu and taps its `label` item. The checklist has its own "Add a Mac" and "Open a Guest Link"
+    /// buttons, so the item is the match nearest the + button (the menu opens beside it).
+    func tapAddMenuItem(_ label: String) {
+        let menu = navigationBars["Macs"].buttons["Add"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), "no Add menu")
+        let before = buttons.matching(identifier: label).count
+        // Read before the tap: an open menu hides the bar from the accessibility tree.
+        let near = menu.frame
         menu.tap()
-        // The checklist header has its own "Add a Mac" button: take the one beside the menu's other item.
-        let guestItem = buttons["Open a Guest Link"]
-        XCTAssertTrue(guestItem.waitForExistence(timeout: 5), "Add menu did not open")
-        let items = buttons.matching(identifier: "Add a Mac").allElementsBoundByIndex
-        let near = guestItem.frame
+        let deadline = Date().addingTimeInterval(5)
+        while buttons.matching(identifier: label).count <= before && Date() < deadline { usleep(200_000) }
         let distance = { (e: XCUIElement) in hypot(e.frame.midX - near.midX, e.frame.midY - near.midY) }
-        let item = items.min { distance($0) < distance($1) }
-        XCTAssertNotNil(item, "Add a Mac item missing")
+        let item = buttons.matching(identifier: label).allElementsBoundByIndex.min { distance($0) < distance($1) }
+        XCTAssertNotNil(item, "\(label) item missing")
         item?.tap()
     }
 }

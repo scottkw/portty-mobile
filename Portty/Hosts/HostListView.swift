@@ -106,6 +106,9 @@ struct HostListView: View {
         if showsFullChecklist {
             SetupChecklistFull(rows: directory.checklistRows, addMac: { workspace.presentedSheet = .addMacs },
                                tryDemo: tryDemo)
+            #if GUEST_LINKS
+            GuestLinkFooter { workspace.presentedSheet = .guestLink }
+            #endif
         } else if !directory.isDemo && !directory.isSetUp && !directory.entries.isEmpty {
             // UI-SPEC: fades out over 200 ms the moment the app is set up; the Mac sections stay in place.
             SetupChecklistCompact(rows: directory.checklistRows, tryDemo: tryDemo)

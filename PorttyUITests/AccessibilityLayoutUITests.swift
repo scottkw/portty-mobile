@@ -163,7 +163,7 @@ final class AccessibilityLayoutUITests: XCTestCase {
 
     func testAddMacsSheetWalk() {
         launch()
-        app.navigationBars["Macs"].buttons["Add Mac"].tap()
+        app.openAddMacs()
         tapOption("Tailscale OAuth client")
         let connect = app.buttons["Connect Tailscale"]
         let disabledEmpty = scrollTo(connect) && !connect.isEnabled
@@ -202,7 +202,7 @@ final class AccessibilityLayoutUITests: XCTestCase {
         shot("h15-replace-key-form")
         app.buttons["Cancel"].tap()
         // Hand-off: + now offers "Tailscale connected, Manage in Settings", which closes the sheet and opens Settings.
-        app.navigationBars["Macs"].buttons["Add Mac"].tap()
+        app.openAddMacs()
         tapOption("Tailscale connected")
         let settings = app.navigationBars["Settings"].waitForExistence(timeout: 5) && app.staticTexts["API key"].exists
         shot("h15-handoff-settings")
@@ -412,7 +412,7 @@ final class AccessibilityLayoutUITests: XCTestCase {
     }
 
     private func addTypedMac(_ name: String) {
-        app.navigationBars["Macs"].buttons["Add Mac"].tap()
+        app.openAddMacs()
         tapOption("Type a Mac name")
         type(name, into: app.textFields.firstMatch)
         app.collectionViews.buttons["Add Mac"].tap()

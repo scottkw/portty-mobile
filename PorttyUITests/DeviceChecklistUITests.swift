@@ -734,7 +734,7 @@ final class DeviceChecklistUITests: XCTestCase {
     }
 
     private func openAddOption(_ title: String, fromSheet: Bool = false) {
-        if !fromSheet { app.navigationBars["Macs"].buttons["Add Mac"].tap() }
+        if !fromSheet { app.openAddMacs() }
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch)
     }
 

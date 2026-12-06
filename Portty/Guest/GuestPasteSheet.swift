@@ -12,6 +12,7 @@ struct GuestPasteSheet: View {
     @State private var error: String?
 
     static let wrongShape = "This isn't a Portty Share Desktop link. Ask the person at the Mac to copy it again from Share Desktop."
+    static let noLink = "Your clipboard doesn't have a link. Copy the Share Desktop link, then tap Paste."
     static let saveFailed = "Couldn't save this on your device. Try again."
 
     var body: some View {
@@ -43,6 +44,12 @@ struct GuestPasteSheet: View {
     private var intake: some View {
         Section {
             Text("Paste a Share Desktop link that someone sent you. The person at that Mac chooses whether to let you in.")
+            // The only pasteboard read: the system control hands over the text on the user's tap (CONTEXT D-12).
+            // Standalone, never inside a Menu (Phase 3 U-04). The closure may run off the main actor.
+            PasteButton(payloadType: String.self) { @Sendable strings in
+                Task { @MainActor in pasted(strings.first ?? "") }
+            }
+            Text("or").foregroundStyle(.secondary)
             // Vertical, so a long link wraps; Return arrives as a newline and checks.
             TextField("Type the link", text: $typed, axis: .vertical)
                 .keyboardType(.URL)
@@ -83,6 +90,17 @@ struct GuestPasteSheet: View {
         accept(GuestLink.parse(typed.filter { !$0.isNewline }))
         if link != nil { typed = "" }
     }
+
+    /// The pasted text is never shown and never enters the field: only the first link in it is parsed.
+    private func pasted(_ text: String) {
+        let flat = text.filter { !$0.isNewline }
+        guard let match = Self.linkDetector.firstMatch(in: flat, range: NSRange(flat.startIndex..., in: flat)),
+              let range = Range(match.range, in: flat)
+        else { return error = Self.noLink }
+        accept(GuestLink.parse(String(flat[range])))
+    }
+
+    private static let linkDetector = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
     private func accept(_ result: Result<GuestLink, GuestLinkError>) {
         switch result {

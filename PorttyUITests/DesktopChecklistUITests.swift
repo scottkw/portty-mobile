@@ -786,7 +786,7 @@ final class DesktopChecklistUITests: XCTestCase {
 
     private func addTypedMac(_ name: String) {
         XCTAssertFalse(name.isEmpty, "the script passed no name")
-        app.navigationBars["Macs"].buttons["Add Mac"].tap()
+        app.openAddMacs()
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Type a Mac name")).firstMatch)
         let field = app.textFields.firstMatch
         tapWhenReady(field)

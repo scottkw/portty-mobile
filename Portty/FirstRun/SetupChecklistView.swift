@@ -161,6 +161,23 @@ struct SetupChecklistFull: View {
     }
 }
 
+#if GUEST_LINKS
+/// UI-SPEC "Footer link (only with GUEST_LINKS)": below the full checklist in the host list, opening the guest sheet.
+struct GuestLinkFooter: View {
+    let open: () -> Void
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Got a Share Desktop link from someone?").foregroundStyle(.secondary)
+                Button("Open a Guest Link", action: open).buttonStyle(.borderless)
+            }
+        }
+        .listRowBackground(Color.clear)
+    }
+}
+#endif
+
 /// The compact form: the host list's first section when Macs exist but the app is not set up yet.
 struct SetupChecklistCompact: View {
     let rows: [ChecklistRow]
