@@ -18,7 +18,8 @@
 #   if a share is already running (for example the user's own) it writes a PORTTY-UI na line and exits 2 without
 #   any other call. It records the link of the share it starts as OWN_LINK and confirms the API still reports that
 #   link (own_share_active) before every stop, restart, admit, deny, grant and revoke; otherwise it writes a
-#   PORTTY-UI fail line and exits 2 without acting. The EXIT trap calls stop_own_share, which stops only that share.
+#   PORTTY-UI fail line and exits 2 without acting. The EXIT trap calls stop_own_share, which stops only that share
+#   (it re-checks the link first) and warns on the console when it cannot confirm that share stopped.
 # - It admits or denies only requests from this Mac's own node (the Simulator uses this Mac's tailnet identity) and
 #   changes rights only for the viewer it recorded after its own admit (VIEWER_ID).
 # - Its one action outside the share API: if the API is missing or answers that the Portty window is not running,
@@ -97,7 +98,14 @@ no_share_active() {
 
 # shellcheck disable=SC2329 # called by the EXIT trap
 stop_own_share() { # stops the share this run started and nothing else; any other share is left as it is
-  if own_share_active; then share DELETE /desktop/share > /dev/null && echo "stopped this run's share"; fi
+  if own_share_active; then
+    if share DELETE /desktop/share > /dev/null; then echo "stopped this run's share"
+    else echo "WARNING: could not stop the Share Desktop this run started; stop it in Portty on this Mac" >&3; fi
+  elif [ -n "$OWN_LINK" ] && ! no_share_active; then
+    # The API failed or now reports another share: never DELETE, but never stay silent either. fd 3 is the console,
+    # even when refuse exits from inside answer() (whose output goes to an RPC answer file).
+    echo "WARNING: a Share Desktop this run started may still be running; check Portty on this Mac" >&3
+  fi
   OWN_LINK=""
   VIEWER_ID=""
   return 0
@@ -108,8 +116,7 @@ trap 'exit 130' INT TERM
 refuse() { # row: the share is not this run's (or something else holds it): stop the tests, act on nothing
   result "$1" fail "the share is no longer the one this run started"
   [ -n "$TEST_PID" ] && kill "$TEST_PID" 2>/dev/null
-  OWN_LINK=""  # the EXIT trap must not touch a share that is not ours
-  exit 2
+  exit 2  # OWN_LINK stays: the EXIT trap stops the share only if the API still reports this run's link
 }
 
 already_running() {
