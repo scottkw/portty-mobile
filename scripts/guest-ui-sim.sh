@@ -65,10 +65,11 @@ result() { echo "PORTTY-UI|-|$1|$2|$3" | tee -a "$RESULTS" >&3; }
 find_sock() { # the socket of a running portty process that answers the share API
   if [ -n "${PORTTY_SOCK:-}" ]; then echo "$PORTTY_SOCK"; return; fi
   local s
-  for s in $(lsof -a -U -c '/^portty/i' -F n 2>/dev/null | sed -n 's|^n\(/.*\)|\1|p' | sort -u); do
+  # Read line by line: the daemon socket lives under "Application Support", so word splitting breaks the path.
+  while IFS= read -r s; do
     curl -sS --max-time 3 --unix-socket "$s" http://portty/desktop/share 2>/dev/null | jq -e 'has("active")' > /dev/null 2>&1 &&
       { echo "$s"; return; }
-  done
+  done < <(lsof -a -U -c '/^portty/i' -F n 2>/dev/null | sed -n 's|^n\(/.*\)|\1|p' | sort -u)
 }
 
 # share METHOD PATH [JSON]: prints the body; fails on a transport error or an HTTP status of 400 or more.
