@@ -95,6 +95,10 @@ struct PorttyApp: App {
                         .transition(.opacity)
                 }
             }
+            #if DEBUG
+            // Both WorkspaceRoot branches (row X7 launches into the demo one).
+            .modifier(SplitHalfEmulation())
+            #endif
             .environment(demoMode)
             #if GUEST_LINKS
             .environment(guestLinks)

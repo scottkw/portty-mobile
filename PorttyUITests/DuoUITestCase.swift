@@ -66,7 +66,7 @@ class DuoUITestCase: PorttyUITestCase {
     func readout(timeout: TimeInterval, until: (DuoReadout) -> Bool) -> DuoReadout? {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
-            if let value = element("duo.inputs").value as? String, let parsed = DuoReadout(value), until(parsed) {
+            if let value = element("duo.inputs").firstMatch.value as? String, let parsed = DuoReadout(value), until(parsed) {
                 return parsed
             }
             usleep(500_000)
@@ -75,7 +75,7 @@ class DuoUITestCase: PorttyUITestCase {
     }
 
     func arrangementMode() -> String {
-        element("duo.arrangement").value as? String ?? ""
+        element("duo.arrangement").firstMatch.value as? String ?? ""
     }
 
     func foldFrame() -> CGRect? {

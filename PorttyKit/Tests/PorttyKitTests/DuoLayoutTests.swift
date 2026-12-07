@@ -313,4 +313,67 @@ struct DuoLayoutTests {
         #expect(DuoLayout.arrangement(Self.input([Self.division(Self.verticalFold)], surface: .terminal)).mode == .book)
         #expect(DuoLayout.arrangement(Self.input([Self.division(Self.verticalFold, active: false)], surface: .terminal)).mode == .standard)
     }
+
+    // MARK: DUO-04 half-width Split View on the Duo (plan 06-04)
+    // synthetic: emulates iPhone Split View on the Duo inner display. Test vectors from the research geometry table:
+    // a fixed 50/50 split of the 951 x 669 inner display, side by side in landscape and stacked in portrait, with a
+    // 1-point divider; the fold is a 40-point band across the window's middle. Never real Split View.
+
+    private static let landscape = CGRect(x: 0, y: 0, width: 951, height: 669)
+    private static let portrait = CGRect(x: 0, y: 0, width: 669, height: 951)
+    private static let landscapeFold = CGRect(x: 455.5, y: 0, width: 40, height: 669)
+    private static let portraitFold = CGRect(x: 0, y: 455.5, width: 669, height: 40)
+
+    /// The arrangement inside one half, as the posture model computes it: the half's own bounds and localized regions.
+    private static func half(
+        _ frame: CGRect, _ regions: [DuoRegion], laptop: Bool = false, surface: DuoSurface
+    ) -> DuoArrangement {
+        DuoLayout.arrangement(DuoInput(
+            container: CGRect(origin: .zero, size: frame.size), horizontal: .compact, vertical: .regular,
+            regions: DuoLayout.localize(regions, to: frame), laptopModeEnabled: laptop, surface: surface))
+    }
+
+    /// synthetic: emulates iPhone Split View on the Duo inner display. Flat open (inactive fold): every half is the
+    /// standard compact arrangement over its whole bounds with nothing kept out.
+    @Test(arguments: [
+        (CGRect(x: 0, y: 0, width: 475, height: 669), landscapeFold),
+        (CGRect(x: 476, y: 0, width: 475, height: 669), landscapeFold),
+        (CGRect(x: 0, y: 0, width: 669, height: 475), portraitFold),
+        (CGRect(x: 0, y: 476, width: 669, height: 475), portraitFold),
+    ])
+    func duo04_splitHalfFlatIsCompactStandard(half frame: CGRect, fold: CGRect) {
+        for surface in [DuoSurface.none, .terminal] {
+            let arrangement = Self.half(frame, [Self.division(fold, active: false)], laptop: true, surface: surface)
+            #expect(arrangement.mode == .standard)
+            #expect(arrangement.content == CGRect(origin: .zero, size: frame.size))
+            #expect(arrangement.keepOut.isEmpty)
+            #expect(arrangement.fold == nil)
+        }
+    }
+
+    /// synthetic: emulates iPhone Split View on the Duo inner display. The trailing side-by-side half beside an active
+    /// fold: the fold is kept out, a terminal keeps a strict gap from it, and nothing is laptop.
+    @Test func duo04_splitHalfBesideActiveFoldKeepsOut() {
+        let frame = CGRect(x: 476, y: 0, width: 475, height: 669)
+        let local = Self.landscapeFold.offsetBy(dx: -frame.minX, dy: 0)
+        let terminal = Self.half(frame, [Self.division(Self.landscapeFold)], laptop: true, surface: .terminal)
+        #expect(terminal.keepOut == [local])
+        #expect(terminal.content.minX > local.maxX)
+        #expect(terminal.content.maxX <= frame.width)
+        #expect(terminal.mode != .laptop)
+        let none = Self.half(frame, [Self.division(Self.landscapeFold)], laptop: true, surface: .none)
+        #expect(none.content == CGRect(origin: .zero, size: frame.size))
+        #expect(none.mode != .laptop)
+    }
+
+    /// synthetic: emulates iPhone Split View on the Duo inner display. The top stacked half with an active horizontal
+    /// fold across its width and the toggle on is never laptop (compact width); the terminal ends above the fold.
+    @Test func duo04_splitHalfNeverLaptop() {
+        let frame = CGRect(x: 0, y: 0, width: 669, height: 475)
+        let arrangement = Self.half(frame, [Self.division(Self.portraitFold)], laptop: true, surface: .terminal)
+        #expect(arrangement.mode != .laptop)
+        #expect(arrangement.lower == nil)
+        #expect(arrangement.content.maxY < Self.portraitFold.minY)
+        #expect(arrangement.content.minY == 0)
+    }
 }

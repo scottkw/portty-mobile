@@ -273,6 +273,37 @@ struct WorkspaceRoot: View {
     }
 }
 
+#if DEBUG
+/// `-uitest-split-half` (row X7): emulates iPhone Split View on the Duo inner display, which the Simulator cannot start.
+/// The window's content gets the leading half when the window is wider than tall, else the top half, at compact width;
+/// the posture reader inside WorkspaceRoot then reads regions and size classes in the half's space, as a real Split
+/// View window would. Proves nothing about real Split View.
+struct SplitHalfEmulation: ViewModifier {
+    static let enabled = UITestArguments.current().contains("-uitest-split-half")
+
+    func body(content: Content) -> some View {
+        if Self.enabled {
+            GeometryReader { proxy in
+                let size = proxy.size
+                // Two halves and a 1-point divider, like the system's fixed 50/50 split.
+                let half = size.width > size.height
+                    ? CGSize(width: (size.width - 1) / 2, height: size.height)
+                    : CGSize(width: size.width, height: (size.height - 1) / 2)
+                ZStack(alignment: .topLeading) {
+                    Color(uiColor: .systemBackground)
+                    content
+                        .environment(\.horizontalSizeClass, .compact)
+                        .frame(width: half.width, height: half.height)
+                }
+            }
+            .ignoresSafeArea()
+        } else {
+            content
+        }
+    }
+}
+#endif
+
 private extension View {
     /// UI-SPEC toast: glass capsule, bottom center of the detail column, 16 pt above the safe area.
     func toastOverlay(_ text: String?) -> some View {
