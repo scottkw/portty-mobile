@@ -913,7 +913,7 @@ final class DeviceChecklistUITests: XCTestCase {
     }
 
     /// A point in the part of the terminal on screen: below the navigation bar, above the key bar (or the screen
-    /// bottom when the keyboard is hidden). The terminal element itself spans the whole screen.
+    /// bottom when the keyboard is hidden).
     private func visible(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
         let frame = terminal().frame
         let top = app.navigationBars.firstMatch.frame.maxY

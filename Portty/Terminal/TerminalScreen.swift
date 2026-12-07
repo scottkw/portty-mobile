@@ -223,8 +223,9 @@ struct TerminalScreen: View {
     private func content(_ model: TerminalSessionModel, laptop: Bool, lift: CGFloat) -> some View {
         let presentation = model.presentation
         return ZStack {
+            // No background of its own: DuoSurfaceLayout paints the same colour under every safe area. One here grew
+            // through the safe areas into this element's frame, past the fold once the keyboard reached it (C09).
             TerminalHost(model: model)
-                .background(Color(uiColor: model.terminalView.nativeBackgroundColor).ignoresSafeArea())
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(route.sessionName) terminal")
                 .accessibilityAddTraits(.allowsDirectInteraction)
