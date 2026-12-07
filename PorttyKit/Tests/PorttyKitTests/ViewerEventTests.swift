@@ -36,6 +36,14 @@ struct ViewerEventTests {
         #expect(try ViewerEvent.decode(name: "picture", json: #"{"on":false}"#) == .picture(false))
     }
 
+    /// Phase 6 laptop layout: a pointer-style tap on the stage (the page throttles it). Payload-free like needsPlay.
+    @Test func stageTapDecodes() throws {
+        #expect(try ViewerInbound.decode(#"{"v":1,"t":"event","e":"stageTap","d":{}}"#) == .event(name: "stageTap", json: "{}"))
+        #expect(try ViewerEvent.decode(name: "stageTap", json: "{}") == .stageTap)
+        #expect(try ViewerEvent.decode(name: "stageTap", json: #"{"x":1}"#) == .stageTap)
+        #expect(try ViewerEvent.decode(name: "stageTapped", json: "{}") == .unknown("stageTapped"))
+    }
+
     @Test func needsPlayAndProbe() throws {
         #expect(try ViewerEvent.decode(name: "needsPlay", json: "{}") == .needsPlay)
         #expect(
