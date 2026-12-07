@@ -54,7 +54,9 @@ struct LaptopDesktopTests {
             == .message("View only. Ask the person at the Mac to allow control."))
         // Not live (connecting, reconnecting, can't reach, a guest at the Admit prompt or after its ending).
         #expect(Chrome.lowerContent(viewOnly: false, guestWithoutControl: false, live: false) == .padAndKeyRow(enabled: false))
-        #expect(Chrome.lowerContent(viewOnly: false, guestWithoutControl: true, live: false) == .padAndKeyRow(enabled: false))
+        // The limits explain themselves whatever the picture does.
+        #expect(Chrome.lowerContent(viewOnly: true, guestWithoutControl: false, live: false)
+            == .message("View Only is on. Switch to Control in Desktop Options to use the trackpad."))
         #expect(Chrome.lowerContent(viewOnly: false, guestWithoutControl: false, live: true) == .padAndKeyRow(enabled: true))
     }
 

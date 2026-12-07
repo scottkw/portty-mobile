@@ -22,8 +22,10 @@ struct DesktopToolbar: ToolbarContent {
             if !compact, model.sendKeys != nil { sendKeysMenu }
             if !compact, !clipboard.hidden { clipboardButton }
             soundButton
-            // View Only hides the keyboard toggle (CONTEXT D-20).
-            if model.mode == .control, !laptop { keyboardButton }
+            // View Only hides the keyboard toggle (CONTEXT D-20); laptop mode moves it to the key row.
+            if LaptopDesktopChrome.showsToolbarKeyboardToggle(laptop: laptop, viewOnly: model.mode != .control) {
+                keyboardButton
+            }
             optionsMenu
         }
     }
@@ -80,9 +82,12 @@ struct DesktopToolbar: ToolbarContent {
                     .disabled(model.rights?.control != true || Self.controlReason(model) != nil)
                 }
                 // Toggles as in Mode: an inline Picker in a Menu renders no "Touch" header, even inside a Section.
-                Section("Touch") {
-                    Toggle("Trackpad", isOn: touchBinding(.trackpad))
-                    Toggle("Direct Touch", isOn: touchBinding(.direct))
+                // Laptop mode's pad is always a trackpad: hidden there, the stored choice untouched (D-14).
+                if LaptopDesktopChrome.showsTouchSection(laptop: laptop) {
+                    Section("Touch") {
+                        Toggle("Trackpad", isOn: touchBinding(.trackpad))
+                        Toggle("Direct Touch", isOn: touchBinding(.direct))
+                    }
                 }
             }
             // iPad only, Control only (UI-SPEC U-05); choosing it again (or the pill, or the chord) releases.

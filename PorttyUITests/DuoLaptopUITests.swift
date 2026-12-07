@@ -357,10 +357,231 @@ final class DuoLaptopUITests: DuoUITestCase {
         finish("L13", problems)
     }
 
+    private func menuItem(_ title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND NOT (identifier BEGINSWITH 'desktop.keyrow')", title)).firstMatch
+    }
+
+    private func openOptions() {
+        tapWhenReady(app.buttons["desktop.options"].firstMatch)
+        _ = menuItem("Fit to Screen").waitForExistence(timeout: 5)
+    }
+
+    /// Fit to Screen is local: choosing it only closes the menu.
+    private func closeOptions() {
+        let fit = menuItem("Fit to Screen")
+        if fit.exists { fit.tap() }
+        _ = waitForNonExistence(fit, timeout: 3)
+    }
+
+    /// L14 (iPad, synthetic fold): Desktop Options has no Touch section in laptop mode; it is back once the toggle is off.
+    func testL14_TouchSectionHiddenInLaptop() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptopFakeDesktop()
+        guard probe.exists else { return finish("L14", problems) }
+        openOptions()
+        if !menuItem("Fit to Screen").exists {
+            problems.append("laptop: Desktop Options did not open")
+            print(app.debugDescription)
+        }
+        if !menuItem("View Only").exists { problems.append("laptop: no Mode section") }
+        for label in ["Trackpad", "Direct Touch"] where menuItem(label).exists { problems.append("laptop: \(label) shown") }
+        shot("duo-l14-options")
+        closeOptions()
+        setToggleInSettings(false)
+        if !waitFor(5, { self.arrangementMode() == "standard" }) { problems.append("off: arrangement \(arrangementMode())") }
+        openOptions()
+        for label in ["Trackpad", "Direct Touch"] where !menuItem(label).exists { problems.append("off: no \(label)") }
+        detail = "touch items back=\(menuItem("Trackpad").exists && menuItem("Direct Touch").exists)"
+        closeOptions()
+        finish("L14", problems)
+    }
+
+    /// L15 (iPad, synthetic fold, Demo): View Only replaces the pad and key row with its message, which takes the taps;
+    /// Control brings the pad and key row back.
+    func testL15_ViewOnlyMessage() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptopDesktop()
+        guard probe.exists else { return finish("L15", problems) }
+        let message = element(labelContains: "View Only is on. Switch to Control in Desktop Options to use the trackpad.")
+        openOptions()
+        tapWhenReady(menuItem("View Only"))
+        if !message.waitForExistence(timeout: 5) {
+            problems.append("no View Only message")
+        } else {
+            let m = message.frame, l = lower.frame
+            if !l.insetBy(dx: -1, dy: -1).contains(m) { problems.append("message \(m) outside \(l)") }
+            if pad.exists { problems.append("laptop.pad shown with the message") }
+            if rowEsc.exists { problems.append("key row shown with the message") }
+            shot("duo-l15-view-only")
+            let before = probeFrames.count
+            message.tap()
+            sleep(1)
+            let clicks = probeFrames.dropFirst(before).filter { $0.hasPrefix("btn:") }
+            if !clicks.isEmpty { problems.append("message tap clicked: \(clicks)") }
+            detail = "message=\(m) lower=\(l)"
+        }
+        openOptions()
+        tapWhenReady(menuItem("Control"))
+        if !pad.waitForExistence(timeout: 5) { problems.append("Control: no laptop.pad") }
+        if !rowEsc.waitForExistence(timeout: 5) { problems.append("Control: no Esc") }
+        if message.exists { problems.append("Control: message still shown") }
+        finish("L15", problems)
+    }
+
+    /// L16 (iPad, synthetic fold): turning the toggle off gives the standard arrangement, no pad or lower region, and
+    /// the nav bar Keyboard toggle back; the stage leaves laptop's zoom-and-pan-only mode: a stage tap that showed "Use
+    /// the trackpad below to click." in laptop mode shows nothing once it ends. The fake desktop has no picture, so no
+    /// touch click can reach its probe (DesktopInputUITests P2); the page test offRestores covers the click itself.
+    func testL16_LeavingRestoresStage() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptopFakeDesktop()
+        guard probe.exists else { return finish("L16", problems) }
+        guard let fold = foldFrame() else { return finish("L16", problems + ["no duo.fold"]) }
+        if !pad.waitForExistence(timeout: 5) { problems.append("laptop: no laptop.pad") }
+        if app.buttons["desktop.keyboard"].firstMatch.exists { problems.append("laptop: nav bar Keyboard toggle shown") }
+        let toast = element(labelContains: "Use the trackpad below to click.")
+        let s = stage.frame
+        // Right of centre and high: clear of the Connecting card.
+        let tapStage = { (frame: CGRect) in
+            self.app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.minX + frame.width * 0.85, dy: frame.minY + 80)).tap()
+        }
+        tapStage(s)
+        let tappedAt = Date()
+        if !toast.waitForExistence(timeout: 3) { problems.append("laptop: stage tap showed no toast") }
+        setToggleInSettings(false)
+        if !waitFor(5, { self.arrangementMode() == "standard" }) { problems.append("off: arrangement \(arrangementMode())") }
+        if !waitForNonExistence(pad, timeout: 3) { problems.append("off: laptop.pad still shown") }
+        if lower.exists { problems.append("off: laptop.lower still shown") }
+        if !app.buttons["desktop.keyboard"].firstMatch.waitForExistence(timeout: 3) { problems.append("off: no Keyboard toggle") }
+        // The sidebar came back for Settings: close it, so the tap lands on the stage.
+        let sidebar = app.buttons.matching(NSPredicate(
+            format: "identifier == 'ToggleSidebar' OR label IN {'Hide Sidebar'}")).firstMatch
+        if stage.frame.minX > 0, sidebar.exists {
+            sidebar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            sleep(1)
+        }
+        // Past the page's 10 s stageTap throttle, so a toast now would mean the stage is still in laptop mode.
+        let wait = 11 - Date().timeIntervalSince(tappedAt)
+        if wait > 0 { usleep(UInt32(wait * 1_000_000)) }
+        let off = settledFrame(stage)
+        if !(off.maxY < fold.minY + 1) { problems.append("off: stage \(off) not above the fold \(fold)") }
+        tapStage(off)
+        if toast.waitForExistence(timeout: 3) { problems.append("off: stage tap still shows the laptop toast") }
+        shot("duo-l16-left")
+        detail = "laptop stage=\(s) off stage=\(off) fold=\(fold)"
+        finish("L16", problems)
+    }
+
+    /// L17 (Duo, real propped-up pose): the L11 and L13 assertions on the real fold, then the keyboard frame recorded
+    /// against the fold (D-15 observed). Demo Mode with dry input.
+    func testL17_DuoLaptopDesktop() throws {
+        guard isDuo else { throw XCTSkip("iPhone Duo only") }
+        var problems = enterLaptopDesktop(fold: false)
+        guard probe.exists else { return finish("L17", problems) }
+        try requirePose("laptop") { $0.division == "horizontal" }
+        if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
+        guard let fold = settledFoldFrame() else { return finish("L17", problems + ["fold never settled"]) }
+        for (what, e) in [("laptop.pad", pad), ("laptop.lower", lower), ("Esc", rowEsc), ("pinned key", pinned)]
+        where !e.waitForExistence(timeout: 5) {
+            problems.append("\(what) missing")
+        }
+        guard problems.isEmpty else { return finish("L17", problems) }
+        let p = pad.frame, l = lower.frame
+        if !(p.minY > fold.maxY) { problems.append("pad \(p) not below the fold \(fold)") }
+        if !(rowEsc.frame.minY >= p.maxY) || !l.insetBy(dx: -1, dy: -1).contains(rowEsc.frame) {
+            problems.append("Esc \(rowEsc.frame) not under the pad \(p) in \(l)")
+        }
+        var before = probeFrames.count
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !waitFor(3, { self.probeFrames.dropFirst(before).contains { $0.hasPrefix("btn:") } }) { problems.append("pad tap sent no btn") }
+        before = probeFrames.count
+        rowEsc.tap()
+        if !waitFor(3, { self.probeFrames.dropFirst(before).contains { $0.hasPrefix("key:Escape") } }) { problems.append("Esc sent no key") }
+        shot("duo-l17-laptop")
+        detail = "fold=\(fold) pad=\(p) lower=\(l)"
+        pinned.tap()
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.waitForExistence(timeout: 5) {
+            sleep(1)
+            let kb = keyboard.frame, up = pinned.frame
+            if up.maxY > kb.minY { problems.append("key row \(up) under the keyboard \(kb)") }
+            if pinned.label != "Hide Keyboard" { problems.append("pinned key reads \(pinned.label)") }
+            if arrangementMode() != "laptop" { problems.append("keyboard up: arrangement \(arrangementMode())") }
+            detail += " keyboard=\(kb) pinned up=\(up)"
+            shot("duo-l17-keyboard")
+        } else {
+            detail += " no software keyboard (Hardware Keyboard Simulation on)"
+        }
+        finish("L17", problems)
+    }
+
+    /// L18 (iPad, optional): a guest admitted without control (scripted share server, never a real Mac) sees the guest
+    /// message in place of the pad and key row.
+    func testL18_GuestViewOnlyMessage() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        if env("PORTTY_UI_GUEST_LINKS") == "off" {
+            reportDuo("L18", "skip", "built without guest links")
+            throw XCTSkip("built without guest links")
+        }
+        launch(reset: true, extra: [
+            "-uitest-fold", "horizontal", "-uitest-fixture", "firstrun-online", "-uitest-guest", "admittedViewOnly",
+        ])
+        var problems: [String] = []
+        openSettings()
+        if !setToggle(true) { problems.append("toggle did not turn on") }
+        closeSettings()
+        app.tapAddMenuItem("Open a Guest Link")
+        guard app.navigationBars["Open a Guest Link"].waitForExistence(timeout: 5) else {
+            reportDuo("L18", "skip", "the scripted guest connect flow did not open")
+            throw XCTSkip("the scripted guest connect flow did not open")
+        }
+        let field = element("guest.field")
+        tapWhenReady(field)
+        field.typeText("https://my-mac.tailnet.ts.net:7444/desktop/guest/?cap=uitest-token-1")
+        tapWhenReady(app.buttons["Check Link"])
+        tapWhenReady(app.buttons["Connect"])
+        if !stage.waitForExistence(timeout: 10) { problems.append("guest desktop did not open") }
+        if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
+        let message = element(labelContains: "View only. Ask the person at the Mac to allow control.")
+        if !message.waitForExistence(timeout: 10) {
+            problems.append("no guest message")
+        } else if !lower.frame.insetBy(dx: -1, dy: -1).contains(message.frame) {
+            problems.append("message \(message.frame) outside \(lower.frame)")
+        }
+        if rowEsc.exists { problems.append("Esc shown for a guest without control") }
+        shot("duo-l18-guest")
+        detail = "message=\(message.exists ? message.frame : .zero)"
+        finish("L18", problems)
+    }
+
+    /// L14 and L16 turn the toggle off mid-session, which Demo Mode cannot (no Settings, U-06): they use the fake
+    /// desktop Mac of DesktopInputUITests with dry input instead (a scripted server, never a real Mac). It stays
+    /// Connecting, so its pad and key row are disabled.
+    private static let desktopMac = "imac-in-the-kitchen-with-a-long-name-for-text-checks"
+
+    private func enterLaptopFakeDesktop() -> [String] {
+        launch(reset: true, extra: ["-uitest-scripted", "-uitest-fold", "horizontal", "-uitest-dry-input"])
+        var problems: [String] = []
+        openSettings()
+        if !setToggle(true) { problems.append("toggle did not turn on") }
+        closeSettings()
+        let row = app.buttons["Desktop, \(Self.desktopMac)"].firstMatch
+        addFakeMac("\(Self.desktopMac).example", until: row)
+        tapWhenReady(row, timeout: 20)
+        guard probe.waitForExistence(timeout: 10) else { return problems + ["dry input is off"] }
+        // The toolbar is rebuilt when the hello lands (Show, Send Keys, Clipboard join it): a tap during that misses.
+        if !app.buttons["desktop.sendKeys"].firstMatch.waitForExistence(timeout: 10) { problems.append("no hello: toolbar unsettled") }
+        if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
+        sleep(1)
+        return problems
+    }
+
     /// Fresh launch with the synthetic fold and dry input, the toggle on, then Demo Mode's desktop Live in laptop mode.
     /// Touches nothing on the stage; the caller checks the probe ("dry input is off") before it does.
-    private func enterLaptopDesktop() -> [String] {
-        launch(reset: true, extra: ["-uitest-fold", "horizontal", "-uitest-dry-input"])
+    private func enterLaptopDesktop(fold: Bool = true) -> [String] {
+        launch(reset: true, extra: (fold ? ["-uitest-fold", "horizontal"] : []) + ["-uitest-dry-input"])
         var problems: [String] = []
         openSettings()
         if !setToggle(true) { problems.append("toggle did not turn on") }
@@ -373,7 +594,8 @@ final class DuoLaptopUITests: DuoUITestCase {
             problems.append("desktop never Live: \(status.exists ? status.label : "no status")")
         }
         guard probe.waitForExistence(timeout: 5) else { return problems + ["dry input is off"] }
-        if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
+        // The real Duo rows ask for the pose afterwards.
+        if fold, !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
         sleep(1)
         return problems
     }
@@ -459,14 +681,19 @@ final class DuoLaptopUITests: DuoUITestCase {
         return problems
     }
 
-    /// The fake studio Mac by name; Return submits (the sheet's button can sit under the keyboard).
+    /// The fake studio Mac by name.
     private func addStudio() {
+        addFakeMac("studio.example", until: sessionRow("shell"))
+    }
+
+    /// A fake Mac by name; Return submits (the sheet's button can sit under the keyboard).
+    private func addFakeMac(_ name: String, until row: XCUIElement) {
         app.openAddMacs()
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Type a Mac name")).firstMatch)
         let field = app.textFields.firstMatch
         tapWhenReady(field)
-        field.typeText("studio.example\n")
-        XCTAssertTrue(sessionRow("shell").waitForExistence(timeout: 30), "shell never listed")
+        field.typeText("\(name)\n")
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "\(name) never listed")
     }
 
     /// Opens "shell" and waits for Live; hides a software keyboard so the lower region shows its resting layout.

@@ -34,15 +34,27 @@ struct DesktopScreen: View {
     private var presentation: DesktopPresentation {
         // A guest's View Only follows its latest rights, and its lease banners (only with control) replace Someone is
         // using this Mac.
-        let guest = model.isGuest
-        let control = model.rights?.control == true
         return DesktopPresentation.make(
             status: model.status, hasPicture: model.hasPicture,
             stillTrying: model.stillTrying, backOnline: model.backOnline, macName: host.displayName,
             macState: model.macState, noPicture: model.noPicture, slow: model.slowConnection,
-            heldAtMac: !guest && model.heldAtMac, viewOnly: guest ? !control : model.mode == .view,
+            heldAtMac: !model.isGuest && model.heldAtMac, viewOnly: viewOnly,
             locked: model.isLocked, canUnlock: model.canUnlock, lease: model.leaseShown,
             guestEnded: model.guestEnded != nil)
+    }
+
+    /// View Only for both kinds of desktop: a guest's follows its latest rights.
+    private var viewOnly: Bool { model.isGuest ? model.rights?.control != true : model.mode == .view }
+
+    /// Laptop mode's lower region, from the same View Only and the states that show a card, banner or guest screen.
+    private func lowerContent(_ presentation: DesktopPresentation) -> LaptopDesktopChrome.LowerContent {
+        let over = guestWaiting || model.guestEnded != nil
+        let live = model.status == .live && model.hasPicture && presentation.stageCard == nil
+            && presentation.finalContent == nil && !over
+        // Before the hello every desktop reads as View Only (no control right yet): no message until rights arrive.
+        let limited = viewOnly && model.rights != nil && !over
+        return LaptopDesktopChrome.lowerContent(
+            viewOnly: limited && !model.isGuest, guestWithoutControl: limited && model.isGuest, live: live)
     }
 
     private var transition: AnyTransition {
@@ -120,17 +132,19 @@ struct DesktopScreen: View {
     /// The confined stage plus the toolbar, alert and sheets (split from body so the type checker keeps up).
     private func screen(_ presentation: DesktopPresentation) -> some View {
         let title = SurfaceTitle.desktop(mac: host.displayName, statusLine: statusLine(presentation))
+        let lowerContent = lowerContent(presentation)
         // The workspace-owned web view is only re-framed, so a pose change never reconnects; the page re-fits (A-5).
         // In laptop mode it spans the stage, the fold band and the pad (D-14).
         return DuoSurfaceLayout(
             surface: .desktop, background: .black, contentFrame: { Self.laptopLayout($0)?.frame ?? $0.content }
         ) { arrangement in
             stage(presentation, laptop: Self.laptopLayout(arrangement)?
-                .fitting(keyRowTop: model.keyboardUp ? keyRowTop - stageTop : nil))
+                .fitting(keyRowTop: model.keyboardUp ? keyRowTop - stageTop : nil), lower: lowerContent)
         } lower: { arrangement in
-            // The key row strip at the bottom of the lower region; it rides on the keyboard when that shows.
-            if Self.laptopLayout(arrangement) != nil {
-                LaptopDesktopLower(input: web.keyInput)
+            // The key row strip at the bottom of the lower region (it rides on the keyboard), or the message in place of
+            // the pad and key row.
+            if Self.laptopLayout(arrangement) != nil, let region = arrangement.lower {
+                LaptopDesktopLower(input: web.keyInput, content: lowerContent, messageHeight: region.height - Self.padInset)
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { keyRowTop = $0 }
             }
         }
@@ -177,7 +191,9 @@ struct DesktopScreen: View {
 
     /// The stage and its overlays, laid out in the surface's fold-free rect. In laptop mode the web view also spans the
     /// fold band and the pad, and the cards and toasts stay in the stage region above the fold.
-    private func stage(_ presentation: DesktopPresentation, laptop: DesktopLaptopLayout?) -> some View {
+    private func stage(
+        _ presentation: DesktopPresentation, laptop: DesktopLaptopLayout?, lower: LaptopDesktopChrome.LowerContent
+    ) -> some View {
         let belowStage = laptop.map { $0.frame.height - $0.stage.maxY } ?? 0
         let belowFoldTop = laptop.map { $0.frame.height - $0.fold.minY } ?? 0
         return ZStack {
@@ -193,7 +209,7 @@ struct DesktopScreen: View {
                 .accessibilityIdentifier("desktop.stage")
                 .accessibilityAddTraits(.allowsDirectInteraction)
                 .accessibilityHidden(presentation.finalContent != nil || model.guestEnded != nil)
-            if let laptop {
+            if let laptop, case .padAndKeyRow(let enabled) = lower {
                 // The page draws the pad and hides it from accessibility; this is its one VoiceOver element. Touches
                 // pass through to the web view.
                 Color.clear
@@ -203,7 +219,17 @@ struct DesktopScreen: View {
                     .accessibilityLabel("Trackpad")
                     .accessibilityHint("Turn off VoiceOver to control the Mac with touch.")
                     .accessibilityIdentifier("laptop.pad")
+                    .disabled(!enabled)
                     .allowsHitTesting(false)
+                if !enabled {
+                    // Not live: the pad dims and swallows touches (the page's gate drops input while not streaming too).
+                    Color.black.opacity(0.5)
+                        .frame(width: laptop.pad.width, height: laptop.pad.height)
+                        .contentShape(Rectangle())
+                        .onTapGesture {}
+                        .position(x: laptop.pad.midX, y: laptop.pad.midY)
+                        .accessibilityHidden(true)
+                }
             }
             // Cards cover the stage region only (in laptop mode the pad stays below them).
             ZStack {
