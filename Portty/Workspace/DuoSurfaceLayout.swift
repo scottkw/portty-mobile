@@ -24,7 +24,10 @@ struct DuoSurfaceLayout<Content: View, Lower: View>: View {
     /// Hosted tests inject one on their own defaults; the app uses the shared preference.
     @Environment(LaptopModePreference.self) private var preference: LaptopModePreference?
     @Environment(\.layoutDirection) private var layoutDirection
+    /// The container in window space as if no keyboard showed: the arrangement reads only this (keyboard rule 1).
     @State private var frame: CGRect = .zero
+    /// The container's height above the keyboard: outside laptop mode the keyboard still shortens the content.
+    @State private var visibleHeight: CGFloat = 0
     /// Which layout set the posture's surface mode, so a surface leaving never clears the one that replaced it.
     @State private var owner = UUID()
 
@@ -51,9 +54,14 @@ struct DuoSurfaceLayout<Content: View, Lower: View>: View {
 
     var body: some View {
         let arrangement = arrangement
-        let rect = contentFrame(arrangement)
+        let placed = contentFrame(arrangement)
         // Unmeasured or the whole container: no explicit frame, so the content sizes exactly as it did before Duo.
-        let whole = frame.size == .zero || rect == CGRect(origin: .zero, size: frame.size)
+        let whole = frame.size == .zero || placed == CGRect(origin: .zero, size: frame.size)
+        // Outside laptop mode the keyboard shortens the content (a book page, the part above a fold) as it does a
+        // whole-container one. Laptop content stays put above the fold and its own viewport handles the keyboard.
+        let rect = arrangement.mode == .laptop || visibleHeight <= 0 ? placed
+            : CGRect(x: placed.minX, y: placed.minY, width: placed.width,
+                     height: max(0, min(placed.maxY, visibleHeight) - placed.minY))
         // Padding, not offset, so safe areas, hit testing and accessibility frames follow the content. The rect's x
         // grows rightwards, so in right-to-left the leading inset is measured from the right edge.
         let leadingInset = layoutDirection == .rightToLeft ? frame.width - rect.maxX : rect.minX
@@ -70,11 +78,15 @@ struct DuoSurfaceLayout<Content: View, Lower: View>: View {
             lower(arrangement)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        // Measured without the keyboard, so showing or hiding it never changes the arrangement (keyboard rule 1).
+        // Measured without the keyboard, so showing or hiding it never changes the arrangement (keyboard rule 1). The
+        // reader sits inside ignoresSafeArea: after it, a reader gets the unexpanded, keyboard-shortened frame, and on
+        // the Duo's laptop pose (keyboard top at the fold) that frame loses the fold and leaves laptop mode.
         .background {
-            Color.clear.ignoresSafeArea(.keyboard)
+            Color.clear
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+                .ignoresSafeArea(.keyboard)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
         .onChange(of: arrangement.mode, initial: true) { old, mode in
             posture?.setSurfaceMode(mode, owner: owner)
             // UI-SPEC U-13: one layout-changed notification per arrangement change.
