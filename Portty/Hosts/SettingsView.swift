@@ -71,7 +71,7 @@ struct SettingsCredentialRow: Equatable {
 }
 
 /// Settings sheet: the Tailscale credential, the terminal font size, laptop mode (iPhone Duo only), the app lock, Guest
-/// Links (guest builds only), Help, Diagnostics (Diagnostics builds only) and licences.
+/// Links (guest builds only), Help, Diagnostics (Diagnostics builds only), licences and the privacy policy.
 struct SettingsView: View {
     let directory: HostDirectory
     /// Records what Help asked for; the window runs it once this sheet has gone.
@@ -89,6 +89,9 @@ struct SettingsView: View {
     @State private var confirmingDeleteAll = false
     @State private var deleteAllFailed = false
     #endif
+
+    /// Guideline 5.1.1(i): the privacy policy is linked in the app (CONTEXT D-08). A Link opens Safari, not a web view.
+    static let privacyPolicyURL = URL(string: "https://portty.app/privacy")!
 
     /// The stored per-device size, or the UI-SPEC default 14 pt when none is stored (sessions then follow the Mac).
     static func fontSize(defaults: UserDefaults = .standard) -> Int {
@@ -147,6 +150,7 @@ struct SettingsView: View {
                     NavigationLink("Diagnostics") { DiagnosticsView() }
                     #endif
                     NavigationLink("Acknowledgements") { AcknowledgementsView() }
+                    Link("Privacy Policy", destination: Self.privacyPolicyURL)
                 }
             }
             .onChange(of: fontSize) { _, size in TerminalFontSize.setDeviceSize(size) }
