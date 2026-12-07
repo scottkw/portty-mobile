@@ -29,6 +29,7 @@ jobs:
           key: spm-${{ hashFiles('Portty.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - run: swift test --package-path PorttyKit
       - run: scripts/check-backend-boundary.sh
+      - run: scripts/check-duo-gating.sh
       # Ad hoc signing (no identity or profile needed) embeds the application-identifier entitlement the
       # Simulator Keychain requires; REQUIRE_KEYCHAIN makes KeychainCredentialStoreTests fail rather than skip.
       - name: xcodebuild test (iPhone 17 Simulator)

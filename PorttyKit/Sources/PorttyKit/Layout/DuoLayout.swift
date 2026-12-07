@@ -35,6 +35,9 @@ public enum DuoHingeStatus: String, Sendable, Equatable {
 /// What is open in the container being laid out.
 public enum DuoSurface: Sendable, Equatable {
     case none, terminal, desktop
+    /// Nothing open, but the detail column's centred placeholder: it takes a book page like a surface and is
+    /// otherwise laid out like `none`.
+    case placeholder
 }
 
 /// Everything the arrangement depends on (CONTEXT D-01). There is deliberately no field for the hinge angle, the
@@ -149,7 +152,7 @@ public enum DuoLayout {
             let upper = CGRect(x: c.minX, y: c.minY, width: c.width, height: max(0, fold.minY - foldGap - c.minY))
             let lowerTop = fold.maxY + foldGap
             let lower = CGRect(x: c.minX, y: lowerTop, width: c.width, height: max(0, c.maxY - lowerTop))
-            guard input.surface != .none else {
+            guard input.surface == .terminal || input.surface == .desktop else {
                 return DuoArrangement(mode: .standard, content: c, fold: fold, keepOut: keepOut)
             }
             let minimumLower = input.surface == .desktop ? minimumLowerDesktop : minimumLowerTerminal

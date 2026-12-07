@@ -24,15 +24,27 @@ final class DuoPostureUITests: DuoUITestCase {
             if readout.division != "none" { problems.append("division \(readout.division)") }
             if mode != "standard" { problems.append("arrangement \(mode)") }
         }
+        var sidebarNote = ""
         if readout.horizontal == "regular" {
-            if !element("workspace.sidebar").waitForExistence(timeout: 5) { problems.append("no sidebar at regular") }
+            let sidebar = element("workspace.sidebar").waitForExistence(timeout: 5)
+            // UI-SPEC U-11 (06-03 choice): in the laptop pose (a horizontal fold) the split view may collapse the
+            // sidebar; the system's show-sidebar control is then the list affordance.
+            let toggle = sidebarToggle.exists
+            sidebarNote = " sidebar=\(sidebar ? "shown" : "collapsed") toggle=\(toggle ? "yes" : "no")"
+            if !sidebar && !(readout.division == "horizontal" && toggle) { problems.append("no sidebar at regular") }
         } else {
             if !app.navigationBars["Macs"].waitForExistence(timeout: 5) { problems.append("no Macs bar at compact") }
             if element("workspace.sidebar").exists { problems.append("sidebar at compact") }
         }
         reportDuo("D01", problems.isEmpty ? "pass" : "fail",
-                  problems.isEmpty ? "\(mode) \(readout.raw)" : problems.joined(separator: "; "))
+                  problems.isEmpty ? "\(mode) \(readout.raw)\(sidebarNote)" : problems.joined(separator: "; ") + sidebarNote)
         XCTAssertTrue(problems.isEmpty, problems.joined(separator: "; "))
+    }
+
+    /// The split view's own Show / Hide Sidebar button.
+    private var sidebarToggle: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == 'ToggleSidebar' OR label IN {'Show Sidebar', 'Hide Sidebar'}"))
+            .firstMatch
     }
 
     /// D02 (iPad): a synthetic vertical fold gives the book arrangement through the real app.

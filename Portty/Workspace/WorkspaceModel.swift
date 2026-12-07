@@ -160,6 +160,8 @@ final class WorkspaceModel {
         guard !didFirstRefresh else { return }
         didFirstRefresh = true
         await directory.refresh()
+        // A list rebuilt mid-refresh cancels it; the next appearance tries again, or the Macs stay on Checking...
+        if Task.isCancelled { didFirstRefresh = false }
     }
 
     struct WindowTitle: Equatable {

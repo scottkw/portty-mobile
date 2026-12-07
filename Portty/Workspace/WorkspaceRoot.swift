@@ -9,7 +9,9 @@ struct WorkspaceRoot: View {
     @State private var workspace: WorkspaceModel
     /// This window's iPhone Duo posture (Phase 6), read once here for the split, the stack and every hoisted sheet.
     @State private var posture = DuoPostureModel()
-    @State private var columns = NavigationSplitViewVisibility.automatic
+    /// `.all`, not `.automatic`: a bound `.automatic` hides the sidebar in iPad portrait, where the unbound Phase 4
+    /// split view showed it (06-03 D01 regression).
+    @State private var columns = NavigationSplitViewVisibility.all
     /// Book pose (D-10, UI-SPEC Book pose): the visibility before book, the sidebar's trailing edge in window
     /// coordinates, and the width from the fold that overrides the Phase 4 widths for this pose only.
     @State private var columnsBeforeBook: NavigationSplitViewVisibility?
@@ -168,11 +170,18 @@ struct WorkspaceRoot: View {
         if workspace.guest != nil {
             guestScreen
         } else {
-            DetailPlaceholder(hasMacs: !directory.entries.isEmpty)
+            placeholder
         }
         #else
-        DetailPlaceholder(hasMacs: !directory.entries.isEmpty)
+        placeholder
         #endif
+    }
+
+    /// In book pose the placeholder sits on the trailing page (iOS 26 lays the detail under the sidebar).
+    private var placeholder: some View {
+        DuoSurfaceLayout(surface: .placeholder, background: .clear) { _ in
+            DetailPlaceholder(hasMacs: !directory.entries.isEmpty)
+        }
     }
 
     #if GUEST_LINKS

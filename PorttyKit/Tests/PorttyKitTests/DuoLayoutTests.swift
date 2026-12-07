@@ -69,6 +69,16 @@ struct DuoLayoutTests {
         #expect(other.content.maxX < late.minX)
     }
 
+    /// The placeholder takes the trailing page in book and the whole container with a horizontal fold.
+    @Test func placeholderTakesABookPageOnly() {
+        let book = DuoLayout.arrangement(Self.input([Self.division(Self.verticalFold)], surface: .placeholder))
+        #expect(book.content == CGRect(x: 471, y: 0, width: 429, height: 600))
+        let flat = DuoLayout.arrangement(Self.input([Self.division(Self.horizontalFold)], laptop: true,
+                                                    surface: .placeholder))
+        #expect(flat.mode == .standard)
+        #expect(flat.content == Self.box)
+    }
+
     /// A centred fold: the right part, or the left part in right-to-left.
     @Test(arguments: [false, true])
     func bookTieGoesToTheTrailingPage(rtl: Bool) {

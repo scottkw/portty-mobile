@@ -103,7 +103,7 @@ final class DuoPostureModel {
     private var windowRect: CGRect { CGRect(origin: .zero, size: reading.window) }
 
     /// After a posture change the Duo reports 1-2 passes of stale active division frames that reach outside the
-    /// window (spike: `456,-203,40,669` on the 678 x 466 outer display). Such a frame is not a fold yet.
+    /// window (spike: a division starting 203 points above the closed outer display). Such a frame is not a fold yet.
     private var usableRegions: [DuoRegion] {
         let bounds = windowRect.insetBy(dx: -DuoLayout.foldGap, dy: -DuoLayout.foldGap)
         return reading.regions.filter { $0.kind != .division || !$0.isActive || bounds.contains($0.frame) }

@@ -112,8 +112,47 @@ struct DesktopScreen: View {
         }
     }
 
-    /// The stage, its overlays and the toolbar (split from body so the type checker keeps up).
+    /// The confined stage plus the toolbar, alert and sheets (split from body so the type checker keeps up).
     private func screen(_ presentation: DesktopPresentation) -> some View {
+        // The workspace-owned web view is only re-framed, so a pose change never reconnects; the page re-fits (A-5).
+        DuoSurfaceLayout(surface: .desktop, background: .black) { _ in stage(presentation) }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 0) {
+                    Text(host.displayName).font(.headline).lineLimit(1)
+                    HStack(spacing: 4) {
+                        StatusDot(role: presentation.dotRole)
+                        Text(statusLine(presentation))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("desktop.status")
+                    }
+                }
+            }
+            DesktopToolbar(
+                model: model, compact: sizeClass != .regular || width < Self.regularToolbarMinWidth,
+                showingSurfaces: $showingSurfaces, showingClipboard: $showingClipboard)
+        }
+        .alert(DesktopSessionModel.lockAlert.title, isPresented: lockBinding) {
+            Button(DesktopSessionModel.lockAlert.confirm) { model.confirmLock() }
+            Button(DesktopSessionModel.lockAlert.cancel, role: .cancel) {}
+        } message: {
+            Text(DesktopSessionModel.lockAlert.message)
+        }
+        .sheet(isPresented: unlockBinding) {
+            DesktopUnlockSheet(model: model)
+        }
+        // Only real lock edges speak; Try Again or a background clearing isLocked says nothing (IN-06).
+        .onChange(of: model.lockAnnouncement?.id) {
+            if let text = model.lockAnnouncement?.text { announce(text) }
+        }
+    }
+
+    /// The stage and its overlays, laid out in the surface's fold-free rect.
+    private func stage(_ presentation: DesktopPresentation) -> some View {
         ZStack {
             Color.black.ignoresSafeArea()
             // The soft keyboard's hidden responder, behind the stage and never hit. The stage keeps the safe area,
@@ -207,39 +246,6 @@ struct DesktopScreen: View {
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .animation(.easeOut(duration: 0.2), value: model.zoomHUD == nil)
         .animation(.easeOut(duration: 0.2), value: model.captureKeyboard)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarColorScheme(.dark, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(host.displayName).font(.headline).lineLimit(1)
-                    HStack(spacing: 4) {
-                        StatusDot(role: presentation.dotRole)
-                        Text(statusLine(presentation))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("desktop.status")
-                    }
-                }
-            }
-            DesktopToolbar(
-                model: model, compact: sizeClass != .regular || width < Self.regularToolbarMinWidth,
-                showingSurfaces: $showingSurfaces, showingClipboard: $showingClipboard)
-        }
-        .alert(DesktopSessionModel.lockAlert.title, isPresented: lockBinding) {
-            Button(DesktopSessionModel.lockAlert.confirm) { model.confirmLock() }
-            Button(DesktopSessionModel.lockAlert.cancel, role: .cancel) {}
-        } message: {
-            Text(DesktopSessionModel.lockAlert.message)
-        }
-        .sheet(isPresented: unlockBinding) {
-            DesktopUnlockSheet(model: model)
-        }
-        // Only real lock edges speak; Try Again or a background clearing isLocked says nothing (IN-06).
-        .onChange(of: model.lockAnnouncement?.id) {
-            if let text = model.lockAnnouncement?.text { announce(text) }
-        }
     }
 
     /// A guest still at the Mac's Admit prompt sees the Waiting card instead (a silent re-admission never waits).
