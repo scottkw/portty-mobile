@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import PorttyKit
 import UIKit
 @testable import Portty
 
@@ -12,6 +13,21 @@ struct LaptopModeTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         try body(defaults)
+    }
+
+    /// Plan 06-06: the laptop desktop's web view spans stage, fold and pad; the pad is the lower region inset 8 points,
+    /// down to the key row strip; nothing outside laptop mode.
+    @Test func laptopDesktopLayout() {
+        let laptop = DuoArrangement(
+            mode: .laptop, content: CGRect(x: 0, y: 0, width: 834, height: 584),
+            fold: CGRect(x: 0, y: 585, width: 834, height: 40), lower: CGRect(x: 0, y: 626, width: 834, height: 568))
+        let layout = DesktopScreen.laptopLayout(laptop)
+        #expect(layout?.frame == CGRect(x: 0, y: 0, width: 834, height: 1134))
+        #expect(layout?.stage == laptop.content)
+        #expect(layout?.fold == laptop.fold)
+        #expect(layout?.pad == CGRect(x: 8, y: 634, width: 818, height: 500))
+        #expect(layout?.json.hasPrefix(#"{"on":true,"stage":{"x":0.0,"y":0.0,"w":834.0,"h":584.0}"#) == true)
+        #expect(DesktopScreen.laptopLayout(DuoArrangement(mode: .standard, content: laptop.content)) == nil)
     }
 
     @Test func defaultOff() throws {
