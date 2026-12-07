@@ -7,6 +7,8 @@ struct WorkspaceRoot: View {
     @Binding var window: WindowValue
     let directory: HostDirectory
     @State private var workspace: WorkspaceModel
+    /// This window's iPhone Duo posture (Phase 6), read once here for the split, the stack and every hoisted sheet.
+    @State private var posture = DuoPostureModel()
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(DemoMode.self) private var demoMode: DemoMode?
@@ -58,7 +60,13 @@ struct WorkspaceRoot: View {
         .background { SceneAccessor(workspace: workspace, title: workspace.windowTitle.title) }
         // The app lock's cover for this window (QUICK-03); it never gates opening a surface.
         .background { LockCoverHost(kind: lock.coverKind(phase: scenePhase)) }
+        // The window's space (safe area ignored), so regions are in window coordinates and inset occlusions count.
+        .background { DuoPostureReader(model: posture).ignoresSafeArea() }
+        #if DEBUG
+        .overlay { DuoDebugMarkers(model: posture).ignoresSafeArea() }
+        #endif
         .environment(workspace)
+        .environment(posture)
         .environment(workspace.store)
         // The menu commands act on the focused window only (WorkspaceCommands).
         .focusedSceneValue(workspace)

@@ -77,3 +77,36 @@ private struct BarEdge: View {
         Color.clear.onChange(of: edge != nil, initial: true) { _, vertical in onChange(vertical) }
     }
 }
+
+/// The window's one posture reader (RESEARCH Pattern 2). Put it in a full-window background that ignores the safe
+/// area, so its space is the window's and occlusions in the insets are seen. It pushes a reading into the model from
+/// onChange, never during body evaluation; the model stores only readings that differ.
+struct DuoPostureReader: View {
+    let model: DuoPostureModel
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    @State private var hinge = DuoHingeStatus.none
+    /// Bumped by every hinge callback: Open and Book have the same window size, so the size alone would not re-read
+    /// the regions when the fold becomes active.
+    @State private var hingeTick = 0
+    @State private var verticalBars = false
+
+    var body: some View {
+        // Read here, so a change re-evaluates this body and with it the reader below.
+        let status = hinge, bars = verticalBars
+        let _ = hingeTick
+        let h: DuoSizeClass = horizontal == .regular ? .regular : .compact
+        let v: DuoSizeClass = vertical == .regular ? .regular : .compact
+        GeometryReader { proxy in
+            let reading = DuoPostureModel.Reading(
+                window: proxy.size, horizontal: h, vertical: v, regions: DuoRegionReading.read(proxy), hinge: status,
+                verticalBars: bars)
+            Color.clear.onChange(of: reading, initial: true) { _, new in model.update(new) }
+        }
+        .modifier(DuoHingeObserver { status in
+            hinge = status
+            hingeTick &+= 1
+        })
+        .background(DuoBarEdgeReader { verticalBars = $0 })
+    }
+}

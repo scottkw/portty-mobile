@@ -31,3 +31,137 @@ public enum DuoSizeClass: String, Sendable, Equatable {
 public enum DuoHingeStatus: String, Sendable, Equatable {
     case none, closed, partiallyOpen, fullyOpen
 }
+
+/// What is open in the container being laid out.
+public enum DuoSurface: Sendable, Equatable {
+    case none, terminal, desktop
+}
+
+/// Everything the arrangement depends on (CONTEXT D-01). There is deliberately no field for the hinge angle, the
+/// device idiom, the model identifier or the orientation: layout never reads them.
+public struct DuoInput: Sendable, Equatable {
+    /// The container's bounds, in the same coordinate space as `regions` (see `DuoLayout.localize`).
+    public var container: CGRect
+    public var horizontal: DuoSizeClass
+    public var vertical: DuoSizeClass
+    public var regions: [DuoRegion]
+    public var laptopModeEnabled: Bool
+    public var surface: DuoSurface
+    public var isRightToLeft: Bool
+
+    public init(
+        container: CGRect, horizontal: DuoSizeClass, vertical: DuoSizeClass, regions: [DuoRegion],
+        laptopModeEnabled: Bool, surface: DuoSurface, isRightToLeft: Bool = false
+    ) {
+        self.container = container
+        self.horizontal = horizontal
+        self.vertical = vertical
+        self.regions = regions
+        self.laptopModeEnabled = laptopModeEnabled
+        self.surface = surface
+        self.isRightToLeft = isRightToLeft
+    }
+}
+
+public struct DuoArrangement: Sendable, Equatable {
+    public enum Mode: String, Sendable {
+        case standard, book, laptop
+    }
+
+    public var mode: Mode
+    /// Where the surface (or the root content) goes.
+    public var content: CGRect
+    /// The active fold frame, margins included; nil when no fold spans the container.
+    public var fold: CGRect?
+    /// The region below the fold; laptop mode only.
+    public var lower: CGRect?
+    /// Active division and occlusion frames that intersect the container.
+    public var keepOut: [CGRect]
+
+    public init(mode: Mode, content: CGRect, fold: CGRect? = nil, lower: CGRect? = nil, keepOut: [CGRect] = []) {
+        self.mode = mode
+        self.content = content
+        self.fold = fold
+        self.lower = lower
+        self.keepOut = keepOut
+    }
+}
+
+public enum DuoFoldAxis: String, Sendable {
+    /// No division reported (not a Duo, iOS 26, the outer display, or the first passes after launch).
+    case none
+    /// Divisions exist but none is active (flat open).
+    case inactive
+    /// An active division spans the container's height (book).
+    case vertical
+    /// An active division spans the container's width (turned partial pose, laptop).
+    case horizontal
+    /// An active division intersects the container without spanning it (keep-out only).
+    case partial
+}
+
+/// The pure posture decision (CONTEXT D-01, D-02): size classes, container, regions, the laptop toggle and the open
+/// surface in, an arrangement out.
+public enum DuoLayout {
+    /// Every produced rect stays at least this far from the fold (touching counts as overlapping).
+    public static let foldGap: CGFloat = 1
+    /// UI-SPEC U-07 (06-SPIKE-RESULTS Decision U-07 kept them).
+    public static let minimumUpper: CGFloat = 120
+    public static let minimumLowerTerminal: CGFloat = 120
+    public static let minimumLowerDesktop: CGFloat = 188
+
+    public static func foldAxis(_ input: DuoInput) -> DuoFoldAxis {
+        classify(input).axis
+    }
+
+    public static func arrangement(_ input: DuoInput) -> DuoArrangement {
+        let c = input.container
+        let (axis, fold) = classify(input)
+        let keepOut = input.regions
+            .filter { $0.isActive && $0.frame.intersects(c) }
+            .map(\.frame)
+        switch axis {
+        case .vertical:
+            // Plan 06-03 confines surfaces to one side; the root keeps the system split view (D-06, D-10).
+            return DuoArrangement(mode: .book, content: c, fold: fold, keepOut: keepOut)
+        case .horizontal:
+            guard let fold else { break }
+            let upper = CGRect(x: c.minX, y: c.minY, width: c.width, height: max(0, fold.minY - foldGap - c.minY))
+            let lowerTop = fold.maxY + foldGap
+            let lower = CGRect(x: c.minX, y: lowerTop, width: c.width, height: max(0, c.maxY - lowerTop))
+            guard input.surface != .none else {
+                return DuoArrangement(mode: .standard, content: c, fold: fold, keepOut: keepOut)
+            }
+            let minimumLower = input.surface == .desktop ? minimumLowerDesktop : minimumLowerTerminal
+            if input.laptopModeEnabled, input.horizontal == .regular,
+               upper.height >= minimumUpper, lower.height >= minimumLower {
+                return DuoArrangement(mode: .laptop, content: upper, fold: fold, lower: lower, keepOut: keepOut)
+            }
+            // UI-SPEC U-06 default: an open surface never straddles the fold (D-04).
+            return DuoArrangement(mode: .standard, content: upper, fold: fold, keepOut: keepOut)
+        case .none, .inactive, .partial:
+            break
+        }
+        return DuoArrangement(mode: .standard, content: c, keepOut: keepOut)
+    }
+
+    /// Window-space regions into the space of a view whose window frame is `frame`.
+    public static func localize(_ regions: [DuoRegion], to frame: CGRect) -> [DuoRegion] {
+        regions.map { DuoRegion(kind: $0.kind, frame: $0.frame.offsetBy(dx: -frame.minX, dy: -frame.minY), isActive: $0.isActive) }
+    }
+
+    private static func classify(_ input: DuoInput) -> (axis: DuoFoldAxis, fold: CGRect?) {
+        let c = input.container
+        let divisions = input.regions.filter { $0.kind == .division }
+        guard !divisions.isEmpty else { return (.none, nil) }
+        var axis = DuoFoldAxis.inactive
+        // Inactive divisions carry a non-empty frame (the margins) but never shape the layout.
+        for division in divisions where division.isActive && division.frame.intersects(c) {
+            let f = division.frame
+            if f.minX <= c.minX + foldGap, f.maxX >= c.maxX - foldGap { return (.horizontal, f) }
+            if f.minY <= c.minY + foldGap, f.maxY >= c.maxY - foldGap { return (.vertical, f) }
+            axis = .partial
+        }
+        return (axis, nil)
+    }
+}

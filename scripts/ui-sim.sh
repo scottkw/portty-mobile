@@ -2,7 +2,8 @@
 # Plan 02-13 device checklist in the Simulator: runs PorttyUITests on an iPhone 17 and an iPad and answers the tests'
 # Mac-side requests (grid, claim, share, unshare, file checks) while they run.
 #
-# Usage: scripts/ui-sim.sh [iphone|ipad|se|both] [-only-testing:PorttyUITests/DeviceChecklistUITests/testNN_...]
+# Usage: scripts/ui-sim.sh [iphone|ipad|se|both|duo] [-only-testing:PorttyUITests/DeviceChecklistUITests/testNN_...]
+#        duo runs on the "iPhone Duo" Simulator (results labelled Duo; it boots in the Closed pose).
 # Env:   UI_NO_MAC=1 for the fake-Mac layout tests (-only-testing:PorttyUITests/AccessibilityLayoutUITests),
 #        UI_BG_SECS (default 120), UI_LOCK_SECS (default 600), UI_KILL=1 to run row 28 (kills and recreates
 #        portty-mobile-spike as each device's last step).
@@ -10,6 +11,12 @@
 #        keychain-access-groups entitlement and rows that save guest links can use the Simulator Keychain.
 #        UI_GUEST_LINKS=off builds with the guest-link flag off (GUEST_LINKS_CONDITION= GUEST_LINKS_EXCLUDE=PorttyShare.appex,
 #        as a review build) and tells the tests (PORTTY_UI_GUEST_LINKS=off, read by GuestFlagOffUITests). Default: on.
+#        UI_RUNTIME=<version> (for example 26.5) picks only Simulators of that iOS runtime (the iOS 26 gating run);
+#        unset picks the highest runtime holding the device name.
+#        UI_POSE_SECS (default 0) is how long a Duo row waits for a pose it asked for. A test's `pose <name>` request
+#        (closed, closed-turned, open, open-turned, book, laptop) only appends "POSE-REQUEST <name> <time>" to
+#        build/ui/pose-requests.txt and prints it to stderr for whoever sets the pose in Device Hub; it touches no Mac.
+#        With 0, rows that need a pose skip.
 #
 # Names: the Mac, peer and offline-device names come from `tailscale status --json` at runtime and reach the tests
 # only as environment variables. Every log line passes through redact() before it is written; the result bundle
@@ -40,6 +47,7 @@ SHOTS=$OUT/shots
 BUNDLES=$OUT/bundles
 trap 'rm -rf "$BUNDLES"' EXIT
 mkdir -p "$OUT" "$SHOTS"
+exec 3>&2  # answer() runs with stderr folded into the response; fd 3 keeps the script's own stderr
 rm -rf "$RPC" && mkdir -p "$RPC"
 
 if [ "${UI_NO_MAC:-0}" = 1 ]; then
@@ -63,9 +71,10 @@ redact() {
 # (status 0, likely macOS Local Network privacy), while the interpreter run works.
 capfix() { swift scripts/capture-fixtures.swift "$@"; }
 
-udid_for() { # highest iOS runtime holding a device with this exact name
+udid_for() { # highest iOS runtime (or exactly UI_RUNTIME) holding a device with this exact name
   xcrun simctl list devices available |
-    awk -v name="$1" '/^-- iOS /{v=$3; next} /^-- /{v=""; next} v != "" && index($0, "    " name " (") == 1 {print v, $0}' |
+    awk -v name="$1" -v want="${UI_RUNTIME:-}" '/^-- iOS /{v=$3; if (want != "" && v != want) v=""; next} /^-- /{v=""; next}
+      v != "" && index($0, "    " name " (") == 1 {print v, $0}' |
     sort -V | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'
 }
 
@@ -106,6 +115,14 @@ answer() {
       x=$(printf 'x%.0s' $(seq 1 66))
       for ((i = 1; i <= 1300; i++)); do printf 'line %05d %s\n' "$i" "$x"; done > /tmp/pmsrc.txt
       wc -c < /tmp/pmsrc.txt | tr -d ' ' ;;
+    pose\ *) # Duo rows: record which pose the Device Hub operator should set (no command is built from it)
+      case "${2:-}" in
+        closed | closed-turned | open | open-turned | book | laptop)
+          [ -z "${3:-}" ] || { echo "bad pose"; return; }
+          echo "POSE-REQUEST $2 $(date '+%H:%M:%S')" | tee -a "$OUT/pose-requests.txt" >&3  # the script's stderr
+          echo ok ;;
+        *) echo "bad pose" ;;
+      esac ;;
     *) echo "unknown request" ;;
   esac
 }
@@ -161,6 +178,7 @@ run_device() {
   TEST_RUNNER_PORTTY_UI_RPC=$RPC TEST_RUNNER_PORTTY_UI_SHOTS=$SHOTS TEST_RUNNER_PORTTY_UI_KILL=${UI_KILL:-0} \
   TEST_RUNNER_PORTTY_UI_BG_SECS=${UI_BG_SECS:-120} TEST_RUNNER_PORTTY_UI_LOCK_SECS=${UI_LOCK_SECS:-600} \
   TEST_RUNNER_PORTTY_UI_GUEST_LINKS=${UI_GUEST_LINKS:-on} \
+  TEST_RUNNER_PORTTY_UI_LABEL=$label TEST_RUNNER_PORTTY_UI_POSE_SECS=${UI_POSE_SECS:-0} \
     caffeinate -i xcodebuild test-without-building -project Portty.xcodeproj -scheme PorttyUITests \
       -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/dd \
       -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
@@ -193,7 +211,8 @@ case "$WHICH" in
   ipad) run_device ipad "iPad Pro 11-inch (M5)" "$@" ;;
   se) run_device se "iPhone SE (3rd generation)" "$@" ;;  # 320 pt wide; create it with xcrun simctl create
   both) run_device iphone "iPhone 17" "$@"; run_device ipad "iPad Pro 11-inch (M5)" "$@" ;;
-  *) echo "usage: $0 [iphone|ipad|se|both] [xcodebuild args]" >&2; exit 1 ;;
+  duo) run_device duo "iPhone Duo" "$@" ;;
+  *) echo "usage: $0 [iphone|ipad|se|both|duo] [xcodebuild args]" >&2; exit 1 ;;
 esac
 
 # The checklist grid at the end, whatever happened above; desktop-only runs (no checklist session) skip it.
