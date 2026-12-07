@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Local signed Release archive + export (+ altool validate, + upload) for internal TestFlight.
-# Usage: [GUEST_LINKS=on|off] scripts/local-testflight.sh export|validate|upload
+# Local signed archive + export (+ altool validate, + upload) for internal TestFlight and the App Review candidate.
+# Usage: [CONFIGURATION=Release|AppStore] [GUEST_LINKS=on|off] scripts/local-testflight.sh export|validate|upload
 #   validate = export + altool --validate-app, no upload.
+# CONFIGURATION defaults to Release (build/testflight). AppStore (build/testflight-AppStore) is the App Review build:
+# always guest links off, and the exported IPA is audited by scripts/check-release-build.sh before any altool call.
 # GUEST_LINKS defaults to off, so a build made with no flag argument is review-safe (no guest code, no share
 # extension). Internal TestFlight builds pass GUEST_LINKS=on explicitly (CONTEXT D-20); the first App Store review
 # build is the default flag-off build unless the user decides otherwise in Phase 7 (CONTEXT O-1).
@@ -12,7 +14,7 @@ set -euo pipefail
 
 MODE="${1:-}"
 case "$MODE" in export | validate | upload) ;; *)
-  echo "usage: [GUEST_LINKS=on|off] $0 export|validate|upload" >&2
+  echo "usage: [CONFIGURATION=Release|AppStore] [GUEST_LINKS=on|off] $0 export|validate|upload" >&2
   exit 2
   ;;
 esac
@@ -24,6 +26,20 @@ on) GUEST_ARGS=() ;;
 off) GUEST_ARGS=(GUEST_LINKS_CONDITION= GUEST_LINKS_EXCLUDE=PorttyShare.appex GUEST_SHARE_SIGNING=NO) ;;
 *)
   echo "GUEST_LINKS must be on or off" >&2
+  exit 2
+  ;;
+esac
+
+# AppStore sets the flag-off build settings itself (no share extension), so guest links on would conflict with it.
+CONFIGURATION="${CONFIGURATION:-Release}"
+case "$CONFIGURATION" in
+Release) OUT=build/testflight DERIVED=build/dd ;;
+AppStore)
+  OUT=build/testflight-AppStore DERIVED=build/dd-appstore-archive
+  [ "$GUEST_LINKS" = off ] || { echo "CONFIGURATION=AppStore builds with guest links off; it conflicts with GUEST_LINKS=on" >&2; exit 2; }
+  ;;
+*)
+  echo "CONFIGURATION must be Release or AppStore" >&2
   exit 2
   ;;
 esac
@@ -79,20 +95,21 @@ case "$BUILD_NUMBER" in '' | *[!0-9]*)
 esac
 
 # (5) Signed archive and export; signing comes from the Release configuration (Pitfall 7).
+echo "Configuration: $CONFIGURATION"
 echo "Guest links: $GUEST_LINKS"
-rm -rf build/testflight
-mkdir -p build/testflight
-xcodebuild archive -project Portty.xcodeproj -scheme Portty -configuration Release \
-  -destination 'generic/platform=iOS' -archivePath build/testflight/Portty.xcarchive \
-  -derivedDataPath build/dd \
+rm -rf "$OUT"
+mkdir -p "$OUT"
+xcodebuild archive -project Portty.xcodeproj -scheme Portty -configuration "$CONFIGURATION" \
+  -destination 'generic/platform=iOS' -archivePath "$OUT/Portty.xcarchive" \
+  -derivedDataPath "$DERIVED" \
   -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" ${GUEST_ARGS[@]+"${GUEST_ARGS[@]}"}
-xcodebuild -exportArchive -archivePath build/testflight/Portty.xcarchive \
-  -exportPath build/testflight/export -exportOptionsPlist ExportOptions.plist
+xcodebuild -exportArchive -archivePath "$OUT/Portty.xcarchive" \
+  -exportPath "$OUT/export" -exportOptionsPlist ExportOptions.plist
 
 # (6) Exactly one IPA, and its CFBundleVersion must be the build number.
 shopt -s nullglob
-IPAS=(build/testflight/export/*.ipa)
+IPAS=("$OUT"/export/*.ipa)
 shopt -u nullglob
 [ "${#IPAS[@]}" -eq 1 ] || { echo "Expected exactly one IPA, found ${#IPAS[@]}" >&2; exit 1; }
 IPA="${IPAS[0]}"
@@ -125,6 +142,11 @@ else
 fi
 echo "Build $BUILD_NUMBER, version $(ipa_plist CFBundleShortVersionString "$APP_PLIST"), commit $(git rev-parse --short HEAD)"
 
+# The review build is audited before the export-mode exit and every altool call; pipefail keeps the audit's status.
+if [ "$CONFIGURATION" = AppStore ]; then
+  EXPECT_BUILD="$BUILD_NUMBER" EXPECT_GUEST_LINKS=off scripts/check-release-build.sh "$IPA" 2>&1 | tee "$OUT/audit.log"
+fi
+
 [ "$MODE" = export ] && exit 0
 
 # (8) Validate (and upload) with the App Store Connect API key.
@@ -141,5 +163,5 @@ ISSUER="$(tr -d '[:space:]' <"$SIGNING_DIR/asc_issuer_id")"
 xcrun altool --validate-app "$IPA" --api-key "$KEY_ID" --api-issuer "$ISSUER" --p8-file-path "$P8"
 [ "$MODE" = validate ] && { echo "Validated build $BUILD_NUMBER (not uploaded)"; exit 0; }
 xcrun altool --upload-package "$IPA" --api-key "$KEY_ID" --api-issuer "$ISSUER" --p8-file-path "$P8"
-printf '%s' "$BUILD_NUMBER" >build/testflight/uploaded-build-number
+printf '%s' "$BUILD_NUMBER" >"$OUT/uploaded-build-number"
 echo "Uploaded build $BUILD_NUMBER"
