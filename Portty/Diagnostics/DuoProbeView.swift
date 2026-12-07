@@ -41,7 +41,10 @@ private enum ProbeOutput {
     }
 }
 
-private func n(_ value: CGFloat) -> String { String(Int(value.rounded())) }
+/// Int(_:) traps on NaN, infinity or out-of-range values, and these are OS values the probe exists to show, so a bad
+/// one prints as "nan".
+func probeNumber(_ value: CGFloat) -> String { Int(exactly: value.rounded()).map(String.init) ?? "nan" }
+private func n(_ value: CGFloat) -> String { probeNumber(value) }
 private func rect(_ r: CGRect) -> String { "\(n(r.minX)),\(n(r.minY)),\(n(r.width)),\(n(r.height))" }
 private func regions(_ list: [DuoRegion], _ kind: DuoRegion.Kind) -> String {
     list.filter { $0.kind == kind }.map { "\(rect($0.frame)),\($0.isActive ? "active" : "inactive")" }

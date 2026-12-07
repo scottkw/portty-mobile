@@ -120,4 +120,15 @@ struct DuoPostureModelTests {
             #expect(WorkspaceRoot.bookSidebarWidth(foldMinX: foldMinX, sidebarEdge: 320, windowWidth: width) == nil)
         }
     }
+
+    #if DEBUG  // the test target lacks DIAGNOSTICS; the Debug app it tests has it
+    /// WR-05: the probe prints a bad OS value instead of trapping on it.
+    @Test func probeNumberNeverTraps() {
+        #expect(probeNumber(455.7) == "456")
+        #expect(probeNumber(-0.4) == "0")
+        for bad: CGFloat in [.nan, .infinity, -.infinity, 1e300] {
+            #expect(probeNumber(bad) == "nan")
+        }
+    }
+    #endif
 }
