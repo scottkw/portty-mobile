@@ -38,7 +38,9 @@ struct HostListView: View {
                 if directory.isDemo {
                     // UI-SPEC U-06: no + and no Settings, so nothing in Demo reaches the Keychain or credential forms.
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Exit Demo") { withAnimation(.easeInOut(duration: 0.2)) { demoMode?.exit() } }
+                        Button("Exit Demo", systemImage: "rectangle.portrait.and.arrow.right") {
+                            withAnimation(.easeInOut(duration: 0.2)) { demoMode?.exit() }
+                        }
                     }
                 } else {
                     ToolbarItem(placement: .primaryAction) {

@@ -14,6 +14,7 @@ struct DesktopScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(DuoPostureModel.self) private var posture: DuoPostureModel?
     @State private var warnedWarm = false
     @State private var showingSurfaces = false
     @State private var showingClipboard = false
@@ -114,21 +115,27 @@ struct DesktopScreen: View {
 
     /// The confined stage plus the toolbar, alert and sheets (split from body so the type checker keeps up).
     private func screen(_ presentation: DesktopPresentation) -> some View {
+        let title = SurfaceTitle.desktop(mac: host.displayName, statusLine: statusLine(presentation))
         // The workspace-owned web view is only re-framed, so a pose change never reconnects; the page re-fits (A-5).
-        DuoSurfaceLayout(surface: .desktop, background: .black) { _ in stage(presentation) }
+        return DuoSurfaceLayout(surface: .desktop, background: .black) { _ in stage(presentation) }
         .navigationBarTitleDisplayMode(.inline)
+        // Vertical bars draw these and drop the principal; tests then read the status from desktop.stage's value.
+        .navigationTitle(title.title)
+        .navigationSubtitle(title.subtitle)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(host.displayName).font(.headline).lineLimit(1)
-                    HStack(spacing: 4) {
-                        StatusDot(role: presentation.dotRole)
-                        Text(statusLine(presentation))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("desktop.status")
+            if SurfaceTitle.usesPrincipal(verticalBars: posture?.reading.verticalBars ?? false) {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text(title.title).font(.headline).lineLimit(1)
+                        HStack(spacing: 4) {
+                            StatusDot(role: presentation.dotRole)
+                            Text(title.subtitle)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .accessibilityIdentifier("desktop.status")
+                        }
                     }
                 }
             }

@@ -62,6 +62,7 @@ struct TerminalScreen: View {
     /// container swap or a pop keeps the session (RESEARCH Pitfall 3).
     let model: TerminalSessionModel
     @Environment(WorkspaceModel.self) private var workspace
+    @Environment(DuoPostureModel.self) private var posture: DuoPostureModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Non-nil while the find bar is open.
     @State private var find: FindController?
@@ -72,24 +73,30 @@ struct TerminalScreen: View {
 
     var body: some View {
         let presentation = model.presentation
+        let title = SurfaceTitle.terminal(session: route.sessionName, mac: route.macName, status: presentation.statusWord)
         // Banners, toasts, Jump to Bottom and the find bar follow the confined content (D-04).
         DuoSurfaceLayout(surface: .terminal, background: Color(uiColor: model.terminalView.nativeBackgroundColor)) { _ in
             content(model)
         }
         .navigationBarTitleDisplayMode(.inline)
+        // Vertical bars draw these and drop the principal (RESEARCH Pitfall 3); horizontal bars show the principal.
+        .navigationTitle(title.title)
+        .navigationSubtitle(title.subtitle)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(route.sessionName).font(.headline).lineLimit(1)
-                    HStack(spacing: 4) {
-                        StatusDot(role: presentation.dotRole)
-                        Text("\(route.macName) · \(presentation.statusWord)")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+            if SurfaceTitle.usesPrincipal(verticalBars: posture?.reading.verticalBars ?? false) {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text(title.title).font(.headline).lineLimit(1)
+                        HStack(spacing: 4) {
+                            StatusDot(role: presentation.dotRole)
+                            Text(title.subtitle)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 trailingControls(model)
