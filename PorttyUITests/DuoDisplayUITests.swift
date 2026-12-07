@@ -82,7 +82,7 @@ final class DuoDisplayUITests: DuoUITestCase {
         let readout = try requirePose("closed") { $0.horizontal == "compact" && $0.division == "none" }
         var problems: [String] = []
         if sidebar.exists { problems.append("sidebar on the outer display") }
-        tapWhenReady(sessionRow("shell"), timeout: 20)
+        tapRevealing(sessionRow("shell"))
         if !element(labelContains: "· Live").waitForExistence(timeout: 20) { problems.append("never Live") }
         showKeyboard()
         let bars = self.readout(timeout: 2) { _ in true } ?? readout
@@ -267,6 +267,19 @@ final class DuoDisplayUITests: DuoUITestCase {
         let listed = sessionRow(session).waitForExistence(timeout: 30)
         if !listed { print(app.debugDescription) }  // the script redacts names from the log
         XCTAssertTrue(listed, "\(session) never listed")
+    }
+
+    /// The closed-turned outer display (678x466) lists "shell" below the visible rows, and a list row off screen is
+    /// not in the tree yet, so scroll until it is.
+    private func tapRevealing(_ row: XCUIElement, timeout: TimeInterval = 20) {
+        let list = app.collectionViews.firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        // Let the demo Macs load first, so a swipe never scrolls past a row that was about to appear.
+        _ = row.waitForExistence(timeout: 5)
+        while !row.exists && Date() < deadline {
+            if list.exists { list.swipeUp(velocity: .slow) } else { usleep(500_000) }
+        }
+        tapWhenReady(row)
     }
 
     /// regular means the sidebar, compact means the stack (the laptop pose may collapse the sidebar, U-11).
