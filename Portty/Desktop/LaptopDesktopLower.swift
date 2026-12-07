@@ -50,6 +50,8 @@ struct LaptopDesktopLower: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .frame(height: messageHeight)
                     .background(Color.black)
+                    // Always on black: dark resolves .secondary to a light grey (light mode drew grey on black).
+                    .environment(\.colorScheme, .dark)
                     // Opaque and hit: no touch reaches the pad under it (the page's input gate drops them too).
                     .contentShape(Rectangle())
                     .onTapGesture {}
