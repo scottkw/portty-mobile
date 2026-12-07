@@ -41,6 +41,8 @@ final class DeviceSimUITests: PorttyUITestCase {
         // Windows behind the one in front may not expose their status line, so the terminals are counted, Live recorded.
         let liveAll = waitFor(20) { liveTerminals("shell").terminals >= 3 } && live.exists
         let titlesBefore = titles()
+        // Each new window shows the row it was opened from, not the last surface (duo-new-window-blank).
+        let ownSurfaces = titlesBefore.filter { $0 == Self.longSession }.count == 2
         shot("i1-five-windows")
 
         // Close Window (Cmd+W) closes the window in front, the last one opened: the Simulator cannot bring a middle
@@ -66,8 +68,8 @@ final class DeviceSimUITests: PorttyUITestCase {
         shot("i1-restored")
 
         let titled = !restoredTitles.isEmpty && restoredTitles.allSatisfy(titleSet.contains)
-        let ok = base >= 1 && five && liveAll && closed && frontAfterClose && restoredLive && titled
-        let detail = "windows \(base) -> five \(five) (titles \(titlesBefore), \(liveTerminals("shell").live) Live); Cmd+W closed a window \(closed) (windowCount \(windowCount)), next window Live \(frontAfterClose), titles \(titlesAfterClose); relaunch: front window Live with no tap \(restoredLive), connected windows \(restoredCount) titled \(restoredTitles) (iOS connects only foreground scenes at launch); drag-out and closing a middle window: device"
+        let ok = base >= 1 && five && liveAll && ownSurfaces && closed && frontAfterClose && restoredLive && titled
+        let detail = "windows \(base) -> five \(five) (titles \(titlesBefore), own surfaces \(ownSurfaces), \(liveTerminals("shell").live) Live); Cmd+W closed a window \(closed) (windowCount \(windowCount)), next window Live \(frontAfterClose), titles \(titlesAfterClose); relaunch: front window Live with no tap \(restoredLive), connected windows \(restoredCount) titled \(restoredTitles) (iOS connects only foreground scenes at launch); drag-out and closing a middle window: device"
         report("I1", ok ? "pass" : "fail", detail)
         XCTAssertTrue(ok, detail)
     }

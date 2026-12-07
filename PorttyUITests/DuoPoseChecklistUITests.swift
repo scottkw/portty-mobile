@@ -107,7 +107,8 @@ final class DuoPoseChecklistUITests: DuoUITestCase {
 
     /// C11 (closed, then open): what "Open in New Window" on the scripted "shell" row does in each pose. Closed first,
     /// so the outer display never shows a second scene's "2 Views Open" picker. Closed: absent, the refusal toast, or
-    /// (as X3 observed in the Simulator) a new window; never an alert. Open: one more window.
+    /// (as X3 observed in the Simulator) a new window on the shell session; never an alert. Open: one more window, on
+    /// the shell session.
     /// Leaves extra scenes behind: uninstall the app before the next outer-display row.
     func testC11_WindowsByPose() throws {
         guard isDuo else { throw XCTSkip("iPhone Duo only") }
@@ -117,10 +118,12 @@ final class DuoPoseChecklistUITests: DuoUITestCase {
         addMac("studio.example", session: "shell")
         var problems: [String] = []
         let closedOutcome = newWindowOutcome(&problems)
+        if closedOutcome.hasPrefix("new window") { frontShowsShell("closed", &problems) }
         try requirePose("open") { $0.division == "inactive" && $0.horizontal == "regular" }
         let before = windowCount
         openInNewWindow(frontRow("shell"))
         if !waitForWindowCount(before + 1) { problems.append("open: windowCount \(before) -> \(windowCount)") }
+        frontShowsShell("open", &problems)
         if app.alerts.count > 0 { problems.append("open: alert shown") }
         shot("duo-c11-windows-open")
         let titles = app.descendants(matching: .any).matching(identifier: "workspace.windowTitle").allElementsBoundByIndex
@@ -136,6 +139,18 @@ final class DuoPoseChecklistUITests: DuoUITestCase {
         let row = front.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", session + ",")).firstMatch
         if !row.waitForExistence(timeout: 3), front.buttons["Show Sidebar"].exists { front.buttons["Show Sidebar"].tap() }
         return row
+    }
+
+    /// The new window comes up in front on the session it was opened from, not the placeholder: on the Duo (a phone)
+    /// it used to start on the last surface, here none (duo-new-window-blank).
+    private func frontShowsShell(_ step: String, _ problems: inout [String]) {
+        let front = app.windows.firstMatch
+        let title = front.descendants(matching: .any)["workspace.windowTitle"].firstMatch
+        let terminal = front.descendants(matching: .any)["shell terminal"]
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline && !(terminal.exists && title.exists && title.value as? String == "shell") { usleep(250_000) }
+        let shown = title.exists ? title.value as? String ?? "" : "-"
+        if !terminal.exists || shown != "shell" { problems.append("\(step): new window shows '\(shown)', not the shell session") }
     }
 
     /// Touch and hold "shell"; choose "Open in New Window" if offered. Returns what happened.
