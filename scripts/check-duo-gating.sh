@@ -10,7 +10,7 @@
 set -euo pipefail
 
 # The token lists, one ERE each.
-DUO_API='\b(reservedRegions|onHingeChange|UIHinge[A-Za-z]*|toolbarVerticalEdge|toolbarVerticalBehavior|verticalBarEdge|ArrangementView|UIArrangementViewController|arrangementViewStyle)\b'
+DUO_API='\b(reservedRegions|onHingeChange|UIHinge[A-Za-z]*|toolbarVerticalEdge|toolbarVerticalBehavior|verticalBarEdge|ArrangementView|UIArrangementViewController|arrangementViewStyle|ReservedRegion|DeviceHinge)\b'
 ANGLE='\.angle\b|[Hh]ingeAngle'
 DEVICE='\bUIScreen\b|\buserInterfaceIdiom\b|\binterfaceOrientation\b|\bUIDevice\b|\butsname\b|\bsysctlbyname\b|hw\.machine|\bmodelIdentifier\b'
 # The Duo inner and outer display sizes (RESEARCH geometry table: 951 x 669, 466 x 678).
