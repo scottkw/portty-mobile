@@ -151,7 +151,8 @@ struct DesktopScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         // Vertical bars draw these and drop the principal; tests then read the status from desktop.stage's value.
         .navigationTitle(title.title)
-        .navigationSubtitle(title.subtitle)
+        .navigationSubtitle(SurfaceTitle.systemSubtitle(
+            title.subtitle, verticalBars: posture?.reading.verticalBars ?? false))
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             if SurfaceTitle.usesPrincipal(verticalBars: posture?.reading.verticalBars ?? false) {

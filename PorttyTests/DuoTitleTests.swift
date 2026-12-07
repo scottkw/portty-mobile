@@ -22,4 +22,10 @@ struct DuoTitleTests {
         #expect(SurfaceTitle.usesPrincipal(verticalBars: false))
         #expect(!SurfaceTitle.usesPrincipal(verticalBars: true))
     }
+
+    /// IN-01: horizontal bars show the subtitle once, in the principal; vertical bars give it to the system.
+    @Test func systemSubtitleOnlyWithVerticalBars() {
+        #expect(SurfaceTitle.systemSubtitle("demo-studio · Live", verticalBars: false) == "")
+        #expect(SurfaceTitle.systemSubtitle("demo-studio · Live", verticalBars: true) == "demo-studio · Live")
+    }
 }

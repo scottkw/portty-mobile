@@ -11,4 +11,8 @@ enum SurfaceTitle {
 
     /// Vertical bars (Duo outer display, inner landscape) drop custom principal views and draw the title instead.
     static func usesPrincipal(verticalBars: Bool) -> Bool { !verticalBars }
+
+    /// The system subtitle, empty where the principal shows: the principal replaces the title but not the subtitle, so
+    /// horizontal bars would draw the subtitle twice.
+    static func systemSubtitle(_ subtitle: String, verticalBars: Bool) -> String { verticalBars ? subtitle : "" }
 }

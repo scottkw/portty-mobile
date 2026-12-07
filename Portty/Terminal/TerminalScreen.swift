@@ -116,7 +116,8 @@ struct TerminalScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         // Vertical bars draw these and drop the principal (RESEARCH Pitfall 3); horizontal bars show the principal.
         .navigationTitle(title.title)
-        .navigationSubtitle(title.subtitle)
+        .navigationSubtitle(SurfaceTitle.systemSubtitle(
+            title.subtitle, verticalBars: posture?.reading.verticalBars ?? false))
         .toolbar {
             if SurfaceTitle.usesPrincipal(verticalBars: posture?.reading.verticalBars ?? false) {
                 ToolbarItem(placement: .principal) {
