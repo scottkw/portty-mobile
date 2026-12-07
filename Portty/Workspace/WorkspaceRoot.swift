@@ -284,8 +284,19 @@ struct WorkspaceRoot: View {
     private func checkBookSidebar() {
         guard bookCheckPending, sidebarEdge > 0, let fold = posture.rootArrangement.fold else { return }
         bookCheckPending = false
+        if let width = Self.bookSidebarWidth(foldMinX: fold.minX, sidebarEdge: sidebarEdge,
+                                             windowWidth: posture.reading.window.width) {
+            bookSidebarWidth = width
+        }
+    }
+
+    /// The book sidebar width that puts its edge at the fold, or nil to keep the Phase 4 widths: the edge is already
+    /// there, or the fold (an OS value) would leave the sidebar or the detail column under the split view's 280 pt.
+    static func bookSidebarWidth(foldMinX: CGFloat, sidebarEdge: CGFloat, windowWidth: CGFloat) -> CGFloat? {
         let gap = DuoLayout.foldGap
-        if !(fold.minX - 3 * gap ... fold.minX).contains(sidebarEdge) { bookSidebarWidth = fold.minX - gap }
+        guard !(foldMinX - 3 * gap ... foldMinX).contains(sidebarEdge) else { return nil }
+        let width = foldMinX - gap
+        return width >= 280 && width <= windowWidth - 280 ? width : nil
     }
 
     /// The sheet's onDismiss runs `next` once this sheet has gone, as Settings > Help does.

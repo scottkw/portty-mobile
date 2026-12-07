@@ -107,4 +107,17 @@ struct DuoPostureModelTests {
         #expect(model.debugSummary
             == "h=regular v=regular division=vertical occlusions=2 hinge=yes bars=horizontal window=951x669")
     }
+
+    /// WR-02: the book sidebar follows the fold only to a width the split view accepts on both columns.
+    @Test func bookSidebarWidthStaysUsable() {
+        let width = Self.window.width
+        // The real book pose: fold at 455.7, sidebar still at the Phase 4 320.
+        #expect(WorkspaceRoot.bookSidebarWidth(foldMinX: 455.7, sidebarEdge: 320, windowWidth: width) == 454.7)
+        // Already at the fold.
+        #expect(WorkspaceRoot.bookSidebarWidth(foldMinX: 455.7, sidebarEdge: 454.7, windowWidth: width) == nil)
+        // A fold at or near the leading edge, or one that leaves no detail column.
+        for foldMinX: CGFloat in [-0.5, 0, 1, 200, 800, 951] {
+            #expect(WorkspaceRoot.bookSidebarWidth(foldMinX: foldMinX, sidebarEdge: 320, windowWidth: width) == nil)
+        }
+    }
 }
