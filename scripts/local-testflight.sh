@@ -47,7 +47,6 @@ esac
 cd "$(git rev-parse --show-toplevel)"
 SIGNING_DIR="${PORTTY_SIGNING_DIR:-$HOME/portty-signing}"
 TEAM="S2K7P43927"
-IDENTITY="Apple Distribution: <name> ($TEAM)"
 
 # (2) Profile checks and install (mirrors scripts/ci-install-signing.sh, no temporary keychain).
 # Each entry: file|Name|application-identifier.
@@ -81,10 +80,18 @@ for entry in "${PROFILES[@]}"; do
 done
 
 # (3) Distribution identity must already be in the login keychain.
-security find-identity -v -p codesigning | grep -qF "$IDENTITY" || {
-  echo "No valid '$IDENTITY' identity in the keychain" >&2
-  exit 1
-}
+# PORTTY_SIGNING_IDENTITY, else the one valid Apple Distribution identity of the profile's team. The name is never echoed.
+IDENTITIES="$(security find-identity -v -p codesigning)"
+IDENTITY="${PORTTY_SIGNING_IDENTITY:-}"
+if [ -z "$IDENTITY" ]; then
+  MATCHES="$(grep -F 'Apple Distribution' <<<"$IDENTITIES" | grep -F "($TEAM)" || true)"
+  [ -n "$MATCHES" ] && [ "$(wc -l <<<"$MATCHES")" -eq 1 ] || {
+    echo "Expected exactly one valid Apple Distribution identity for team $TEAM in the keychain (or set PORTTY_SIGNING_IDENTITY)" >&2
+    exit 1
+  }
+  IDENTITY="$(sed -E 's/^[^"]*"([^"]*)".*/\1/' <<<"$MATCHES")"
+fi
+grep -qF "$IDENTITY" <<<"$IDENTITIES" || { echo "The signing identity is not a valid identity in the keychain" >&2; exit 1; }
 
 # (4) UTC epoch minutes: rises every run, independent of GitHub run numbers.
 BUILD_NUMBER="${BUILD_NUMBER:-$(($(date -u +%s) / 60))}"

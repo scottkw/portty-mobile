@@ -31,7 +31,7 @@ Recommended answers (RESEARCH "Compliance items CONTEXT does not list"; CONTEXT 
 - The annual self-classification report question is the user's legal call (RESEARCH OI-6); it is not answered here.
 - This answer stops being true if a native WebRTC or crypto library is ever added.
 
-Status: EXPORT_CONFIRMATION_PENDING (plan 07-05 records the user's confirmation).
+Confirmed by the user on 2026-12-07: **exempt-os-no-report**. Encryption is limited to that within the Apple operating system, no documentation upload, and no year-end self-classification report (the user's reading). `ITSAppUsesNonExemptEncryption = NO` stays in the build.
 
 ## EU Digital Services Act trader status
 
