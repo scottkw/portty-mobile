@@ -1,5 +1,6 @@
 import Foundation
 import PorttyKit
+import Synchronization
 import SwiftUI
 import Testing
 import UIKit
@@ -14,8 +15,14 @@ struct DuoContinuityTests {
     private static let host = try! MacHost("mac.example.invalid")
     private static let ref = SurfaceRef(host: host, kind: .session(id: "a"))
 
-    /// One shared session "a" that goes Live at 80x24 and answers each frame with a pong.
-    private static func directory(_ recorder: SentRecorder, perms: String = "read,write") -> HostDirectory {
+    /// One shared session "a" that goes Live at 80x24 and answers each frame with a pong. `dropFirstDial`: the first
+    /// dial fails on the client's first frame, so the session reconnects once.
+    private static func directory(
+        _ recorder: SentRecorder, perms: String = "read,write", dropFirstDial: Bool = false
+    ) -> HostDirectory {
+        let dials = Mutex(0)
+        let drop: [ScriptStep] = dropFirstDial
+            ? [.expectClient("drop the first dial", { _ in dials.withLock { n in defer { n += 1 }; return n > 0 } })] : []
         let script = MacScript(
             probe: MacProbe(sessions: [
                 SessionMeta(id: "a", name: "name-a", status: "running", url: "https://mac.example.invalid:7444/sessions/a"),
@@ -27,7 +34,7 @@ struct DuoContinuityTests {
                 .server(.binary(Data([0x20]) + Data(#"{"replay":"full"}"#.utf8))),
                 .server(.binary(Data([0x01]) + Data("mac$ ".utf8))),
                 .server(.binary(Data([0x20]) + Data(#"{"offset":5}"#.utf8))),
-            ] + (0..<200).flatMap { _ in [ScriptStep.expectClient("any", { _ in true }), .server(.binary(Data([0x04])))] },
+            ] + drop + (0..<200).flatMap { _ in [ScriptStep.expectClient("any", { _ in true }), .server(.binary(Data([0x04])))] },
             desktop: [],
             sessionInfo: ["a": SessionInfo(id: "a", name: "name-a", status: "running", hostname: "scripted", perms: perms)],
             terminalFont: nil
@@ -53,20 +60,30 @@ struct DuoContinuityTests {
         let model: TerminalSessionModel
     }
 
-    /// WorkspaceRoot in a key window at regular width with session "a" open and live (WorkspaceModelTests' pattern).
-    private func hostLive(
-        _ recorder: SentRecorder, perms: String = "read,write", posture: DuoPostureModel? = nil
-    ) async throws -> Hosted {
+    /// WorkspaceRoot in a key window at regular width, nothing open yet. `laptop` replaces the shared preference.
+    private func host(
+        _ recorder: SentRecorder, perms: String = "read,write", posture: DuoPostureModel? = nil,
+        laptop: LaptopModePreference? = nil, dropFirstDial: Bool = false
+    ) async throws -> (UIWindow, WorkspaceModel) {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.traitOverrides.horizontalSizeClass = .regular
         let before = Set(SceneRegistry.shared.all.map(ObjectIdentifier.init))
+        let directory = Self.directory(recorder, perms: perms, dropFirstDial: dropFirstDial)
         window.rootViewController = UIHostingController(rootView: WorkspaceRoot(
-            window: .constant(WindowValue()), directory: Self.directory(recorder, perms: perms), posture: posture))
+            window: .constant(WindowValue()), directory: directory, posture: posture).environment(laptop))
         window.makeKeyAndVisible()
         let isNew = { (model: WorkspaceModel) in !before.contains(ObjectIdentifier(model)) }
         #expect(await wait { SceneRegistry.shared.all.contains(where: isNew) })
-        let workspace = try #require(SceneRegistry.shared.all.first(where: isNew))
+        return (window, try #require(SceneRegistry.shared.all.first(where: isNew)))
+    }
+
+    /// WorkspaceRoot in a key window at regular width with session "a" open and live (WorkspaceModelTests' pattern).
+    private func hostLive(
+        _ recorder: SentRecorder, perms: String = "read,write", posture: DuoPostureModel? = nil,
+        laptop: LaptopModePreference? = nil
+    ) async throws -> Hosted {
+        let (window, workspace) = try await host(recorder, perms: perms, posture: posture, laptop: laptop)
         workspace.open(Self.ref)
         let model = try #require(workspace.terminalModel(for: Self.ref))
         #expect(await wait { model.status == .live && model.container.window === window })
@@ -161,6 +178,106 @@ struct DuoContinuityTests {
             #expect(hosted.model.status == .live)
             #expect(terminal.isFirstResponder)
         }
+        #expect(dials(recorder) == 1)
+        #expect(hosted.workspace.terminalModel(for: Self.ref) === hosted.model)
+    }
+
+    // MARK: Laptop mode (plan 06-05)
+
+    private static func laptopPreference() throws -> LaptopModePreference {
+        let defaults = try #require(UserDefaults(suiteName: "DuoContinuityTests-\(UUID().uuidString)"))
+        return LaptopModePreference(defaults: defaults)
+    }
+
+    /// The window with a 40-point division across its middle: active is the propped-up pose, inactive is flat.
+    private static func reading(_ size: CGSize, folded: Bool) -> DuoPostureModel.Reading {
+        let fold = DuoRegion(kind: .division, frame: CGRect(x: 0, y: (size.height - 40) / 2, width: size.width, height: 40),
+                             isActive: folded)
+        return DuoPostureModel.Reading(window: size, horizontal: .regular, vertical: .regular, regions: [fold],
+                                       hinge: folded ? .partiallyOpen : .fullyOpen, verticalBars: false)
+    }
+
+    private static func split(_ controller: UIViewController?) -> UISplitViewController? {
+        guard let controller else { return nil }
+        if let split = controller as? UISplitViewController { return split }
+        return controller.children.lazy.compactMap { split($0) }.first
+    }
+
+    @Test func toggleDuringConnectKeepsModel() async throws {
+        let recorder = SentRecorder()
+        let posture = DuoPostureModel(synthetic: nil)
+        let laptop = try Self.laptopPreference()
+        let (window, workspace) = try await host(recorder, posture: posture, laptop: laptop)
+        defer {
+            workspace.close()
+            window.isHidden = true
+        }
+        posture.update(Self.reading(window.bounds.size, folded: true))
+        workspace.open(Self.ref)
+        let model = try #require(workspace.terminalModel(for: Self.ref))
+        for on in [true, false, true] {
+            laptop.set(on)
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(await wait { model.status == .live && model.container.window === window })
+        #expect(await wait { posture.surfaceMode == .laptop })
+        #expect(await wait { model.terminalView.laptopKeyBar?.window === window })
+        #expect(model.terminalView.inputAccessoryView == nil)
+        #expect(dials(recorder) == 1)
+        #expect(workspace.terminalModel(for: Self.ref) === model)
+    }
+
+    @Test func foldChangeDuringReconnectKeepsModel() async throws {
+        let recorder = SentRecorder()
+        let posture = DuoPostureModel(synthetic: nil)
+        let laptop = try Self.laptopPreference()
+        laptop.set(true)
+        let (window, workspace) = try await host(recorder, posture: posture, laptop: laptop, dropFirstDial: true)
+        defer {
+            workspace.close()
+            window.isHidden = true
+        }
+        let size = window.bounds.size
+        posture.update(Self.reading(size, folded: false))
+        workspace.open(Self.ref)
+        let model = try #require(workspace.terminalModel(for: Self.ref))
+        // Flat, propped up, flat, while the first dial drops and the second one comes up.
+        for folded in [true, false, true, false] {
+            try await Task.sleep(for: .milliseconds(150))
+            posture.update(Self.reading(size, folded: folded))
+        }
+        #expect(await wait { dials(recorder) == 2 && model.status == .live })
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(dials(recorder) == 2)
+        #expect(model.status == .live)
+        #expect(workspace.terminalModel(for: Self.ref) === model)
+        #expect(posture.surfaceMode == .standard)
+    }
+
+    @Test func laptopArrangementIdempotent() async throws {
+        let recorder = SentRecorder()
+        let posture = DuoPostureModel(synthetic: nil)
+        let laptop = try Self.laptopPreference()
+        let hosted = try await hostLive(recorder, posture: posture, laptop: laptop)
+        defer { close(hosted) }
+        let terminal = hosted.model.terminalView
+        #expect(await wait { terminal.isFirstResponder })
+        posture.update(Self.reading(hosted.window.bounds.size, folded: true))
+        let split = try #require(Self.split(hosted.window.rootViewController))
+
+        var frames: [CGRect] = []
+        for on in [true, false, true] {
+            laptop.set(on)
+            #expect(await wait(.seconds(5)) { posture.surfaceMode == (on ? .laptop : .standard) })
+            // Laptop shows the detail column alone (U-11) and hosts the laptop key bar instead of the accessory.
+            #expect(await wait(.seconds(5)) { (split.displayMode == .secondaryOnly) == on })
+            #expect(await wait(.seconds(5)) { terminal.keyBarHostedDirectly == on })
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(terminal.isFirstResponder)
+            if on { frames.append(hosted.model.container.convert(hosted.model.container.bounds, to: nil)) }
+        }
+        #expect(frames.count == 2 && frames[0] == frames[1])
+        #expect(terminal.laptopKeyBar?.window === hosted.window)
         #expect(dials(recorder) == 1)
         #expect(hosted.workspace.terminalModel(for: Self.ref) === hosted.model)
     }
