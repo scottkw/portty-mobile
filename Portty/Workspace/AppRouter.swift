@@ -43,8 +43,10 @@ final class AppRouter {
     /// The surface a new window starts with. A cold-launch quick action comes first (taken by one window). Otherwise,
     /// on iPhone it is the last surface (D-18: open when the app was left, O-2); the scene's restored value is ignored
     /// there because the history is the same thing kept by the app. On iPad each window restores its own surface (D-05).
+    /// A window this run asked for (WindowOpener) shows what it was opened with: the iPhone Duo is a phone with windows.
     /// Repeatable for one window id, because SwiftUI may build and drop several window models before keeping one.
     func launchSurface(windowID: UUID, restored: SurfaceRef?) -> SurfaceRef? {
+        if WindowOpener.openedThisRun.contains(windowID) { return restored }
         // shortcut: on an iPad cold launch with several restored windows, the first window built takes the action,
         // not necessarily the scene that received it; match on the scene if that ever matters.
         if let pendingAction, pendingClaim == nil || pendingClaim == windowID {

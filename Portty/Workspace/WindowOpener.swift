@@ -12,17 +12,14 @@ struct WindowOpener {
     /// The requesting window, which shows the toast if the system refuses.
     let workspace: WorkspaceModel
 
-    #if DEBUG
-    /// Windows asked for in this run keep their surface under `-uitest-reset` (only restored windows start clean).
+    /// Windows asked for in this run start on the surface they were opened with: on a phone (the iPhone Duo) too,
+    /// where a launch otherwise reopens the last surface (AppRouter.launchSurface), and under `-uitest-reset`.
     static var openedThisRun: Set<UUID> = []
-    #endif
 
     func open(_ surface: SurfaceRef?) {
         // A fresh nonce every time, so the same surface opens a second viewer instead of focusing the first window.
         let value = WindowValue(id: UUID(), surface: surface)
-        #if DEBUG
         Self.openedThisRun.insert(value.id)
-        #endif
         openWindow(value: value)
         // openWindow reports nothing, so a window that never connected counts as refused (CONTEXT D-04: no alert).
         Task { [workspace] in

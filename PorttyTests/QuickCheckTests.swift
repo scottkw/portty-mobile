@@ -70,6 +70,19 @@ struct QuickCheckTests {
         #expect(Self.router(isPhone: true, defaults: defaults).launchSurface(windowID: UUID(), restored: nil) == nil)
     }
 
+    /// The iPhone Duo (phone idiom, several windows): a window opened this run starts on its own surface, or the list
+    /// for New Window, never the last surface; a window not opened this run still reopens the last surface.
+    @Test func phoneWindowOpenedThisRunKeepsItsSurface() {
+        let router = Self.router(isPhone: true)
+        router.recordOpened(Self.ref("last"))
+        let opened = UUID(), newWindow = UUID()
+        WindowOpener.openedThisRun.formUnion([opened, newWindow])
+        defer { WindowOpener.openedThisRun.subtract([opened, newWindow]) }
+        #expect(router.launchSurface(windowID: opened, restored: Self.ref("b")) == Self.ref("b"))
+        #expect(router.launchSurface(windowID: newWindow, restored: nil) == nil)
+        #expect(router.launchSurface(windowID: UUID(), restored: Self.ref("b")) == Self.ref("last"))
+    }
+
     @Test func iPadWindowsRestoreThemselves() {
         let router = Self.router(isPhone: false)
         router.recordOpened(Self.ref("a"))
