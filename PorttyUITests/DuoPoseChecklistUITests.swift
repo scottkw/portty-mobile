@@ -54,7 +54,6 @@ final class DuoPoseChecklistUITests: DuoUITestCase {
             if grid != "GRID 220x50" { problems.append("\(pose): \(grid)") }
             notes.append("\(pose): \(grid)")
         }
-        shot("duo-c04-rotate-grid")
         detail = notes.joined(separator: "; ")
         finish("C04", problems)
     }

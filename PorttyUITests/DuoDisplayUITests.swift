@@ -131,7 +131,6 @@ final class DuoDisplayUITests: DuoUITestCase {
             if grid != "GRID 220x50" { problems.append("\(pose): \(grid)") }
             notes.append("\(pose): \(grid)")
         }
-        shot("duo-x6-fold-mid-session")
         detail = notes.joined(separator: "; ")
         finish("X6", problems)
     }
