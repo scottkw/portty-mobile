@@ -68,6 +68,14 @@ struct TerminalScreen: View {
     @State private var find: FindController?
     /// The terminal had keyboard focus when find opened, so closing find gives it back (Esc, UI-SPEC).
     @State private var refocusAfterFind = false
+    /// Laptop mode: where the riding stack ends (the keyboard's top, or the lower region's bottom) and whether 52 points
+    /// remain for the controls row between the fold band and the key bar (UI-SPEC U-04 collapse rule).
+    @State private var lowerFit = LowerFit(stackBottom: .infinity, rowFits: true)
+
+    private struct LowerFit: Equatable {
+        var stackBottom: CGFloat
+        var rowFits: Bool
+    }
 
     private var route: SessionRoute { model.route }
 
@@ -77,18 +85,32 @@ struct TerminalScreen: View {
         let background = Color(uiColor: model.terminalView.nativeBackgroundColor)
         // Plan 06-05: in laptop mode the trailing controls live in the lower region's row instead of the nav bar.
         let laptop = posture?.surfaceMode == .laptop
+        let rowShown = laptop && lowerFit.rowFits
+        let keyBarHeight = model.isReadOnly ? 0 : KeyBar.height
+        // The stack riding on the keyboard: key bar, controls row while shown, find bar while open (52 points each).
+        let stackHeight = laptop
+            ? keyBarHeight + (rowShown ? KeyBar.height : 0) + (find == nil ? 0 : 52) : 0
         // Banners, toasts, Jump to Bottom and the find bar follow the confined content (D-04).
-        DuoSurfaceLayout(surface: .terminal, background: background) { _ in
-            content(model)
+        DuoSurfaceLayout(surface: .terminal, background: background) { arrangement in
+            // A keyboard above the fold carries the stack into the content: toasts and Jump to Bottom move above it.
+            content(model, laptop: laptop,
+                    lift: laptop ? max(0, arrangement.content.maxY - (lowerFit.stackBottom - stackHeight)) : 0)
         } lower: { arrangement in
-            if laptop, arrangement.mode == .laptop {
+            if laptop, arrangement.mode == .laptop, let region = arrangement.lower {
                 LaptopTerminalLower(
-                    terminal: model.terminalView, showsKeyBar: !model.isReadOnly, showsRow: true, background: background
+                    terminal: model.terminalView, showsKeyBar: !model.isReadOnly, showsRow: rowShown, background: background
                 ) {
-                    EmptyView()
+                    if let find { findBar(find) }
                 } controls: {
                     trailingControls(model, inRow: true)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                // The frame ends at the keyboard's top (or the lower region's bottom), in the container's space.
+                .onGeometryChange(for: LowerFit.self) { proxy in
+                    let bottom = proxy.size.height
+                    return LowerFit(stackBottom: bottom,
+                                    rowFits: bottom - keyBarHeight - region.minY >= KeyBar.height)
+                } action: { lowerFit = $0 }
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -111,7 +133,8 @@ struct TerminalScreen: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            if !laptop {
+            // Back in the nav bar outside laptop mode and while the keyboard leaves no room for the row (U-04).
+            if !rowShown {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     trailingControls(model, inRow: false)
                 }
@@ -122,6 +145,15 @@ struct TerminalScreen: View {
         .onChange(of: model.findRequests) {
             if find == nil { openFind() }
         }
+        .onChange(of: stackHeight, initial: true) { _, height in model.container.reservedAboveKeyboard = height }
+    }
+
+    private func findBar(_ find: FindController) -> some View {
+        FindBar(
+            find: find,
+            focusRequest: model.findRequests,
+            background: Color(uiColor: model.terminalView.keyBar?.backgroundColor ?? .secondarySystemBackground),
+            close: closeFind)
     }
 
     /// Trailing toolbar in UI-SPEC order: Find, soft-keyboard toggle (not in read-only), overflow menu. Shown either in
@@ -187,7 +219,8 @@ struct TerminalScreen: View {
         reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
     }
 
-    private func content(_ model: TerminalSessionModel) -> some View {
+    /// `laptop`: the find bar is in the lower region. `lift`: how far the laptop stack reaches into the content.
+    private func content(_ model: TerminalSessionModel, laptop: Bool, lift: CGFloat) -> some View {
         let presentation = model.presentation
         return ZStack {
             TerminalHost(model: model)
@@ -231,13 +264,7 @@ struct TerminalScreen: View {
             .transition(transition)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let find {
-                FindBar(
-                    find: find,
-                    focusRequest: model.findRequests,
-                    background: Color(uiColor: model.terminalView.keyBar?.backgroundColor ?? .secondarySystemBackground),
-                    close: closeFind)
-            }
+            if let find, !laptop { findBar(find) }
         }
         .overlay {
             if let hud = model.pinchHUD {
@@ -263,13 +290,13 @@ struct TerminalScreen: View {
                 .accessibilityLabel("Jump to Bottom")
                 .help("Jump to Bottom")
                 .padding(.trailing, 16)
-                .padding(.bottom, 8)
+                .padding(.bottom, 8 + lift)
                 .transition(.opacity)
             }
         }
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
-                TerminalToast(text: toast).padding(.bottom, 16).transition(.opacity)
+                TerminalToast(text: toast).padding(.bottom, 16 + lift).transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: presentation.banner)

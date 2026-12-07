@@ -120,13 +120,26 @@ final class GridScrollContainer: UIScrollView {
         )
     }
 
+    /// Laptop mode (plan 06-05): the height of the stack riding on the keyboard (key bar, controls row, find bar), so
+    /// the terminal never sits under it. Viewport only: no grid report, no claim (TERM-05).
+    var reservedAboveKeyboard: CGFloat = 0 {
+        didSet { if oldValue != reservedAboveKeyboard { setNeedsLayout() } }
+    }
+
     /// The area the user can see: the bounds minus whatever the keyboard and its accessory cover.
     var viewportSize: CGSize {
-        var height = bounds.height
         let guide = keyboardLayoutGuide.layoutFrame
         // Before the guide is laid out (or off screen) its frame is empty and says nothing.
-        if guide.height > 0 { height = min(height, guide.minY) }
-        return CGSize(width: bounds.width, height: height)
+        let top = guide.height > 0 ? guide.minY : nil
+        return CGSize(
+            width: bounds.width,
+            height: Self.viewportHeight(bounds: bounds.height, keyboardTop: top, reserved: reservedAboveKeyboard))
+    }
+
+    /// The reserve counts only while the keyboard shows (`keyboardTop` non-nil).
+    static func viewportHeight(bounds: CGFloat, keyboardTop: CGFloat?, reserved: CGFloat) -> CGFloat {
+        guard let keyboardTop else { return bounds }
+        return max(0, min(bounds, keyboardTop - reserved))
     }
 
     /// The terminal's top edge in this view's content space. Read through `center`, which a pinch transform leaves alone.

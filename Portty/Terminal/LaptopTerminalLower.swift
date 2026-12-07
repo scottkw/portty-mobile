@@ -15,15 +15,13 @@ struct LaptopTerminalLower<Find: View, Controls: View>: View {
     @ViewBuilder let find: () -> Find
     @ViewBuilder let controls: () -> Controls
 
-    static var rowHeight: CGFloat { KeyBar.height }
-
     var body: some View {
         VStack(spacing: 0) {
             find()
             if showsRow {
                 HStack(spacing: 8) { controls() }
                     .frame(maxWidth: .infinity)
-                    .frame(height: Self.rowHeight)
+                    .frame(height: KeyBar.height)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("laptop.controls")
             }

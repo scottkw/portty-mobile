@@ -36,6 +36,80 @@ final class DuoLaptopUITests: DuoUITestCase {
         finish("L1", problems)
     }
 
+    /// L2 (iPad): Show Keyboard from the row; the key bar rides directly on the keyboard and the terminal stays above
+    /// both. Records where the keyboard landed (D-15, observed, not built). Skips with a hardware keyboard connected.
+    func testL2_KeyboardRidesBelowFold() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptop()
+        guard let fold = foldFrame() else { return finish("L2", problems + ["no duo.fold"]) }
+        tapWhenReady(controls.buttons["Show Keyboard"])
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 5) else {
+            reportDuo("L2", "skip", "hardware keyboard connected in this Simulator")
+            throw XCTSkip("hardware keyboard connected in this Simulator")
+        }
+        sleep(1)
+        let kb = keyboard.frame, key = esc.frame, term = terminal("shell").firstMatch.frame
+        // The bar is 4 points taller than its keys at each edge. XCUITest's keyboard frame starts at the keys, below
+        // the keyboard's rounded top edge (17 points on the iPad 27.2 Simulator, screenshot-checked), so the bar sits
+        // on the keyboard when its bottom is at most 20 points above that frame and never below it.
+        let barBottom = key.maxY + 4, gap = kb.minY - barBottom
+        if !(0...20).contains(gap) { problems.append("key bar bottom \(barBottom) not on the keyboard \(kb)") }
+        if term.maxY > min(fold.minY, key.minY - 4) + 1 { problems.append("terminal \(term) under the fold or key bar") }
+        let count = app.buttons.matching(identifier: "keybar.escape").count
+        if count != 1 { problems.append("\(count) Escape keys") }
+        shot("duo-l2-keyboard")
+        detail = "keyboard=\(kb) gap=\(gap) fold=\(fold) esc=\(key) terminal=\(term) row=\(controls.exists ? "shown" : "in nav bar")"
+        finish("L2", problems)
+    }
+
+    /// L3 (iPad, Demo read-only "server"): no key bar and no keyboard control; the row holds Find and Options.
+    func testL3_ReadOnlyServer() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        launch(reset: true, extra: ["-uitest-fold", "horizontal"])
+        openSettings()
+        var problems: [String] = []
+        if !toggle.waitForExistence(timeout: 5) || !setToggle(true) { problems.append("toggle did not turn on") }
+        // Demo has no Settings (U-06): the toggle is turned on first, then the first-run list's Try Demo Mode.
+        closeSettings()
+        tapWhenReady(app.buttons["Try Demo Mode"])
+        tapWhenReady(sessionRow("server"), timeout: 20)
+        if !waitFor(15, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
+        // Read-only, the row is the stack's only child and accessibility folds laptop.controls into laptop.lower.
+        if !lower.waitForExistence(timeout: 5) { problems.append("no laptop.lower") }
+        sleep(1)
+        let row = controls.exists ? controls : lower
+        if esc.exists { problems.append("key bar shown") }
+        if app.buttons["Show Keyboard"].exists || app.buttons["Hide Keyboard"].exists { problems.append("keyboard control shown") }
+        for label in ["Find in Scrollback", "Terminal Options"] where row.exists && !row.buttons[label].exists {
+            problems.append("no \(label) in the row")
+        }
+        shot("duo-l3-read-only")
+        detail = "row=\(row.exists ? row.frame : .zero) buttons=\(row.exists ? row.buttons.count : 0)"
+        finish("L3", problems)
+    }
+
+    /// L4 (iPad): Find from the row opens the find bar in the lower region, above the controls row.
+    func testL4_FindInLowerStack() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptop()
+        tapWhenReady(controls.buttons["Find in Scrollback"])
+        let field = app.textFields["Find in scrollback"].firstMatch
+        if !field.waitForExistence(timeout: 5) {
+            problems.append("no find field")
+        } else {
+            let f = field.frame, l = lower.frame, c = controls.frame
+            if !l.insetBy(dx: -1, dy: -1).contains(f) { problems.append("find field \(f) outside \(l)") }
+            if !(f.maxY <= c.minY) { problems.append("find field \(f) not above the row \(c)") }
+            if let fold = foldFrame(), !apart(f, fold) { problems.append("find field touches the fold") }
+            detail = "field=\(f) lower=\(l) controls=\(c)"
+        }
+        shot("duo-l4-find")
+        tapWhenReady(app.buttons["Close Find"])
+        if !waitForNonExistence(field, timeout: 5) { problems.append("find bar did not close") }
+        finish("L4", problems)
+    }
+
     // MARK: Helpers
 
     private var header: XCUIElement {
