@@ -71,7 +71,9 @@ struct DuoSurfaceLayout<Content: View, Lower: View>: View {
                 .frame(width: whole ? nil : rect.width, height: whole ? nil : rect.height)
                 .padding(.leading, whole ? 0 : leadingInset)
                 .padding(.top, whole ? 0 : rect.minY)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                // Zero minimums: the container takes its proposed size, never the content's. Sized by the content, a
+                // narrowing container (book sidebar 320 -> 454.7 pt) kept the old width and measured it back (L10).
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                 // Laptop: the terminal stays put above the fold and its own viewport handles the keyboard. Elsewhere
                 // the keyboard shortens the content as before. A dynamic edge set keeps one modifier, so one identity.
                 .ignoresSafeArea(.keyboard, edges: arrangement.mode == .laptop ? .all : [])

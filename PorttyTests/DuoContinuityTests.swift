@@ -339,6 +339,38 @@ struct DuoContinuityTests {
                 "display mode \(split.displayMode.rawValue), before laptop \(before.rawValue)")
     }
 
+    /// L10's frames without the pose: the Duo laptop pose (669x951), or flat, turned into book (951x669) puts the
+    /// terminal on the trailing page and inside the window (06-03 F4: x 496.7, width 454.3). The sidebar narrows the
+    /// detail from 631 to 496.3 points on the way; the old width used to stick (terminal to x 1018).
+    @Test(arguments: [true, false]) func laptopToBookTerminalFitsTrailingPage(fromLaptop: Bool) async throws {
+        let posture = DuoPostureModel(synthetic: nil)
+        let laptop = try Self.laptopPreference()
+        laptop.set(fromLaptop)
+        let hosted = try await hostLive(SentRecorder(), posture: posture, laptop: laptop)
+        defer { close(hosted) }
+        let container = hosted.model.container
+        let split = try #require(Self.split(hosted.window.rootViewController))
+        let portrait = CGSize(width: 669, height: 951), landscape = CGSize(width: 951, height: 669)
+        // The window's own posture reader re-reads on a resize: set the posture once the resize has settled.
+        hosted.window.frame = CGRect(origin: .zero, size: portrait)
+        try await Task.sleep(for: .milliseconds(400))
+        posture.update(Self.reading(portrait, folded: true))
+        #expect(await wait(.seconds(5)) { posture.surfaceMode == (fromLaptop ? .laptop : .standard) })
+        try await Task.sleep(for: .milliseconds(400))
+        hosted.window.frame = CGRect(origin: .zero, size: landscape)
+        try await Task.sleep(for: .milliseconds(400))
+        let fold = CGRect(x: 455.7, y: 0, width: 40, height: 669)
+        var book = Self.reading(landscape, folded: false)
+        book.regions = [DuoRegion(kind: .division, frame: fold, isActive: true)]
+        book.hinge = .partiallyOpen
+        posture.update(book)
+        #expect(await wait(.seconds(5)) { posture.surfaceMode == .book })
+        let frame = { container.convert(container.bounds, to: nil) }
+        let fits = await wait(.seconds(5)) { frame().minX > fold.maxX && frame().maxX <= landscape.width + 1 }
+        let columns = split.viewControllers.map { "\($0.view.convert($0.view.bounds, to: nil))" }
+        #expect(fits, "terminal \(frame()) display mode \(split.displayMode.rawValue) columns \(columns)")
+    }
+
     private static func hasSplit(_ controller: UIViewController?) -> Bool {
         guard let controller else { return false }
         return controller is UISplitViewController || controller.children.contains { hasSplit($0) }
