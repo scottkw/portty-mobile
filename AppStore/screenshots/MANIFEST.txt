@@ -6,6 +6,8 @@
 #   iphone-6.1 (iPhone 17, Dynamic Island medium): 1206x2622 or 1179x2556 portrait, 2622x1206 or 2556x1179 landscape. Delivered: 1206x2622.
 #   ipad-13 (iPad Pro 13-inch M5): 2064x2752 or 2048x2732 portrait, 2752x2064 or 2732x2048 landscape.
 #   duo-outer: 1398x2034 portrait, 2034x1398 landscape.   duo-inner: 2007x2853 portrait, 2853x2007 landscape.
+22-split.jpg | duo-inner | 2853x2007 | alpha no | 06f87fb8512b6aff323e699106b4790bffc115e8eeb8ad064866890bff644b45 | reviewed: demo only, no personal name, no Diagnostics, light (captured via simctl --display=3, open-turned)
+23-desktop.jpg | duo-inner | 2853x2007 | alpha no | 20504a1691447516f132ed84bff2a55ad785dca7907f1d0d8e38bc6c5f89d9cf | reviewed: demo only, no personal name, no Diagnostics, light (captured via simctl --display=3, open-turned)
 21-terminal.jpg | duo-outer | 1398x2034 | alpha no | b284485912753cce054801410e5c53622b4a17bec2de2107a726a607b518fd39 | reviewed: demo only, no personal name, no Diagnostics, light; standard closed layout, outer display, no laptop mode
 11-sidebar-terminal.jpg | ipad-13 | 2752x2064 | alpha no | 70614f74a6e05508e7cc54a557590668f26eb9265c35d81567f604a1af5760f7 | reviewed: demo only, no personal name, no Diagnostics, light; iPad status bar shows the real date
 12-sidebar-desktop.jpg | ipad-13 | 2752x2064 | alpha no | 700675251c9dc1c0a9928bf0c0f76baf59fabc93601fc5e9bbd3db1b9c6e3815 | reviewed: demo only, no personal name, no Diagnostics, light; the demo desktop menu bar shows the Simulator host wall-clock time (no timezone); iPad status bar shows the real date
