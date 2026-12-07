@@ -295,6 +295,68 @@ final class DuoLaptopUITests: DuoUITestCase {
         finish("L12", problems)
     }
 
+    // MARK: Desktop lower region (plan 06-07)
+
+    private var rowEsc: XCUIElement { element("desktop.keyrow.escape").firstMatch }
+    private var pinned: XCUIElement { element("desktop.keyrow.hide").firstMatch }
+    private var navKeyboardControls: XCUIElementQuery {
+        app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'Show Keyboard', 'Hide Keyboard'}"))
+    }
+
+    /// L13 (iPad, synthetic fold): the key row sits under the pad inside laptop.lower and sends keys (dry input); its
+    /// pinned key raises the keyboard, the row rides on it, and the nav bar holds no keyboard control.
+    func testL13_KeyRowUnderPad() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptopDesktop()
+        guard probe.exists else { return finish("L13", problems) }
+        for (what, e) in [("laptop.lower", lower), ("laptop.pad", pad), ("Esc", rowEsc), ("pinned key", pinned)]
+        where !e.waitForExistence(timeout: 5) {
+            problems.append("\(what) missing")
+        }
+        guard problems.isEmpty else {
+            print(app.debugDescription)
+            return finish("L13", problems)
+        }
+        let l = lower.frame, p = pad.frame, rest = pinned.frame
+        for (what, e) in [("Esc", rowEsc), ("pinned key", pinned)] {
+            if !l.insetBy(dx: -1, dy: -1).contains(e.frame) { problems.append("\(what) \(e.frame) outside \(l)") }
+            if !(e.frame.minY >= p.maxY) { problems.append("\(what) \(e.frame) not below the pad \(p)") }
+        }
+        if pinned.label != "Show Keyboard" { problems.append("pinned key reads \(pinned.label)") }
+        if navKeyboardControls.count != 0 { problems.append("keyboard control in the nav bar") }
+        let before = probeFrames.count
+        rowEsc.tap()
+        if !waitFor(3, { self.probeFrames.dropFirst(before).contains { $0.hasPrefix("key:Escape") } }) {
+            problems.append("no key:Escape after Esc: \(probeFrames.dropFirst(before).joined(separator: " "))")
+        }
+        detail = "lower=\(l) pad=\(p) esc=\(rowEsc.frame) pinned=\(rest)"
+        pinned.tap()
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 5) else {
+            reportDuo("L13", "skip", "hardware keyboard connected in this Simulator; \(problems.joined(separator: "; ")) \(detail)")
+            throw XCTSkip("hardware keyboard connected in this Simulator")
+        }
+        sleep(1)
+        let kb = keyboard.frame, up = pinned.frame
+        // The row is 4 points taller than its keys at each edge. XCUITest's keyboard frame starts at the keys, below the
+        // keyboard's rounded top edge (17 points on the iPad 27.2 Simulator, L2), so the row rides on the keyboard when
+        // its bottom is at most 20 points above that frame and never below it.
+        let gap = kb.minY - (up.maxY + 4)
+        if !(0...20).contains(gap) { problems.append("key row bottom \(up.maxY + 4) not on the keyboard \(kb)") }
+        if pinned.label != "Hide Keyboard" { problems.append("keyboard up: pinned key reads \(pinned.label)") }
+        if navKeyboardControls.count != 0 { problems.append("keyboard up: keyboard control in the nav bar") }
+        let rows = app.buttons.matching(identifier: "desktop.keyrow.escape").count
+        if rows != 1 { problems.append("\(rows) Esc keys") }
+        shot("duo-l13-keyboard")
+        pinned.tap()
+        if !waitForNonExistence(keyboard, timeout: 5) { problems.append("keyboard did not go") }
+        sleep(1)
+        if abs(pinned.frame.maxY - rest.maxY) > 2 { problems.append("key row \(pinned.frame) did not return to \(rest)") }
+        if pinned.label != "Show Keyboard" { problems.append("keyboard hidden: pinned key reads \(pinned.label)") }
+        detail += " keyboard=\(kb) gap=\(gap) pinned up=\(up)"
+        finish("L13", problems)
+    }
+
     /// Fresh launch with the synthetic fold and dry input, the toggle on, then Demo Mode's desktop Live in laptop mode.
     /// Touches nothing on the stage; the caller checks the probe ("dry input is off") before it does.
     private func enterLaptopDesktop() -> [String] {

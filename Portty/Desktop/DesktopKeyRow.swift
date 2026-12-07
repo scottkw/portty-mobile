@@ -56,10 +56,13 @@ final class DesktopKeyRow: UIInputView {
     private var keys: [(DesktopRowKey, KeyButton)] = []
     let sendKeysButton = KeyButton(key: nil, face: ("", "command.square", "Send Keys", 44))
     let hideButton = KeyButton(key: nil)
+    /// Laptop mode's row (plan 06-07): the pinned key shows and hides the keyboard, the only keyboard control there.
+    let laptop: Bool
 
-    init(input: DesktopKeyInput, haptics: any HapticSink) {
+    init(input: DesktopKeyInput, haptics: any HapticSink, laptop: Bool = false) {
         self.input = input
         self.haptics = haptics
+        self.laptop = laptop
         super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height), inputViewStyle: .default)
         autoresizingMask = .flexibleWidth
         // The iOS 26 keyboard material does not reach behind an accessory, so a .keyboard row was clear over the black
@@ -98,6 +101,7 @@ final class DesktopKeyRow: UIInputView {
         hideButton.accessibilityIdentifier = "desktop.keyrow.hide"
         hideButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hideButton)
+        if laptop { refreshKeyboard(up: false) }
 
         let content = scrollView.contentLayoutGuide
         NSLayoutConstraint.activate([
@@ -162,6 +166,25 @@ final class DesktopKeyRow: UIInputView {
 
     @objc private func hideKeyboard() {
         haptics.impact()
-        _ = input?.resignFirstResponder()
+        guard laptop else { _ = input?.resignFirstResponder(); return }
+        input?.show(input?.isFirstResponder != true)
+    }
+
+    /// Laptop mode's pinned key: Show Keyboard while hidden, Hide Keyboard while shown (UI-SPEC U-05).
+    func refreshKeyboard(up: Bool) {
+        guard laptop else { return }
+        let glyph = DesktopToolbar.keyboardGlyph(up: up)
+        let config = UIImage.SymbolConfiguration(textStyle: .footnote).applying(UIImage.SymbolConfiguration(weight: .semibold))
+        hideButton.setImage(UIImage(systemName: glyph.symbol, withConfiguration: config), for: .normal)
+        hideButton.accessibilityLabel = glyph.label
+    }
+
+    /// Laptop mode while the picture is not live: the keys are disabled; the pinned keyboard key sends nothing to the
+    /// Mac, so it stays usable (a keyboard left up can still be put away).
+    func setKeysEnabled(_ on: Bool) {
+        for button in rowButtons {
+            button.isEnabled = on
+            button.alpha = on ? 1 : 0.35
+        }
     }
 }

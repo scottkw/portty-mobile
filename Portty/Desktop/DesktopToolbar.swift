@@ -9,6 +9,8 @@ import SwiftUI
 struct DesktopToolbar: ToolbarContent {
     let model: DesktopSessionModel
     let compact: Bool
+    /// Laptop mode: the key row's pinned key is the only keyboard control (plan 06-07, D-14).
+    var laptop = false
     /// The Show list is open (a popover on iPad, a sheet on iPhone).
     @Binding var showingSurfaces: Bool
     /// The Clipboard popover is open (a popover at every width).
@@ -21,7 +23,7 @@ struct DesktopToolbar: ToolbarContent {
             if !compact, !clipboard.hidden { clipboardButton }
             soundButton
             // View Only hides the keyboard toggle (CONTEXT D-20).
-            if model.mode == .control { keyboardButton }
+            if model.mode == .control, !laptop { keyboardButton }
             optionsMenu
         }
     }

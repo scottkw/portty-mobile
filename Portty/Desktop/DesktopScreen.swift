@@ -20,6 +20,10 @@ struct DesktopScreen: View {
     @State private var showingClipboard = false
     /// The screen's own width: the detail column beside the sidebar is narrower than the size class says.
     @State private var width: CGFloat = 0
+    /// Laptop mode: the stage's and the key row's tops in window space, so a keyboard that carries the key row above
+    /// the fold band shrinks the stage to end above it (D-15).
+    @State private var stageTop: CGFloat = 0
+    @State private var keyRowTop: CGFloat = 0
 
     /// Below this the regular toolbar crowds the title line (and desktop.status) out of the bar, for example iPad portrait
     /// beside the sidebar or a narrow Stage Manager window; the compact toolbar keeps every item in Desktop Options.
@@ -121,7 +125,14 @@ struct DesktopScreen: View {
         return DuoSurfaceLayout(
             surface: .desktop, background: .black, contentFrame: { Self.laptopLayout($0)?.frame ?? $0.content }
         ) { arrangement in
-            stage(presentation, laptop: Self.laptopLayout(arrangement))
+            stage(presentation, laptop: Self.laptopLayout(arrangement)?
+                .fitting(keyRowTop: model.keyboardUp ? keyRowTop - stageTop : nil))
+        } lower: { arrangement in
+            // The key row strip at the bottom of the lower region; it rides on the keyboard when that shows.
+            if Self.laptopLayout(arrangement) != nil {
+                LaptopDesktopLower(input: web.keyInput)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { keyRowTop = $0 }
+            }
         }
         .navigationBarTitleDisplayMode(.inline)
         // Vertical bars draw these and drop the principal; tests then read the status from desktop.stage's value.
@@ -146,6 +157,7 @@ struct DesktopScreen: View {
             }
             DesktopToolbar(
                 model: model, compact: sizeClass != .regular || width < Self.regularToolbarMinWidth,
+                laptop: posture?.surfaceMode == .laptop,
                 showingSurfaces: $showingSurfaces, showingClipboard: $showingClipboard)
         }
         .alert(DesktopSessionModel.lockAlert.title, isPresented: lockBinding) {
@@ -239,6 +251,7 @@ struct DesktopScreen: View {
             #endif
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { stageTop = $0 }
         // Hides the unlock sheet and the Mac's screen from the app-switcher snapshot (D-22).
         .background(DesktopPrivacyCover(
             shown: DesktopPrivacyCover.shows(unlockSheet: model.showingUnlock, phase: scenePhase)))
@@ -397,6 +410,16 @@ struct DesktopLaptopLayout: Equatable {
             #"{"x":\#(Double(r.minX)),"y":\#(Double(r.minY)),"w":\#(Double(r.width)),"h":\#(Double(r.height))}"#
         }
         return #"{"on":true,"stage":\#(rect(stage)),"pad":\#(rect(pad)),"fold":\#(rect(fold))}"#
+    }
+
+    /// The stage once the key row rides on a keyboard whose top is above the fold band's bottom (keyboard taller than
+    /// the lower region): it ends 8 points above the key row, so nothing is hidden under it (D-15). `keyRowTop` is in
+    /// web-view points; nil while the keyboard is hidden.
+    func fitting(keyRowTop: CGFloat?) -> DesktopLaptopLayout {
+        guard let keyRowTop, keyRowTop + DesktopKeyRow.height < fold.maxY else { return self }
+        var fitted = self
+        fitted.stage.size.height = max(0, min(stage.height, keyRowTop - DesktopScreen.padInset - stage.minY))
+        return fitted
     }
 }
 
