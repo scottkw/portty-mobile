@@ -48,13 +48,17 @@ const place = (el: HTMLElement, r: Rect) => {
 /** Native's rounding may land a rect this far past the viewport edge. */
 const SLACK = 1
 
-/** A native rect (RESEARCH Security V5): finite numbers, non-negative, inside the viewport; null otherwise. */
+/**
+ * A native rect (RESEARCH Security V5): finite numbers, a non-negative size, inside the viewport; null otherwise. The
+ * origin gets the same slack as the far edge (a fold may start up to 1 point outside the window) and is clamped to 0.
+ */
 function parseRect(v: unknown, vw: number, vh: number): Rect | null {
   if (typeof v !== 'object' || v === null) return null
   const { x, y, w, h } = v as Record<string, unknown>
   const n = [x, y, w, h]
-  if (!n.every((k): k is number => typeof k === 'number' && Number.isFinite(k) && k >= 0)) return null
-  const r = { x: n[0], y: n[1], w: n[2], h: n[3] }
+  if (!n.every((k): k is number => typeof k === 'number' && Number.isFinite(k))) return null
+  const r = { x: Math.max(0, n[0]), y: Math.max(0, n[1]), w: n[2], h: n[3] }
+  if (n[0] < -SLACK || n[1] < -SLACK || r.w < 0 || r.h < 0) return null
   return r.x + r.w <= vw + SLACK && r.y + r.h <= vh + SLACK ? r : null
 }
 

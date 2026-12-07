@@ -310,6 +310,14 @@ describe('laptop layout: commands', () => {
     expect(video.style.height).toBe('400px')
   })
 
+  it('edgeFoldAccepted: a fold starting up to 1 point outside the window applies, clamped to 0 (WR-03)', async () => {
+    await loadPage()
+    laptopOn({ fold: { ...FOLD, x: -0.5 }, pad: { ...PAD, x: 12 } })
+    const el = pad()!
+    expect(el.isConnected).toBe(true)
+    expect(el.style.left).toBe('12px')
+  })
+
   it('offRestores: off removes the pad and a stage tap clicks again (trackpad mode)', async () => {
     await loadPage()
     laptopOn()

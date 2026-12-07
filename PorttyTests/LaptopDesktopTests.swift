@@ -47,6 +47,16 @@ struct LaptopDesktopTests {
         #expect(fitted.pad == layout.pad && fitted.fold == layout.fold && fitted.frame == layout.frame)
     }
 
+    /// WR-03: a fold that starts half a point outside the window (usableRegions admits up to 1) reaches the page clipped
+    /// to the web view, never with a negative origin the page would reject.
+    @Test func laptopJSONClipsRectsToTheWebView() throws {
+        let edge = DuoArrangement(
+            mode: .laptop, content: Self.arrangement.content,
+            fold: CGRect(x: -0.5, y: 585, width: 835, height: 40), lower: Self.arrangement.lower)
+        let json = try #require(DesktopScreen.laptopLayout(edge)).json
+        #expect(json.hasSuffix(#""fold":{"x":0.0,"y":585.0,"w":834.0,"h":40.0}}"#))
+    }
+
     @Test func lowerContentRules() {
         typealias Chrome = LaptopDesktopChrome
         #expect(Chrome.lowerContent(viewOnly: true, guestWithoutControl: false, live: true)

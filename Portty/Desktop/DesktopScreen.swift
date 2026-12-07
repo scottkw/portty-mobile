@@ -430,10 +430,13 @@ struct DesktopLaptopLayout: Equatable {
     var pad: CGRect
     var fold: CGRect
 
-    /// The laptopLayout command's JSON (sanitised arrangement numbers, so always finite).
+    /// The laptopLayout command's JSON (sanitised arrangement numbers, so always finite). Each rect is clipped to the
+    /// web view, as the page requires: a fold may start up to a point outside the window.
     var json: String {
-        func rect(_ r: CGRect) -> String {
-            #"{"x":\#(Double(r.minX)),"y":\#(Double(r.minY)),"w":\#(Double(r.width)),"h":\#(Double(r.height))}"#
+        func rect(_ raw: CGRect) -> String {
+            let clipped = raw.intersection(CGRect(origin: .zero, size: frame.size))
+            let r = clipped.isNull ? .zero : clipped
+            return #"{"x":\#(Double(r.minX)),"y":\#(Double(r.minY)),"w":\#(Double(r.width)),"h":\#(Double(r.height))}"#
         }
         return #"{"on":true,"stage":\#(rect(stage)),"pad":\#(rect(pad)),"fold":\#(rect(fold))}"#
     }
