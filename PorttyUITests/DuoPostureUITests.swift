@@ -34,4 +34,41 @@ final class DuoPostureUITests: DuoUITestCase {
                   problems.isEmpty ? "\(mode) \(readout.raw)" : problems.joined(separator: "; "))
         XCTAssertTrue(problems.isEmpty, problems.joined(separator: "; "))
     }
+
+    /// D02 (iPad): a synthetic vertical fold gives the book arrangement through the real app.
+    func testD02_SyntheticVerticalIsBook() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        launchDemo(["-uitest-fold", "vertical"])
+        var problems: [String] = []
+        let readout = self.readout(timeout: 10) { $0.division == "vertical" }
+        if readout == nil { problems.append("readout never division=vertical") }
+        if readout?.hinge == false { problems.append("hinge=no") }
+        let mode = arrangementMode()
+        if mode != "book" { problems.append("arrangement \(mode)") }
+        let window = app.windows.firstMatch.frame
+        if let fold = foldFrame() {
+            if abs(fold.midX - window.midX) > 2 { problems.append("fold midX \(fold.midX) vs window \(window.midX)") }
+        } else {
+            problems.append("no duo.fold")
+        }
+        reportDuo("D02", problems.isEmpty ? "pass" : "fail",
+                  problems.isEmpty ? "\(mode) fold=\(foldFrame().map { "\($0)" } ?? "-") \(readout?.raw ?? "")"
+                      : problems.joined(separator: "; "))
+        XCTAssertTrue(problems.isEmpty, problems.joined(separator: "; "))
+    }
+
+    /// D03 (iPad): a synthetic inactive fold (flat open) stays standard, with no fold marker.
+    func testD03_SyntheticInactiveIsStandard() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        launchDemo(["-uitest-fold", "inactive"])
+        var problems: [String] = []
+        let readout = self.readout(timeout: 10) { $0.division == "inactive" }
+        if readout == nil { problems.append("readout never division=inactive") }
+        let mode = arrangementMode()
+        if mode != "standard" { problems.append("arrangement \(mode)") }
+        if element("duo.fold").exists { problems.append("duo.fold shown") }
+        reportDuo("D03", problems.isEmpty ? "pass" : "fail",
+                  problems.isEmpty ? "\(mode) \(readout?.raw ?? "")" : problems.joined(separator: "; "))
+        XCTAssertTrue(problems.isEmpty, problems.joined(separator: "; "))
+    }
 }

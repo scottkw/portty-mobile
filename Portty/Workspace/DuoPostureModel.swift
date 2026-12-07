@@ -27,9 +27,47 @@ final class DuoPostureModel {
     /// Set by an open surface (plan 06-03 on); the DEBUG readout prefers it to the root arrangement.
     var surfaceMode: DuoArrangement.Mode?
 
-    init() {}
+    #if DEBUG
+    /// `-uitest-fold horizontal|vertical|inactive` (D-18): a synthetic fold across the middle of the window, so the
+    /// iPhone and iPad Simulators run the Duo arrangements through the real app. Proves nothing about a real Duo.
+    enum SyntheticFold: String {
+        case horizontal, vertical, inactive
 
-    func update(_ new: Reading) {
+        static func fromLaunchArguments() -> SyntheticFold? {
+            let arguments = UITestArguments.current()
+            guard let index = arguments.firstIndex(of: "-uitest-fold"), index + 1 < arguments.count else { return nil }
+            return SyntheticFold(rawValue: arguments[index + 1])
+        }
+
+        /// One 40-point division (margins included) centred in the reading's window, so rotation moves it.
+        func apply(to reading: Reading) -> Reading {
+            let size = reading.window
+            let thickness: CGFloat = 40
+            let frame = self == .horizontal
+                ? CGRect(x: 0, y: (size.height - thickness) / 2, width: size.width, height: thickness)
+                : CGRect(x: (size.width - thickness) / 2, y: 0, width: thickness, height: size.height)
+            var result = reading
+            result.regions = [DuoRegion(kind: .division, frame: frame, isActive: self != .inactive)]
+            result.hinge = self == .inactive ? .fullyOpen : .partiallyOpen
+            return result
+        }
+    }
+
+    @ObservationIgnored private let synthetic: SyntheticFold?
+
+    init(synthetic: SyntheticFold? = SyntheticFold.fromLaunchArguments()) {
+        self.synthetic = synthetic
+    }
+    #else
+    init() {}
+    #endif
+
+    func update(_ incoming: Reading) {
+        #if DEBUG
+        let new = synthetic?.apply(to: incoming) ?? incoming
+        #else
+        let new = incoming
+        #endif
         if !hingeAvailable, new.hinge != .none || new.regions.contains(where: { $0.kind == .division }) {
             hingeAvailable = true
         }
