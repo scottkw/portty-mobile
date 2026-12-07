@@ -218,6 +218,56 @@ final class DuoLaptopUITests: DuoUITestCase {
         finish("L10", problems)
     }
 
+    // MARK: Desktop (plan 06-06)
+
+    private var pad: XCUIElement { element("laptop.pad").firstMatch }
+    private var stage: XCUIElement { element("desktop.stage").firstMatch }
+    private var probe: XCUIElement { element("desktop.inputProbe").firstMatch }
+    private var probeFrames: [String] { (probe.value as? String ?? "").split(separator: " ").map(String.init) }
+
+    /// L11 (iPad, synthetic fold): in laptop mode the demo desktop's stage sits above the fold and a tap on the pad
+    /// below it clicks (dry input: the frame is summarised, never sent).
+    func testL11_PadTapClicks() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptopDesktop()
+        // Safety first: nothing is touched unless dry input is on.
+        guard probe.exists else { return finish("L11", problems) }
+        guard let fold = foldFrame() else { return finish("L11", problems + ["no duo.fold"]) }
+        if !pad.waitForExistence(timeout: 5) { return finish("L11", problems + ["no laptop.pad"]) }
+        let p = pad.frame, s = stage.frame
+        if !apart(p, fold) || !(p.minY > fold.maxY) { problems.append("pad \(p) not below the fold \(fold)") }
+        // The web view spans the stage, fold and pad; the stage region is what lies above the fold.
+        if !(s.minY < fold.minY) { problems.append("stage \(s) does not start above the fold \(fold)") }
+        let before = probeFrames.count
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let clicked = waitFor(3) { self.probeFrames.dropFirst(before).contains { $0.hasPrefix("btn:") } }
+        if !clicked { problems.append("no btn frame after the pad tap: \(probeFrames.dropFirst(before).joined(separator: " "))") }
+        shot("duo-l11-pad")
+        detail = "fold=\(fold) pad=\(p) stage=\(s) frames=\(probeFrames.dropFirst(before).joined(separator: " "))"
+        finish("L11", problems)
+    }
+
+    /// Fresh launch with the synthetic fold and dry input, the toggle on, then Demo Mode's desktop Live in laptop mode.
+    /// Touches nothing on the stage; the caller checks the probe ("dry input is off") before it does.
+    private func enterLaptopDesktop() -> [String] {
+        launch(reset: true, extra: ["-uitest-fold", "horizontal", "-uitest-dry-input"])
+        var problems: [String] = []
+        openSettings()
+        if !toggle.waitForExistence(timeout: 5) || !setToggle(true) { problems.append("toggle did not turn on") }
+        // Demo has no Settings (U-06): the toggle first, then the first-run list's Try Demo Mode.
+        closeSettings()
+        tapWhenReady(app.buttons["Try Demo Mode"])
+        tapWhenReady(app.buttons["Desktop, demo-studio"].firstMatch, timeout: 20)
+        let status = element("desktop.status").firstMatch
+        if !waitFor(15, { status.exists && status.label == "Desktop · Live" }) {
+            problems.append("desktop never Live: \(status.exists ? status.label : "no status")")
+        }
+        guard probe.waitForExistence(timeout: 5) else { return problems + ["dry input is off"] }
+        if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
+        sleep(1)
+        return problems
+    }
+
     // MARK: Helpers
 
     /// The Duo rows' start: the toggle on in Settings (the Duo reports a hinge), studio added, "shell" Live.

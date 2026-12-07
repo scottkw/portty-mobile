@@ -274,8 +274,9 @@ final class DesktopSessionModel {
             #if DEBUG
             if dryInput { post(ViewerOutbound.command(name: "testMode", json: #"{"dryInput":true}"#).encode()) }
             #endif
-            // A loaded (or reloaded) page starts in trackpad mode.
+            // A loaded (or reloaded) page starts in trackpad mode, outside laptop layout.
             sendTouchMode()
+            sendLaptopLayout()
             // A page reloaded in the background or behind a final state (content process crash) must not stream.
             if suspended || isFinal { post(ViewerOutbound.command(name: "suspend", json: "{}").encode()) }
         case .signalOpen(let n):
@@ -780,6 +781,19 @@ final class DesktopSessionModel {
         touchStore.mode = new
         sendTouchMode()
         showToast(Self.touchModeToast(new), seconds: 3)
+    }
+
+    /// Laptop mode's page layout (Phase 6 D-14): the stage, pad and fold rects from DesktopScreen, nil outside laptop.
+    @ObservationIgnored private(set) var laptopLayout: DesktopLaptopLayout?
+
+    func setLaptopLayout(_ layout: DesktopLaptopLayout?) {
+        guard layout != laptopLayout else { return }
+        laptopLayout = layout
+        sendLaptopLayout()
+    }
+
+    private func sendLaptopLayout() {
+        post(ViewerOutbound.command(name: "laptopLayout", json: laptopLayout?.json ?? #"{"on":false}"#).encode())
     }
 
     private func sendTouchMode() {

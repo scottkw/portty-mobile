@@ -11,6 +11,7 @@ import { createChrome } from './stage/chrome'
 import { attachPointerTrackpad, createTrackpadInput, realClock as fingerClock } from './stage/pointerTrackpad'
 import { attachPenDirect, type TouchMode } from './stage/penDirect'
 import { createZoom } from './stage/zoom'
+import { createLaptopLayout } from './stage/laptopLayout'
 import { attachKeyCommands, createKeyInput } from './stage/keyInput'
 import { attachUnlock, unlockEvent } from './stage/unlock'
 import { createMouseInput } from './stage/mouseInput'
@@ -74,6 +75,12 @@ function summary(m: { t?: unknown; b?: unknown; d?: unknown; code?: unknown; s?:
 const send = (msg: object, droppable?: boolean): boolean => {
   if (!dry) return client?.sendInput(msg, droppable) ?? false
   fire({ t: 'event', e: 'inputProbe', d: { s: summary(msg) } })
+  // The Mac answers a relative move with its pointer; dry input answers for it (the middle of the picture), so a trackpad
+  // tap reaches the click encoder with nothing sent.
+  if ((msg as { t?: unknown }).t === 'rmove') {
+    const e = client?.currentEpoch() ?? 1
+    queueMicrotask(() => touch.cursor({ x: 0.5, y: 0.5, e }))
+  }
   // As if sent, so the encoders keep their normal held-button state.
   return true
 }
@@ -91,6 +98,15 @@ const touch = createTrackpadInput({
   allowInput: (notify) => chrome.allowInput(notify),
   ripple: stage.ripple,
   direct: () => touchMode === 'direct',
+  win: window,
+  doc: document,
+})
+// Laptop mode's pad below the fold (Phase 6 D-14): the same trackpad input, through the same gate.
+const laptop = createLaptopLayout({
+  video: stage.video,
+  onIntent: touch.onIntent,
+  release: () => touch.release(),
+  clock: fingerClock,
   win: window,
   doc: document,
 })
@@ -277,6 +293,8 @@ inbox.onCommand('touchMode', (m) => {
   touchMode = m.mode
   touch.release()
 })
+// Laptop mode (Phase 6): native's stage, pad and fold rects, or off.
+inbox.onCommand('laptopLayout', (m) => laptop.apply(m))
 inbox.onCommand('pasteToMac', (m) => chrome.pasteToMac(m.text))
 attachKeyCommands(inbox, keys)
 // Hardware keys from native's capture responder, into the mouse path's upstream instance (one held state, one heartbeat).

@@ -117,8 +117,12 @@ struct DesktopScreen: View {
     private func screen(_ presentation: DesktopPresentation) -> some View {
         let title = SurfaceTitle.desktop(mac: host.displayName, statusLine: statusLine(presentation))
         // The workspace-owned web view is only re-framed, so a pose change never reconnects; the page re-fits (A-5).
-        // Laptop mode for the desktop (the pad below the fold) is plan 06-06; until then the stage stays standard.
-        return DuoSurfaceLayout(surface: .desktop, laptopModeEnabled: false, background: .black) { _ in stage(presentation) }
+        // In laptop mode it spans the stage, the fold band and the pad (D-14).
+        return DuoSurfaceLayout(
+            surface: .desktop, background: .black, contentFrame: { Self.laptopLayout($0)?.frame ?? $0.content }
+        ) { arrangement in
+            stage(presentation, laptop: Self.laptopLayout(arrangement))
+        }
         .navigationBarTitleDisplayMode(.inline)
         // Vertical bars draw these and drop the principal; tests then read the status from desktop.stage's value.
         .navigationTitle(title.title)
@@ -159,9 +163,12 @@ struct DesktopScreen: View {
         }
     }
 
-    /// The stage and its overlays, laid out in the surface's fold-free rect.
-    private func stage(_ presentation: DesktopPresentation) -> some View {
-        ZStack {
+    /// The stage and its overlays, laid out in the surface's fold-free rect. In laptop mode the web view also spans the
+    /// fold band and the pad, and the cards and toasts stay in the stage region above the fold.
+    private func stage(_ presentation: DesktopPresentation, laptop: DesktopLaptopLayout?) -> some View {
+        let belowStage = laptop.map { $0.frame.height - $0.stage.maxY } ?? 0
+        let belowFoldTop = laptop.map { $0.frame.height - $0.fold.minY } ?? 0
+        return ZStack {
             Color.black.ignoresSafeArea()
             // The soft keyboard's hidden responder, behind the stage and never hit. The stage keeps the safe area,
             // so the keyboard and key row shrink it and the page re-fits the video (the Mac's resolution never changes).
@@ -174,28 +181,44 @@ struct DesktopScreen: View {
                 .accessibilityIdentifier("desktop.stage")
                 .accessibilityAddTraits(.allowsDirectInteraction)
                 .accessibilityHidden(presentation.finalContent != nil || model.guestEnded != nil)
-            if presentation.showsConnectingCard {
-                connectingCard(presentation)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+            if let laptop {
+                // The page draws the pad and hides it from accessibility; this is its one VoiceOver element. Touches
+                // pass through to the web view.
+                Color.clear
+                    .frame(width: laptop.pad.width, height: laptop.pad.height)
+                    .position(x: laptop.pad.midX, y: laptop.pad.midY)
+                    .accessibilityElement()
+                    .accessibilityLabel("Trackpad")
+                    .accessibilityHint("Turn off VoiceOver to control the Mac with touch.")
+                    .accessibilityIdentifier("laptop.pad")
+                    .allowsHitTesting(false)
             }
-            if let card = presentation.stageCard {
-                // A frozen last frame is dimmed under the card (UI-SPEC colour rules).
-                if model.hasPicture { Color.black.opacity(0.5).ignoresSafeArea() }
-                DesktopStageCardView(card: card, perform: perform)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+            // Cards cover the stage region only (in laptop mode the pad stays below them).
+            ZStack {
+                if presentation.showsConnectingCard {
+                    connectingCard(presentation)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+                }
+                if let card = presentation.stageCard {
+                    // A frozen last frame is dimmed under the card (UI-SPEC colour rules).
+                    if model.hasPicture { Color.black.opacity(0.5).ignoresSafeArea() }
+                    DesktopStageCardView(card: card, perform: perform)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+                }
+                // Over the stage, not instead of it: the web view stays so Try Again can resume the page.
+                if let final = presentation.finalContent {
+                    DesktopFinalView(content: final, perform: perform)
+                }
+                #if GUEST_LINKS
+                // Every guest ending: one exact final state, never retried on its own (GUEST-03).
+                if let end = model.guestEnded {
+                    GuestFinalView(
+                        copy: GuestEndCopy(end, mac: host.displayName), holdTryAgain: GuestEndCopy.holdsTryAgain(end),
+                        perform: guestAction)
+                }
+                #endif
             }
-            // Over the stage, not instead of it: the web view stays so Try Again can resume the page.
-            if let final = presentation.finalContent {
-                DesktopFinalView(content: final, perform: perform)
-            }
-            #if GUEST_LINKS
-            // Every guest ending: one exact final state, never retried on its own (GUEST-03).
-            if let end = model.guestEnded {
-                GuestFinalView(
-                    copy: GuestEndCopy(end, mac: host.displayName), holdTryAgain: GuestEndCopy.holdsTryAgain(end),
-                    perform: guestAction)
-            }
-            #endif
+            .padding(.bottom, belowStage)
             #if DEBUG
             if model.dryInput {
                 // UI rows check this exists (dry input is on) before they touch the stage, then read the frames kept back.
@@ -248,8 +271,11 @@ struct DesktopScreen: View {
                     DesktopLockCard(card: lock, atMacText: lockText) { model.showingUnlock = true }.transition(.opacity)
                 }
             }
-            .padding(.bottom, presentation.lockCard == nil ? 16 : 24)
+            // Laptop mode: in the stage region, the same distance above the fold band.
+            .padding(.bottom, (presentation.lockCard == nil ? 16 : 24) + belowFoldTop)
         }
+        // The page gets the stage, pad and fold rects after every change, and off when laptop mode ends.
+        .onChange(of: laptop, initial: true) { _, layout in model.setLaptopLayout(layout) }
         .animation(.easeOut(duration: 0.2), value: presentation)
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .animation(.easeOut(duration: 0.2), value: model.zoomHUD == nil)
@@ -354,5 +380,44 @@ struct DesktopScreen: View {
 
     private func announce(_ text: String) {
         AccessibilityNotification.Announcement(text).post()
+    }
+}
+
+/// Laptop mode's desktop geometry (CONTEXT D-12, D-14, UI-SPEC U-05). `frame` is the web view's rect in the container;
+/// the rest are in web-view points (CSS pixels in the page).
+struct DesktopLaptopLayout: Equatable {
+    var frame: CGRect
+    var stage: CGRect
+    var pad: CGRect
+    var fold: CGRect
+
+    /// The laptopLayout command's JSON (sanitised arrangement numbers, so always finite).
+    var json: String {
+        func rect(_ r: CGRect) -> String {
+            #"{"x":\#(Double(r.minX)),"y":\#(Double(r.minY)),"w":\#(Double(r.width)),"h":\#(Double(r.height))}"#
+        }
+        return #"{"on":true,"stage":\#(rect(stage)),"pad":\#(rect(pad)),"fold":\#(rect(fold))}"#
+    }
+}
+
+extension DesktopScreen {
+    /// The key row strip at the bottom of the lower region (52 points of key row, plan 06-07, plus an 8-point gap).
+    static let keyRowStrip: CGFloat = 60
+    /// The pad's inset from the lower region's sides and top.
+    static let padInset: CGFloat = 8
+
+    /// nil outside laptop mode. The web view runs from the stage's top to the key row strip, and the pad fills the lower
+    /// region inset 8 points from its sides and from the fold side, down to the strip (whose top 8 points are the gap).
+    static func laptopLayout(_ arrangement: DuoArrangement) -> DesktopLaptopLayout? {
+        guard arrangement.mode == .laptop, let fold = arrangement.fold, let lower = arrangement.lower else { return nil }
+        let content = arrangement.content
+        let bottom = lower.maxY - keyRowStrip
+        let frame = CGRect(
+            x: content.minX, y: content.minY, width: content.width, height: max(content.height, bottom - content.minY))
+        let local = { (r: CGRect) in r.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+        let pad = CGRect(
+            x: lower.minX + padInset, y: lower.minY + padInset,
+            width: max(0, lower.width - 2 * padInset), height: max(0, bottom - lower.minY - padInset))
+        return DesktopLaptopLayout(frame: frame, stage: local(content), pad: local(pad), fold: local(fold))
     }
 }

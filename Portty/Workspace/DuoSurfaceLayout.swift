@@ -10,6 +10,9 @@ struct DuoSurfaceLayout<Content: View, Lower: View>: View {
     var laptopModeEnabled: Bool?
     /// Fills the whole frame, so the fold band and any free part read as the same surface (UI-SPEC U-02).
     let background: Color
+    /// Where the content view goes; the arrangement's content rect unless a surface spans more (06-06's laptop desktop
+    /// runs its web view across the stage, the fold band and the pad).
+    let contentFrame: (DuoArrangement) -> CGRect
     @ViewBuilder let content: (DuoArrangement) -> Content
     /// Laptop mode's controls (plan 06-05). Bottom-anchored in the whole container and kept above the keyboard by the
     /// keyboard safe area, so they sit at the bottom of the lower region and ride on the keyboard when it shows, even
@@ -27,12 +30,14 @@ struct DuoSurfaceLayout<Content: View, Lower: View>: View {
 
     init(
         surface: DuoSurface, laptopModeEnabled: Bool? = nil, background: Color,
+        contentFrame: @escaping (DuoArrangement) -> CGRect = { $0.content },
         @ViewBuilder content: @escaping (DuoArrangement) -> Content,
         @ViewBuilder lower: @escaping (DuoArrangement) -> Lower
     ) {
         self.surface = surface
         self.laptopModeEnabled = laptopModeEnabled
         self.background = background
+        self.contentFrame = contentFrame
         self.content = content
         self.lower = lower
     }
@@ -46,7 +51,7 @@ struct DuoSurfaceLayout<Content: View, Lower: View>: View {
 
     var body: some View {
         let arrangement = arrangement
-        let rect = arrangement.content
+        let rect = contentFrame(arrangement)
         // Unmeasured or the whole container: no explicit frame, so the content sizes exactly as it did before Duo.
         let whole = frame.size == .zero || rect == CGRect(origin: .zero, size: frame.size)
         // Padding, not offset, so safe areas, hit testing and accessibility frames follow the content. The rect's x
@@ -82,9 +87,13 @@ struct DuoSurfaceLayout<Content: View, Lower: View>: View {
 extension DuoSurfaceLayout where Lower == EmptyView {
     init(
         surface: DuoSurface, laptopModeEnabled: Bool? = nil, background: Color,
+        contentFrame: @escaping (DuoArrangement) -> CGRect = { $0.content },
         @ViewBuilder content: @escaping (DuoArrangement) -> Content
     ) {
-        self.init(surface: surface, laptopModeEnabled: laptopModeEnabled, background: background, content: content) { _ in
+        self.init(
+            surface: surface, laptopModeEnabled: laptopModeEnabled, background: background, contentFrame: contentFrame,
+            content: content
+        ) { _ in
             EmptyView()
         }
     }
