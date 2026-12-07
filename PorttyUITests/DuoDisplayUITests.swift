@@ -146,7 +146,7 @@ final class DuoDisplayUITests: DuoUITestCase {
         tapWhenReady(sessionRow("shell"), timeout: 20)
         _ = element(labelContains: "· Live").waitForExistence(timeout: 20)
         showKeyboard()
-        guard element("keybar.esc").waitForExistence(timeout: 5) else {
+        guard element("keybar.escape").waitForExistence(timeout: 5) else {
             reportDuo("X7", "skip", "\(label); no software keyboard (Hardware Keyboard Simulation on)")
             throw XCTSkip("no software keyboard (Hardware Keyboard Simulation on)")
         }
@@ -169,13 +169,13 @@ final class DuoDisplayUITests: DuoUITestCase {
             problems.append("terminal \(term) outside the half of \(win)")
         }
         showKeyboard()
-        guard element("keybar.esc").waitForExistence(timeout: 5) else {
+        guard element("keybar.escape").waitForExistence(timeout: 5) else {
             reportDuo("X7", "skip", "\(label); no software keyboard (Hardware Keyboard Simulation on)")
             throw XCTSkip("no software keyboard (Hardware Keyboard Simulation on)")
         }
         let keepOut = (foldFrame().map { [$0] } ?? []) + occlusionFrames()
         for frame in keepOut {
-            if !apart(element("keybar.esc").frame, frame) { problems.append("keybar.esc touches \(frame)") }
+            if !apart(element("keybar.escape").frame, frame) { problems.append("keybar.escape touches \(frame)") }
             if !apart(term, frame) { problems.append("terminal touches \(frame)") }
         }
         let halfWidths = keyWidths()
@@ -187,7 +187,7 @@ final class DuoDisplayUITests: DuoUITestCase {
         if let last = keys.last, element("keybar.hide").exists {
             let barEnd = element("keybar.hide").frame.minX
             if last.frame.minX >= barEnd {
-                element("keybar.esc").swipeLeft()
+                element("keybar.escape").swipeLeft()
                 sleep(1)
                 if last.frame.maxX <= barEnd + 4 { scroll = "keys scroll" } else {
                     problems.append("last key \(last.frame) never scrolled into the bar (ends \(barEnd))")
@@ -217,7 +217,7 @@ final class DuoDisplayUITests: DuoUITestCase {
         Dictionary(keys.map { ($0.identifier, $0.frame.width) }, uniquingKeysWith: { first, _ in first })
     }
 
-    private var keyboardUp: Bool { app.keyboards.firstMatch.exists || element("keybar.esc").exists }
+    private var keyboardUp: Bool { app.keyboards.firstMatch.exists || element("keybar.escape").exists }
 
     private func showKeyboard() {
         if keyboardUp { return }
@@ -239,47 +239,6 @@ final class DuoDisplayUITests: DuoUITestCase {
         let offered = item.waitForExistence(timeout: 3)
         if offered && !keepMenu { app.tap() }
         return offered
-    }
-
-    /// addTypedMac for the Duo: its outer display draws bars vertically (the + is not in the Macs bar), and in every
-    /// pose the keyboard can hide the sheet's Add Mac button, so the field's own submit adds it.
-    private func addMac(_ name: String, session: String) {
-        let menu = app.buttons["Add"].firstMatch, plain = app.buttons["Add Mac"].firstMatch
-        let deadline = Date().addingTimeInterval(10)
-        while !menu.exists && !plain.exists && Date() < deadline { usleep(200_000) }
-        if menu.exists {
-            // The checklist has its own "Add a Mac": the menu's item is the one nearest the +.
-            let near = menu.frame, items = app.buttons.matching(identifier: "Add a Mac"), before = items.count
-            menu.tap()
-            let opened = Date().addingTimeInterval(5)
-            while items.count <= before && Date() < opened { usleep(200_000) }
-            let distance = { (e: XCUIElement) in hypot(e.frame.midX - near.midX, e.frame.midY - near.midY) }
-            items.allElementsBoundByIndex.min { distance($0) < distance($1) }?.tap()
-        } else {
-            tapWhenReady(plain)
-        }
-        tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Type a Mac name")).firstMatch)
-        let field = app.textFields.firstMatch
-        tapWhenReady(field)
-        // Return runs the same add as the sheet's Add Mac button. That button can sit under the soft keyboard (open
-        // pose: 472 vs keyboard top 442) while XCUITest still calls it hittable, so a tap lands on the keyboard.
-        field.typeText(name + "\n")
-        let listed = sessionRow(session).waitForExistence(timeout: 30)
-        if !listed { print(app.debugDescription) }  // the script redacts names from the log
-        XCTAssertTrue(listed, "\(session) never listed")
-    }
-
-    /// The closed-turned outer display (678x466) lists "shell" below the visible rows, and a list row off screen is
-    /// not in the tree yet, so scroll until it is.
-    private func tapRevealing(_ row: XCUIElement, timeout: TimeInterval = 20) {
-        let list = app.collectionViews.firstMatch
-        let deadline = Date().addingTimeInterval(timeout)
-        // Let the demo Macs load first, so a swipe never scrolls past a row that was about to appear.
-        _ = row.waitForExistence(timeout: 5)
-        while !row.exists && Date() < deadline {
-            if list.exists { list.swipeUp(velocity: .slow) } else { usleep(500_000) }
-        }
-        tapWhenReady(row)
     }
 
     /// regular means the sidebar, compact means the stack (the laptop pose may collapse the sidebar, U-11).
@@ -321,29 +280,13 @@ final class DuoDisplayUITests: DuoUITestCase {
     /// The key bar and Jump to Bottom keep a strict gap from every camera cut-out.
     private func occlusionProblems() -> [String] {
         var problems: [String] = []
-        let controls = [element("keybar.esc"), app.buttons["Jump to Bottom"].firstMatch].filter(\.exists)
+        let controls = [element("keybar.escape"), app.buttons["Jump to Bottom"].firstMatch].filter(\.exists)
         for frame in occlusionFrames() {
             for control in controls where !apart(control.frame, frame) {
                 problems.append("\(control.identifier.isEmpty ? control.label : control.identifier) touches \(frame)")
             }
         }
         return problems
-    }
-
-    /// requirePose, watching for Reconnecting... while it waits. Returns whether it ever appeared.
-    private func requirePoseWatching(_ name: String, until: (DuoReadout) -> Bool) throws -> Bool {
-        let reconnecting = element(labelContains: "Reconnecting...")
-        if readout(timeout: 2, until: until) != nil { return reconnecting.exists }
-        let secs = TimeInterval(env("PORTTY_UI_POSE_SECS")) ?? 0
-        guard secs > 0 else { throw XCTSkip("needs pose \(name): set UI_POSE_SECS") }
-        XCTAssertEqual(mac("pose \(name)"), "ok")
-        var saw = false
-        let deadline = Date().addingTimeInterval(secs)
-        while Date() < deadline {
-            saw = saw || reconnecting.exists
-            if readout(timeout: 0.1, until: until) != nil { return saw || reconnecting.exists }
-        }
-        throw PoseNotReached(name: name)
     }
 
     private func finish(_ row: String, _ problems: [String]) {

@@ -7,7 +7,6 @@ import XCTest
 /// mid-session use the fake `studio` Mac (`-uitest-scripted`), and the read-only row enters Demo from Settings.
 final class DuoLaptopUITests: DuoUITestCase {
     private var detail = ""
-    private var toggle: XCUIElement { app.switches["settings.laptopMode.toggle"].firstMatch }
     private var lower: XCUIElement { element("laptop.lower").firstMatch }
     private var controls: XCUIElement { element("laptop.controls").firstMatch }
     private var esc: XCUIElement { element("keybar.escape").firstMatch }
@@ -240,7 +239,6 @@ final class DuoLaptopUITests: DuoUITestCase {
 
     private var pad: XCUIElement { element("laptop.pad").firstMatch }
     private var stage: XCUIElement { element("desktop.stage").firstMatch }
-    private var probe: XCUIElement { element("desktop.inputProbe").firstMatch }
     private var probeFrames: [String] { (probe.value as? String ?? "").split(separator: " ").map(String.init) }
 
     /// L11 (iPad, synthetic fold): in laptop mode the demo desktop's stage sits above the fold and a tap on the pad
@@ -355,16 +353,6 @@ final class DuoLaptopUITests: DuoUITestCase {
         if pinned.label != "Show Keyboard" { problems.append("keyboard hidden: pinned key reads \(pinned.label)") }
         detail += " keyboard=\(kb) gap=\(gap) pinned up=\(up)"
         finish("L13", problems)
-    }
-
-    private func menuItem(_ title: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(
-            format: "label BEGINSWITH %@ AND NOT (identifier BEGINSWITH 'desktop.keyrow')", title)).firstMatch
-    }
-
-    private func openOptions() {
-        tapWhenReady(app.buttons["desktop.options"].firstMatch)
-        _ = menuItem("Fit to Screen").waitForExistence(timeout: 5)
     }
 
     /// Fit to Screen is local: choosing it only closes the menu.
@@ -578,28 +566,6 @@ final class DuoLaptopUITests: DuoUITestCase {
         return problems
     }
 
-    /// Fresh launch with the synthetic fold and dry input, the toggle on, then Demo Mode's desktop Live in laptop mode.
-    /// Touches nothing on the stage; the caller checks the probe ("dry input is off") before it does.
-    private func enterLaptopDesktop(fold: Bool = true) -> [String] {
-        launch(reset: true, extra: (fold ? ["-uitest-fold", "horizontal"] : []) + ["-uitest-dry-input"])
-        var problems: [String] = []
-        openSettings()
-        if !setToggle(true) { problems.append("toggle did not turn on") }
-        // Demo has no Settings (U-06): the toggle first, then the first-run list's Try Demo Mode.
-        closeSettings()
-        tapWhenReady(app.buttons["Try Demo Mode"])
-        tapWhenReady(app.buttons["Desktop, demo-studio"].firstMatch, timeout: 20)
-        let status = element("desktop.status").firstMatch
-        if !waitFor(15, { status.exists && status.label == "Desktop · Live" }) {
-            problems.append("desktop never Live: \(status.exists ? status.label : "no status")")
-        }
-        guard probe.waitForExistence(timeout: 5) else { return problems + ["dry input is off"] }
-        // The real Duo rows ask for the pose afterwards.
-        if fold, !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
-        sleep(1)
-        return problems
-    }
-
     // MARK: Helpers
 
     /// The Duo rows' start: the toggle on in Settings (the Duo reports a hinge), studio added, "shell" Live.
@@ -634,34 +600,6 @@ final class DuoLaptopUITests: DuoUITestCase {
 
     private var header: XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label ==[c] 'iPhone Duo'")).firstMatch
-    }
-
-    private func openSettings() {
-        tapWhenReady(app.navigationBars["Macs"].buttons["Settings"])
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "Settings did not open")
-    }
-
-    private func closeSettings() {
-        tapWhenReady(app.buttons["Close Settings"])
-        _ = waitForNonExistence(app.navigationBars["Settings"], timeout: 5)
-    }
-
-    /// Flips the toggle through its inner switch (the row's centre does not flip an iOS 26 Toggle). Returns the value.
-    @discardableResult
-    private func setToggle(_ on: Bool) -> Bool {
-        guard revealToggle() else { return false }
-        let want = on ? "1" : "0"
-        if (toggle.value as? String) != want { tapWhenReady(toggle.switches.firstMatch) }
-        return waitFor { (self.toggle.value as? String) == want }
-    }
-
-    /// The Duo's form sheet can end above the iPhone Duo section (landscape book pose, 669 points tall), and the list
-    /// loads no row it has not scrolled to: scroll the Settings list (the one holding the font stepper) until it shows.
-    private func revealToggle() -> Bool {
-        if toggle.waitForExistence(timeout: 3) { return true }
-        let list = app.collectionViews.containing(.stepper, identifier: nil).firstMatch
-        for _ in 0..<4 where list.exists && !toggle.exists { list.swipeUp() }
-        return toggle.waitForExistence(timeout: 2)
     }
 
     /// Fresh launch with the synthetic fold, the toggle checked off and turned on in Settings, the fake studio Mac added
@@ -728,15 +666,6 @@ final class DuoLaptopUITests: DuoUITestCase {
         if findButtons.count != 1 { problems.append("\(findButtons.count) Find in Scrollback buttons") }
         detail = "fold=\(fold) terminal=\(terminal.frame) controls=\(controls.frame) esc=\(esc.frame) lower=\(lower.frame)"
         return problems
-    }
-
-    private func waitFor(_ timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            usleep(200_000)
-        }
-        return condition()
     }
 
     private func finish(_ row: String, _ problems: [String]) {
