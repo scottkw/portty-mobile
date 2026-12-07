@@ -69,7 +69,7 @@ final class DuoLaptopUITests: DuoUITestCase {
         launch(reset: true, extra: ["-uitest-fold", "horizontal"])
         openSettings()
         var problems: [String] = []
-        if !toggle.waitForExistence(timeout: 5) || !setToggle(true) { problems.append("toggle did not turn on") }
+        if !setToggle(true) { problems.append("toggle did not turn on") }
         // Demo has no Settings (U-06): the toggle is turned on first, then the first-run list's Try Demo Mode.
         closeSettings()
         tapWhenReady(app.buttons["Try Demo Mode"])
@@ -156,7 +156,7 @@ final class DuoLaptopUITests: DuoUITestCase {
     }
 
     /// L8 (Duo, real laptop pose): the L1 assertions on the real fold, then Show Keyboard and the observed keyboard
-    /// frame against the fold (D-15). Fails only if the terminal or key bar is hidden under the keyboard.
+    /// frame against the fold (D-15). Fails if laptop mode ends or the terminal or key bar is hidden under the keyboard.
     func testL8_DuoLaptopTerminal() throws {
         guard isDuo else { throw XCTSkip("iPhone Duo only") }
         var problems = duoLaptopSetup()
@@ -172,6 +172,9 @@ final class DuoLaptopUITests: DuoUITestCase {
         if keyboard.waitForExistence(timeout: 5) {
             sleep(1)
             let kb = keyboard.frame, key = esc.frame, term = terminal("shell").firstMatch.frame
+            // The real keyboard's top is the fold's top here: the arrangement must not follow it (keyboard rule 1).
+            if arrangementMode() != "laptop" { problems.append("keyboard up: arrangement \(arrangementMode())") }
+            if !esc.exists { problems.append("keyboard up: no laptop key bar") }
             if esc.exists, key.maxY > kb.minY { problems.append("key bar \(key) under the keyboard \(kb)") }
             if term.maxY > kb.minY { problems.append("terminal \(term) under the keyboard \(kb)") }
             detail += " keyboard=\(kb) fold=\(fold) row=\(controls.exists ? "shown" : "in nav bar")"
@@ -188,6 +191,12 @@ final class DuoLaptopUITests: DuoUITestCase {
         var problems = duoLaptopSetup()
         try requirePose("laptop") { $0.division == "horizontal" }
         if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("never laptop: \(arrangementMode())") }
+        // The shown keyboard is the state worth keeping; with Hardware Keyboard Simulation on it stays hidden.
+        if let show = [controls.buttons["Show Keyboard"], app.buttons["Show Keyboard"].firstMatch].first(where: \.exists) {
+            show.tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+            sleep(1)
+        }
         let keyboardBefore = app.keyboards.firstMatch.exists
         try requirePose("open") { $0.division == "inactive" }
         if !waitFor(3, { self.arrangementMode() == "standard" }) { problems.append("arrangement \(arrangementMode())") }
@@ -206,12 +215,17 @@ final class DuoLaptopUITests: DuoUITestCase {
         guard isDuo else { throw XCTSkip("iPhone Duo only") }
         var problems = duoLaptopSetup()
         try requirePose("laptop") { $0.division == "horizontal" }
+        if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("never laptop: \(arrangementMode())") }
         try requirePose("book") { $0.division == "vertical" }
         if !waitFor(5, { self.arrangementMode() == "book" }) { problems.append("arrangement \(arrangementMode())") }
-        let term = terminal("shell").firstMatch.frame
+        // The mode flips as the window starts to rotate and the list column slides back: frames read during that
+        // animation are transformed (06-06 run: 635 wide in a 951-point window), so wait for the settled frame.
+        let shell = terminal("shell").firstMatch
         if let fold = foldFrame() {
-            if !(term.minX > fold.maxX) { problems.append("terminal \(term) not on the trailing page of \(fold)") }
-            detail = "terminal=\(term) fold=\(fold)"
+            let width = app.windows.firstMatch.frame.width
+            let settled = waitFor(5) { let f = shell.frame; return f.minX > fold.maxX && f.maxX <= width + 1 }
+            if !settled { problems.append("terminal \(shell.frame) not on the trailing page of \(fold)") }
+            detail = "terminal=\(shell.frame) fold=\(fold)"
         }
         if controls.exists { problems.append("laptop.controls in book") }
         shot("duo-l10-book")
@@ -283,7 +297,7 @@ final class DuoLaptopUITests: DuoUITestCase {
         launch(reset: true, extra: ["-uitest-fold", "horizontal", "-uitest-dry-input"])
         var problems: [String] = []
         openSettings()
-        if !toggle.waitForExistence(timeout: 5) || !setToggle(true) { problems.append("toggle did not turn on") }
+        if !setToggle(true) { problems.append("toggle did not turn on") }
         // Demo has no Settings (U-06): the toggle first, then the first-run list's Try Demo Mode.
         closeSettings()
         tapWhenReady(app.buttons["Try Demo Mode"])
@@ -305,7 +319,10 @@ final class DuoLaptopUITests: DuoUITestCase {
         launch(reset: true, extra: ["-uitest-scripted"])
         var problems: [String] = []
         openSettings()
-        if !toggle.waitForExistence(timeout: 5) || !setToggle(true) { problems.append("toggle did not turn on") }
+        if !setToggle(true) {
+            problems.append("toggle did not turn on")
+            print(app.debugDescription)
+        }
         closeSettings()
         addStudio()
         openShell()
@@ -344,9 +361,19 @@ final class DuoLaptopUITests: DuoUITestCase {
     /// Flips the toggle through its inner switch (the row's centre does not flip an iOS 26 Toggle). Returns the value.
     @discardableResult
     private func setToggle(_ on: Bool) -> Bool {
+        guard revealToggle() else { return false }
         let want = on ? "1" : "0"
         if (toggle.value as? String) != want { tapWhenReady(toggle.switches.firstMatch) }
         return waitFor { (self.toggle.value as? String) == want }
+    }
+
+    /// The Duo's form sheet can end above the iPhone Duo section (landscape book pose, 669 points tall), and the list
+    /// loads no row it has not scrolled to: scroll the Settings list (the one holding the font stepper) until it shows.
+    private func revealToggle() -> Bool {
+        if toggle.waitForExistence(timeout: 3) { return true }
+        let list = app.collectionViews.containing(.stepper, identifier: nil).firstMatch
+        for _ in 0..<4 where list.exists && !toggle.exists { list.swipeUp() }
+        return toggle.waitForExistence(timeout: 2)
     }
 
     /// Fresh launch with the synthetic fold, the toggle checked off and turned on in Settings, the fake studio Mac added
@@ -355,8 +382,8 @@ final class DuoLaptopUITests: DuoUITestCase {
         launch(reset: true, extra: ["-uitest-scripted", "-uitest-fold", "horizontal"])
         var problems: [String] = []
         openSettings()
-        if !header.waitForExistence(timeout: 5) { problems.append("no iPhone Duo header") }
-        if !toggle.waitForExistence(timeout: 5) { return problems + ["no laptop toggle"] }
+        if !revealToggle() { return problems + ["no laptop toggle"] }
+        if !header.exists { problems.append("no iPhone Duo header") }
         if (toggle.value as? String) != "0" { problems.append("toggle not off by default (\(toggle.value ?? "-"))") }
         if !setToggle(true) { problems.append("toggle did not turn on") }
         closeSettings()
