@@ -8,7 +8,7 @@ struct WorkspaceRoot: View {
     let directory: HostDirectory
     @State private var workspace: WorkspaceModel
     /// This window's iPhone Duo posture (Phase 6), read once here for the split, the stack and every hoisted sheet.
-    @State private var posture = DuoPostureModel()
+    @State private var posture: DuoPostureModel
     /// `.all`, not `.automatic`: a bound `.automatic` hides the sidebar in iPad portrait, where the unbound Phase 4
     /// split view showed it (06-03 D01 regression).
     @State private var columns = NavigationSplitViewVisibility.all
@@ -27,9 +27,11 @@ struct WorkspaceRoot: View {
     #endif
     private let lock = LockCoordinator.shared
 
-    init(window: Binding<WindowValue>, directory: HostDirectory) {
+    /// `posture` is a test seam (DuoContinuityTests); nil reads the window's own posture.
+    init(window: Binding<WindowValue>, directory: HostDirectory, posture: DuoPostureModel? = nil) {
         _window = window
         self.directory = directory
+        _posture = State(initialValue: posture ?? DuoPostureModel())
         var restored = window.wrappedValue.surface
         #if DEBUG
         // UI tests start clean; onAppear writes the nil back to the scene value.
