@@ -142,4 +142,165 @@ struct DuoLayoutTests {
         let local = DuoLayout.localize(regions, to: CGRect(x: 100, y: 20, width: 500, height: 500))
         #expect(local == [DuoRegion(kind: .division, frame: CGRect(x: 297, y: -20, width: 40, height: 600), isActive: true)])
     }
+
+    // MARK: Hardening (plan 06-03 Task 2)
+
+    private static func division(_ frame: CGRect, active: Bool = true) -> DuoRegion {
+        DuoRegion(kind: .division, frame: frame, isActive: active)
+    }
+
+    private static func occlusion(_ frame: CGRect, active: Bool = true) -> DuoRegion {
+        DuoRegion(kind: .occlusion, frame: frame, isActive: active)
+    }
+
+    @Test(arguments: [
+        CGRect(x: CGFloat.nan, y: 0, width: 40, height: 600),
+        CGRect(x: 430, y: 0, width: CGFloat.infinity, height: 600),
+        CGRect(x: 430, y: 0, width: 40, height: -CGFloat.infinity),
+        CGRect(origin: CGPoint(x: 430, y: 0), size: CGSize(width: -40, height: 600)),
+        CGRect(origin: CGPoint(x: 0, y: 280), size: CGSize(width: 900, height: -40)),
+    ])
+    func malformedDropped(frame: CGRect) {
+        for region in [Self.division(frame), Self.occlusion(frame)] {
+            let input = Self.input([region], laptop: true, surface: .terminal)
+            #expect(DuoLayout.arrangement(input) == DuoArrangement(mode: .standard, content: Self.box))
+        }
+    }
+
+    @Test(arguments: [
+        CGRect(x: CGFloat.nan, y: 0, width: 900, height: 600), CGRect(x: 0, y: 0, width: CGFloat.infinity, height: 600),
+        CGRect(x: 0, y: 0, width: 0, height: 600), CGRect(x: 0, y: 0, width: 900, height: 0), CGRect.null,
+    ])
+    func malformedContainerIsDegenerateStandard(container: CGRect) {
+        let input = DuoInput(container: container, horizontal: .regular, vertical: .regular,
+                             regions: [Self.division(Self.verticalFold)], laptopModeEnabled: true, surface: .terminal)
+        #expect(DuoLayout.arrangement(input) == DuoArrangement(mode: .standard, content: .zero))
+    }
+
+    @Test func outsideIgnored() {
+        for frame in [CGRect(x: 1000, y: 0, width: 40, height: 600), CGRect(x: 0, y: -100, width: 900, height: 40)] {
+            let arrangement = DuoLayout.arrangement(Self.input([Self.division(frame)], surface: .terminal))
+            #expect(arrangement == DuoArrangement(mode: .standard, content: Self.box))
+        }
+    }
+
+    /// Touching counts as an intrusion: every rect keeps a strict gap, also where a container edge meets a fold edge.
+    @Test(arguments: [DuoSurface.terminal, .desktop])
+    func touchingEdgeIsIntrusion(surface: DuoSurface) {
+        let horizontal = DuoLayout.arrangement(Self.input([Self.division(Self.horizontalFold)], laptop: true,
+                                                          surface: surface))
+        #expect(horizontal.content.maxY < Self.horizontalFold.minY)
+        #expect(horizontal.lower!.minY > Self.horizontalFold.maxY)
+        // The fold's bottom edge is the container's bottom edge.
+        let bottom = CGRect(x: 0, y: 560, width: 900, height: 40)
+        let low = DuoLayout.arrangement(Self.input([Self.division(bottom)], laptop: true, surface: surface))
+        #expect(low.mode == .standard)
+        #expect(low.content.maxY < bottom.minY)
+        // Book: the fold's leading edge is the container's leading edge.
+        let edge = CGRect(x: 0, y: 0, width: 40, height: 600)
+        let book = DuoLayout.arrangement(Self.input([Self.division(edge)], surface: surface))
+        #expect(book.mode == .book)
+        #expect(book.content.minX > edge.maxX)
+        let centred = DuoLayout.arrangement(Self.input([Self.division(Self.verticalFold)], surface: surface))
+        #expect(centred.content.minX > Self.verticalFold.maxX)
+    }
+
+    @Test(arguments: [DuoSurface.none, .terminal, .desktop])
+    func shuffledSameArrangement(surface: DuoSurface) {
+        let regions = [
+            Self.division(Self.horizontalFold),
+            Self.occlusion(CGRect(x: 800, y: 0, width: 40, height: 40)),
+            Self.occlusion(CGRect(x: 20, y: 0, width: 30, height: 30)),
+        ]
+        let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+        let results = orders.map { order in
+            DuoLayout.arrangement(Self.input(order.map { regions[$0] }, laptop: true, surface: surface))
+        }
+        #expect(Set(results.map { "\($0)" }).count == 1)
+        let keepOut = results[0].keepOut
+        #expect(keepOut == keepOut.sorted { ($0.minY, $0.minX, $0.width) < ($1.minY, $1.minX, $1.width) })
+        #expect(keepOut.first == CGRect(x: 20, y: 0, width: 30, height: 30))
+    }
+
+    @Test func twoDivisionsUseUnion() {
+        let a = CGRect(x: 0, y: 280, width: 900, height: 20)
+        let b = CGRect(x: 0, y: 300, width: 900, height: 20)
+        let input = Self.input([Self.division(b), Self.division(a)], laptop: true, surface: .terminal)
+        let arrangement = DuoLayout.arrangement(input)
+        #expect(arrangement.fold == a.union(b))
+        #expect(arrangement.content.maxY < a.minY)
+        #expect(arrangement.lower!.minY > b.maxY)
+        // Vertical halves of a book fold.
+        let left = CGRect(x: 430, y: 0, width: 20, height: 600), right = CGRect(x: 450, y: 0, width: 20, height: 600)
+        #expect(DuoLayout.arrangement(Self.input([Self.division(right), Self.division(left)])).fold == Self.verticalFold)
+    }
+
+    @Test func conflictingSpanningAxesUseTheUnionsLongerSide() {
+        // Both span: the union is 900 x 600, wider than tall, so the fold is horizontal.
+        let input = Self.input([Self.division(Self.verticalFold), Self.division(Self.horizontalFold)])
+        #expect(DuoLayout.foldAxis(input) == .horizontal)
+    }
+
+    /// A Split View half beside the fold: the division crosses the container without spanning it.
+    @Test func partialIsKeepOutOnly() {
+        let half = CGRect(x: 0, y: 0, width: 600, height: 600)
+        let input = DuoInput(container: half, horizontal: .regular, vertical: .regular,
+                             regions: [Self.division(CGRect(x: 580, y: 0, width: 40, height: 300))],
+                             laptopModeEnabled: true, surface: .terminal)
+        #expect(DuoLayout.arrangement(input).mode == .standard)
+        #expect(DuoLayout.arrangement(input).keepOut == [CGRect(x: 580, y: 0, width: 40, height: 300)])
+    }
+
+    @Test func compactNeverLaptop() {
+        let arrangement = DuoLayout.arrangement(Self.input([Self.division(Self.horizontalFold)], h: .compact,
+                                                           laptop: true, surface: .terminal))
+        #expect(arrangement.mode == .standard)
+        #expect(arrangement.content.maxY < Self.horizontalFold.minY)
+        #expect(arrangement.lower == nil)
+    }
+
+    @Test func minimumsPerSurface() {
+        // 150 points below the fold: laptop for a terminal, standard for a desktop.
+        let lower150 = CGRect(x: 0, y: 409, width: 900, height: 40)
+        #expect(DuoLayout.arrangement(Self.input([Self.division(lower150)], laptop: true, surface: .terminal)).mode == .laptop)
+        #expect(DuoLayout.arrangement(Self.input([Self.division(lower150)], laptop: true, surface: .desktop)).mode == .standard)
+        // 100 points above: standard for both.
+        let upper100 = CGRect(x: 0, y: 101, width: 900, height: 40)
+        for surface in [DuoSurface.terminal, .desktop] {
+            #expect(DuoLayout.arrangement(Self.input([Self.division(upper100)], laptop: true, surface: surface)).mode == .standard)
+        }
+        // Exactly at the minimums counts as meeting them: 120 above, 120 below (terminal) and 188 below (desktop).
+        let exactTerminal = CGRect(x: 0, y: 121, width: 900, height: 600 - 121 - 121)
+        #expect(DuoLayout.arrangement(Self.input([Self.division(exactTerminal)], laptop: true, surface: .terminal)).mode == .laptop)
+        let exactDesktop = CGRect(x: 0, y: 121, width: 900, height: 600 - 121 - 189)
+        #expect(DuoLayout.arrangement(Self.input([Self.division(exactDesktop)], laptop: true, surface: .desktop)).mode == .laptop)
+    }
+
+    @Test func idempotent() {
+        let on = Self.input([Self.division(Self.horizontalFold)], laptop: true, surface: .terminal)
+        var off = on
+        off.laptopModeEnabled = false
+        let first = DuoLayout.arrangement(on)
+        #expect(DuoLayout.arrangement(on) == first)
+        #expect(DuoLayout.arrangement(off).mode == .standard)
+        #expect(DuoLayout.arrangement(on) == first)
+        #expect(first.mode == .laptop)
+    }
+
+    @Test func occlusionKeepOut() {
+        let active = CGRect(x: 800, y: 0, width: 40, height: 40), inactive = CGRect(x: 10, y: 0, width: 40, height: 40)
+        let regions = [Self.occlusion(active), Self.occlusion(inactive, active: false)]
+        let plain = DuoLayout.arrangement(Self.input(regions, surface: .terminal))
+        #expect(plain == DuoArrangement(mode: .standard, content: Self.box, keepOut: [active]))
+        // Occlusions never change the mode.
+        let book = DuoLayout.arrangement(Self.input(regions + [Self.division(Self.verticalFold)], surface: .terminal))
+        #expect(book.mode == .book)
+        #expect(book.keepOut == [active, Self.verticalFold])
+    }
+
+    /// Decision D-03 dropped the hinge gate: there is no hinge input, the active division alone decides.
+    @Test func activeDivisionAloneDecides() {
+        #expect(DuoLayout.arrangement(Self.input([Self.division(Self.verticalFold)], surface: .terminal)).mode == .book)
+        #expect(DuoLayout.arrangement(Self.input([Self.division(Self.verticalFold, active: false)], surface: .terminal)).mode == .standard)
+    }
 }
