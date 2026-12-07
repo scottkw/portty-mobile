@@ -1,5 +1,6 @@
 import Foundation
 import PorttyKit
+import SwiftUI
 import Testing
 import UIKit
 @testable import Portty
@@ -100,5 +101,42 @@ struct LaptopDesktopTests {
         #expect(row.hideButton.accessibilityLabel == "Show Keyboard")
         // Outside laptop mode the Phase 3 Hide key is unchanged.
         #expect(input.keyRow.hideButton.accessibilityLabel == "Hide Keyboard")
+    }
+
+    /// The rendered lower region: the slot takes the laptop key row (accessory dropped), follows `enabled`, and gives
+    /// the row back when the View Only message replaces it.
+    @Test func lowerRegionHostsTheKeyRowThenTheMessage() async throws {
+        let model = try await Self.model()
+        let input = DesktopKeyInput(model: model)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.addSubview(input)
+        let host = UIHostingController(rootView: LaptopDesktopLower(
+            input: input, content: .padAndKeyRow(enabled: false), messageHeight: 300))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let row = input.laptopKeyRow
+        #expect(await wait { row.superview is KeyRowSlotView && row.frame.height > 0 })
+        #expect(input.keyRowHostedDirectly)
+        #expect(input.inputAccessoryView == nil)
+        #expect(row.rowButtons.allSatisfy { !$0.isEnabled })
+
+        host.rootView = LaptopDesktopLower(input: input, content: .padAndKeyRow(enabled: true), messageHeight: 300)
+        #expect(await wait { row.rowButtons.allSatisfy(\.isEnabled) })
+
+        let text = "View Only is on. Switch to Control in Desktop Options to use the trackpad."
+        host.rootView = LaptopDesktopLower(input: input, content: .message(text), messageHeight: 300)
+        #expect(await wait { row.superview == nil && !input.keyRowHostedDirectly })
+        #expect(input.inputAccessoryView === input.keyRow)
+    }
+
+    private func wait(_ timeout: Duration = .seconds(5), until condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            if ContinuousClock.now > deadline { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
     }
 }
