@@ -247,6 +247,36 @@ final class DuoLaptopUITests: DuoUITestCase {
         finish("L11", problems)
     }
 
+    /// L12 (iPad, synthetic fold): a tap on the stage region sends nothing and explains once; a second tap inside the
+    /// page's 10 s throttle shows no toast.
+    func testL12_StageTapExplains() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptopDesktop()
+        guard probe.exists else { return finish("L12", problems) }
+        guard let fold = foldFrame() else { return finish("L12", problems + ["no duo.fold"]) }
+        let toast = element(labelContains: "Use the trackpad below to click.")
+        let s = stage.frame
+        // The web view spans stage, fold and pad: aim at the middle of the part above the fold.
+        let target = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: s.midX, dy: (s.minY + fold.minY) / 2))
+        let before = probeFrames.count
+        target.tap()
+        if !toast.waitForExistence(timeout: 3) { problems.append("no toast after the stage tap") }
+        shot("duo-l12-toast")
+        let toastFrame = toast.exists ? toast.frame : .zero
+        if toast.exists, !(toastFrame.maxY < fold.minY) { problems.append("toast \(toastFrame) not above the fold \(fold)") }
+        sleep(2)
+        let clicks = { self.probeFrames.dropFirst(before).filter { $0.hasPrefix("btn:") } }
+        if !clicks().isEmpty { problems.append("stage tap clicked: \(clicks())") }
+        // The toast lives 3 s; a tap after it went (still inside 10 s) must not bring it back.
+        if !waitForNonExistence(toast, timeout: 5) { problems.append("toast never went away") }
+        target.tap()
+        if toast.waitForExistence(timeout: 2) { problems.append("second toast within 10 s") }
+        if !clicks().isEmpty { problems.append("second stage tap clicked: \(clicks())") }
+        detail = "fold=\(fold) stage=\(s) toast=\(toastFrame) frames=\(probeFrames.dropFirst(before).joined(separator: " "))"
+        finish("L12", problems)
+    }
+
     /// Fresh launch with the synthetic fold and dry input, the toggle on, then Demo Mode's desktop Live in laptop mode.
     /// Touches nothing on the stage; the caller checks the probe ("dry input is off") before it does.
     private func enterLaptopDesktop() -> [String] {

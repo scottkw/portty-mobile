@@ -19,6 +19,7 @@ import {
   type TrackpadClock,
   type TrackpadIntent,
 } from '../upstream/touchTrackpad'
+import { BLOCKED_NOTICE_MS } from './chrome'
 import { createAbsoluteInput, type AbsoluteInput } from './penDirect'
 import type { Zoom } from './zoom'
 
@@ -144,6 +145,34 @@ export function attachPointerTrackpad(
   el.addEventListener('pointermove', onMove)
   el.addEventListener('pointerup', onUp)
   el.addEventListener('pointercancel', onCancel)
+}
+
+/** The stage's fingers in laptop layout (Phase 6 D-14, one input surface): zoom and pan only, never Mac input. A
+ * pointer-style gesture posts stageTap so native can point at the pad, at most once per 10 s, the page throttle chrome.ts
+ * uses for inputBlocked. */
+export function laptopStageIntent(zoom: Zoom, onIntent: (i: FingerIntent) => void, stageTap: () => void) {
+  let tappedAt = -Infinity
+  return (i: FingerIntent) => {
+    switch (i.kind) {
+      case 'pinch':
+      case 'pinchEnd':
+      case 'resetZoom':
+        // Local zoom, handled before any gate.
+        return onIntent(i)
+      case 'move':
+      case 'dragMove':
+      case 'scroll':
+        if (zoom.state.scale > MIN_ZOOM) zoom.pan(i.dx, i.dy)
+        return
+      case 'tap':
+      case 'doubleTap':
+      case 'longPress':
+      case 'twoFingerTap':
+        if (Date.now() - tappedAt < BLOCKED_NOTICE_MS) return
+        tappedAt = Date.now()
+        return stageTap()
+    }
+  }
 }
 
 /** A tap before the Mac's first pointer report waits this long for it, then is dropped (upstream CURSOR_WAIT_MS). */

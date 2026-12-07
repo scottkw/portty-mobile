@@ -45,16 +45,40 @@ const place = (el: HTMLElement, r: Rect) => {
   el.style.height = `${r.h}px`
 }
 
-function parseRect(v: unknown): Rect | null {
+/** Native's rounding may land a rect this far past the viewport edge. */
+const SLACK = 1
+
+/** A native rect (RESEARCH Security V5): finite numbers, non-negative, inside the viewport; null otherwise. */
+function parseRect(v: unknown, vw: number, vh: number): Rect | null {
   if (typeof v !== 'object' || v === null) return null
   const { x, y, w, h } = v as Record<string, unknown>
-  if (typeof x !== 'number' || typeof y !== 'number' || typeof w !== 'number' || typeof h !== 'number') return null
-  return { x, y, w, h }
+  const n = [x, y, w, h]
+  if (!n.every((k): k is number => typeof k === 'number' && Number.isFinite(k) && k >= 0)) return null
+  const r = { x: n[0], y: n[1], w: n[2], h: n[3] }
+  return r.x + r.w <= vw + SLACK && r.y + r.h <= vh + SLACK ? r : null
 }
 
+const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
+
 export function createLaptopLayout(deps: LaptopDeps): LaptopLayout {
-  const { video, doc, clock } = deps
+  const { video, doc, clock, win } = deps
   let on = false
+  let fold: Rect | null = null
+  // The last command: the web view may grow after native sent it, so a resize tries it again.
+  let last: Record<string, unknown> | null = null
+
+  // Registered before the stage's touch and Pencil adapters, so it runs first: in laptop layout the Pencil is ignored
+  // (relative pointer only), and a finger that starts in the fold band reaches nothing.
+  const guard = (e: PointerEvent) => {
+    if (!on) return
+    const foldTouch =
+      e.type === 'pointerdown' && e.pointerType === 'touch' && fold && inside(fold, e.clientX, e.clientY)
+    if (e.pointerType !== 'pen' && !foldTouch) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
+    video.addEventListener(type, guard as EventListener)
 
   // One pad for the page's life, attached once; layout changes only move it in and out of the page.
   const pad = doc.createElement('div')
@@ -95,6 +119,9 @@ export function createLaptopLayout(deps: LaptopDeps): LaptopLayout {
   }
   pad.addEventListener('pointerup', lift)
   pad.addEventListener('pointercancel', lift)
+  win.addEventListener('resize', () => {
+    if (last) apply(last)
+  })
 
   function off() {
     if (!on) return
@@ -112,16 +139,24 @@ export function createLaptopLayout(deps: LaptopDeps): LaptopLayout {
       return on
     },
     apply(m) {
-      if (m.on === false) return off()
-      if (m.on !== true) return
-      const stage = parseRect(m.stage)
-      const p = parseRect(m.pad)
-      if (!stage || !p) return
-      place(video, stage)
-      place(pad, p)
-      if (!pad.isConnected) doc.body.appendChild(pad)
-      if (!on) deps.release()
-      on = true
+      last = m
+      apply(m)
     },
+  }
+
+  function apply(m: Record<string, unknown>) {
+    if (m.on === false) return off()
+    if (m.on !== true) return
+    // An invalid command changes nothing: the previous layout stays.
+    const [stage, p, f] = [m.stage, m.pad, m.fold].map((r) => parseRect(r, win.innerWidth, win.innerHeight))
+    if (!stage || !p || !f) return
+    // shortcut: ripples and pinch centres use page coordinates, right while native puts the stage at the page's top
+    // left (it always does); offset them by stage.x/y if that ever changes.
+    fold = f
+    place(video, stage)
+    place(pad, p)
+    if (!pad.isConnected) doc.body.appendChild(pad)
+    if (!on) deps.release()
+    on = true
   }
 }

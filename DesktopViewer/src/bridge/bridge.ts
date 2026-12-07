@@ -21,6 +21,7 @@
  *   probe {secure,rtc,h264,frames} (only after init with debug),
  *   admission {state:"waiting"|"admitted"} (guest only: the connection's place at the Mac's Admit prompt),
  *   lease {state,name} (guest only: who holds the input lease; name only for other),
+ *   stageTap {} (laptop layout: a tap on the stage, which only zooms and pans; at most once per 10 s),
  *   inputProbe {s} (DEBUG dry input only: a name-free frame summary: move, rmove, btn:{b}:d|u, wheel, key:{code}:d|u,
  *   hb, release, text:{length}, unlock, paste; never text content)
  * Native to page, window.porttyBridge.receive(json):
@@ -32,6 +33,8 @@
  *   {v:1,t:"cmd",c:"surfaces"}  {v:1,t:"cmd",c:"select",kind:"display"|"window",id}
  *   {v:1,t:"cmd",c:"copyFromMac"}  {v:1,t:"cmd",c:"pasteToMac",text}  {v:1,t:"cmd",c:"fit"}
  *   {v:1,t:"cmd",c:"touchMode",mode:"trackpad"|"direct"}
+ *   {v:1,t:"cmd",c:"laptopLayout",on,stage?,pad?,fold?} (Phase 6 laptop mode: each rect {x,y,w,h} in page pixels; the
+ *   stage keeps zoom and pan only and the pad below the fold is the trackpad; an invalid rect leaves the layout as it was)
  *   {v:1,t:"cmd",c:"text",s,mods?}  {v:1,t:"cmd",c:"key",code,mods?}  {v:1,t:"cmd",c:"chord",codes} (the soft keyboard,
  *   key row and Send Keys; mods are the armed "ControlLeft"|"AltLeft"|"MetaLeft", codes are KeyboardEvent codes)
  *   {v:1,t:"cmd",c:"unlock",password} (the Unlock This Mac sheet: sent once on the data channel as 0x01 + UTF-8, never
@@ -108,6 +111,7 @@ export type PageMessage =
   | { t: 'event'; e: 'status'; d: { s: ClientStatus['kind']; reason?: GuestCloseReason } }
   | { t: 'event'; e: 'picture'; d: { on: boolean } }
   | { t: 'event'; e: 'needsPlay'; d: Record<string, never> }
+  | { t: 'event'; e: 'stageTap'; d: Record<string, never> }
   | { t: 'event'; e: 'state'; d: { s: DesktopState; locked: boolean } }
   | { t: 'event'; e: 'quality'; d: { slow: boolean } }
   | { t: 'event'; e: 'control'; d: { heldAtMac: boolean } }

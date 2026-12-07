@@ -490,6 +490,8 @@ final class DesktopSessionModel {
             zoomCount += 1
             zoomHUD = DesktopZoomHUD(
                 id: zoomCount, text: fit ? "Fit" : "\(scale.formatted(.number.precision(.fractionLength(1))))×")
+        case .stageTap:
+            showToast(DesktopPresentation.stageTapToast, seconds: 3)
         case .needsPlay:
             // The page's play() was refused; WebKit runs native's call into the page as a user gesture, so play now starts.
             post(ViewerOutbound.command(name: "play", json: "{}").encode())

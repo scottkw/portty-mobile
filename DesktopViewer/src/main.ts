@@ -8,7 +8,12 @@ import { createDemoClient, type DemoClient } from './demo/demoClient'
 import { LOCAL_NETWORK_MS, realClock, watchLocalNetwork } from './upstream/peerDesktop'
 import { attachMouseRouter, createStage } from './stage/stage'
 import { createChrome } from './stage/chrome'
-import { attachPointerTrackpad, createTrackpadInput, realClock as fingerClock } from './stage/pointerTrackpad'
+import {
+  attachPointerTrackpad,
+  createTrackpadInput,
+  laptopStageIntent,
+  realClock as fingerClock,
+} from './stage/pointerTrackpad'
 import { attachPenDirect, type TouchMode } from './stage/penDirect'
 import { createZoom } from './stage/zoom'
 import { createLaptopLayout } from './stage/laptopLayout'
@@ -97,7 +102,8 @@ const touch = createTrackpadInput({
   live: streaming,
   allowInput: (notify) => chrome.allowInput(notify),
   ripple: stage.ripple,
-  direct: () => touchMode === 'direct',
+  // Laptop layout leaves the stored Touch choice alone and applies it again when it ends.
+  direct: () => touchMode === 'direct' && !laptop.on,
   win: window,
   doc: document,
 })
@@ -110,8 +116,10 @@ const laptop = createLaptopLayout({
   win: window,
   doc: document,
 })
-const pen = attachPenDirect(stage.video, touch.abs, () => touchMode === 'direct', fingerClock)
-attachPointerTrackpad(stage.video, touch.onIntent, fingerClock, pen.penDown)
+const pen = attachPenDirect(stage.video, touch.abs, () => touchMode === 'direct' && !laptop.on, fingerClock)
+// In laptop layout the stage only zooms and pans; a tap there says to use the pad.
+const laptopStage = laptopStageIntent(zoom, touch.onIntent, () => fire({ t: 'event', e: 'stageTap', d: {} }))
+attachPointerTrackpad(stage.video, (i) => (laptop.on ? laptopStage(i) : touch.onIntent(i)), fingerClock, pen.penDown)
 // A mouse or trackpad pointer: always absolute, through the Mac viewer's own encoder (CONTEXT D-16). The one instance
 // also carries the hardware-key path's target (plan 04-11).
 const mouse = createMouseInput(stage.video, {

@@ -185,6 +185,8 @@ public enum ViewerEvent: Sendable, Equatable {
     case picture(Bool)
     /// The page's `play()` was refused; native answers with the play command.
     case needsPlay
+    /// Laptop layout: a pointer-style tap on the stage, which only zooms and pans (the page sends it at most once per 10 s).
+    case stageTap
     /// The Mac's state message. `locked` is the Mac viewer's reading: the message's locked flag, or the locked state.
     case state(DesktopMacState, locked: Bool)
     /// The Mac's unlock progress (own-account viewers only), or the page's own error when it could not send.
@@ -291,6 +293,8 @@ public enum ViewerEvent: Sendable, Equatable {
             return .lease(GuestLease(state: state, name: DesktopBarAvailability.cleanName(holder)))
         case "needsPlay":
             return .needsPlay
+        case "stageTap":
+            return .stageTap
         case "state":
             guard let kind = fields["s"] as? String else { throw .malformed }
             let state = DesktopMacState(kind: kind)
