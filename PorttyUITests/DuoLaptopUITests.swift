@@ -222,7 +222,10 @@ final class DuoLaptopUITests: DuoUITestCase {
         // animation are transformed, so read the fold and the terminal only once each has settled.
         if let fold = settledFoldFrame() {
             let term = settledFrame(terminal("shell").firstMatch)
+            let width = app.windows.firstMatch.frame.width
             if !(term.minX > fold.maxX) { problems.append("terminal \(term) not on the trailing page of \(fold)") }
+            // 06-03 F4 measured the book terminal at x 496.7, width 454.3: running past the window is an overflow.
+            if term.maxX > width + 1 { problems.append("terminal \(term) runs past the window edge \(width)") }
             detail = "terminal=\(term) fold=\(fold)"
         } else {
             problems.append("fold never settled: \(foldFrame().map { "\($0)" } ?? "none")")
