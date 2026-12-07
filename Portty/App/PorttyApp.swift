@@ -57,6 +57,15 @@ struct PorttyApp: App {
         #endif
     }
 
+    /// DIAGNOSTICS only: `-duo-probe` makes the iPhone Duo probe the window content (scripts/duo-probe.sh).
+    private static let duoProbe: Bool = {
+        #if DIAGNOSTICS
+        ProcessInfo.processInfo.arguments.contains("-duo-probe")
+        #else
+        false
+        #endif
+    }()
+
     #if DEBUG
     private static func resetLocalState() {
         try? FileManager.default.removeItem(at: HostCacheFile.defaultURL)
@@ -73,7 +82,11 @@ struct PorttyApp: App {
         // live in its WorkspaceRoot.
         WindowGroup(for: WindowValue.self) { $value in
             Group {
-                if let demo = demoMode.directory {
+                if Self.duoProbe {
+                    #if DIAGNOSTICS
+                    DuoProbeView()
+                    #endif
+                } else if let demo = demoMode.directory {
                     // Demo surfaces never reach the scene value, so no launch restores one (Demo Mode always starts off).
                     WorkspaceRoot(window: .constant(WindowValue(id: value.id, surface: nil)), directory: demo)
                         .transition(.opacity)

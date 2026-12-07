@@ -43,6 +43,9 @@ struct DiagnosticsView: View {
                     // Fresh-install finding 7: with no name every row fails, so say so instead.
                     if hostIsEmpty { Text("Enter your Mac's MagicDNS name above to run the checks.") }
                 }
+                Section("Layout") {
+                    NavigationLink("iPhone Duo Probe") { DuoProbeView() }
+                }
                 Section("Probe error shape (row E)") {
                     ErrorShapeSection(model: model)
                 }
