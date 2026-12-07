@@ -110,7 +110,142 @@ final class DuoLaptopUITests: DuoUITestCase {
         finish("L4", problems)
     }
 
+    /// L5 (iPad): toggle off mid-session gives the standard layout with Find back in the nav bar and the session Live;
+    /// toggle on again gives the same laptop layout with every control once (DUO-05 idempotency).
+    func testL5_ToggleOnOffOnIsIdempotent() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptop()
+        let first = laptopProblems()
+        problems += first.map { "first entry: \($0)" }
+        let firstControls = controls.frame
+        setToggleInSettings(false)
+        if !waitFor(5, { self.arrangementMode() == "standard" }) { problems.append("off: arrangement \(arrangementMode())") }
+        if controls.exists { problems.append("off: laptop.controls still shown") }
+        if !app.navigationBars.buttons["Find in Scrollback"].firstMatch.exists { problems.append("off: Find not in the nav bar") }
+        if findButtons.count != 1 { problems.append("off: \(findButtons.count) Find buttons") }
+        if !element(labelContains: "· Live").exists { problems.append("off: not Live") }
+        setToggleInSettings(true)
+        if !waitFor(5, { self.arrangementMode() == "laptop" }) { problems.append("on again: arrangement \(arrangementMode())") }
+        problems += laptopProblems().map { "on again: \($0)" }
+        let escapes = app.buttons.matching(identifier: "keybar.escape").count
+        let rows = app.descendants(matching: .any).matching(identifier: "laptop.controls").count
+        if escapes != 1 || rows != 1 { problems.append("on again: \(escapes) Escape keys, \(rows) control rows") }
+        if controls.frame != firstControls { problems.append("controls moved \(firstControls) -> \(controls.frame)") }
+        if !element(labelContains: "· Live").exists { problems.append("on again: not Live") }
+        shot("duo-l5-on-off-on")
+        finish("L5", problems)
+    }
+
+    /// L6 (iPad): with the toggle off, a horizontal fold and a session open, the terminal stays above the fold band
+    /// (UI-SPEC U-06 planner default) and no controls row shows.
+    func testL6_ToggleOffConfinesAboveFold() throws {
+        guard isPad else { throw XCTSkip("iPad only") }
+        var problems = enterLaptop()
+        setToggleInSettings(false)
+        if !waitFor(5, { self.arrangementMode() == "standard" }) { problems.append("arrangement \(arrangementMode())") }
+        let term = terminal("shell").firstMatch.frame
+        if let fold = foldFrame() {
+            if !(term.maxY < fold.minY) { problems.append("terminal \(term) not above the fold \(fold)") }
+            detail = "terminal=\(term) fold=\(fold)"
+        } else {
+            problems.append("no duo.fold")
+        }
+        if controls.exists { problems.append("laptop.controls shown with the toggle off") }
+        shot("duo-l6-off-confined")
+        finish("L6", problems)
+    }
+
+    /// L8 (Duo, real laptop pose): the L1 assertions on the real fold, then Show Keyboard and the observed keyboard
+    /// frame against the fold (D-15). Fails only if the terminal or key bar is hidden under the keyboard.
+    func testL8_DuoLaptopTerminal() throws {
+        guard isDuo else { throw XCTSkip("iPhone Duo only") }
+        var problems = duoLaptopSetup()
+        try requirePose("laptop") { $0.division == "horizontal" }
+        if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
+        problems += laptopProblems()
+        shot("duo-l8-laptop")
+        let fold = foldFrame() ?? .zero
+        if let show = [controls.buttons["Show Keyboard"], app.buttons["Show Keyboard"].firstMatch].first(where: \.exists) {
+            show.tap()
+        }
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.waitForExistence(timeout: 5) {
+            sleep(1)
+            let kb = keyboard.frame, key = esc.frame, term = terminal("shell").firstMatch.frame
+            if esc.exists, key.maxY > kb.minY { problems.append("key bar \(key) under the keyboard \(kb)") }
+            if term.maxY > kb.minY { problems.append("terminal \(term) under the keyboard \(kb)") }
+            detail += " keyboard=\(kb) fold=\(fold) row=\(controls.exists ? "shown" : "in nav bar")"
+            shot("duo-l8-keyboard")
+        } else {
+            detail += " no software keyboard (Hardware Keyboard Simulation on)"
+        }
+        finish("L8", problems)
+    }
+
+    /// L9 (Duo): from laptop mode to flat open: standard at once, Find back in the nav bar, Live, keyboard state kept.
+    func testL9_DuoLaptopToFlat() throws {
+        guard isDuo else { throw XCTSkip("iPhone Duo only") }
+        var problems = duoLaptopSetup()
+        try requirePose("laptop") { $0.division == "horizontal" }
+        if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("never laptop: \(arrangementMode())") }
+        let keyboardBefore = app.keyboards.firstMatch.exists
+        try requirePose("open") { $0.division == "inactive" }
+        if !waitFor(3, { self.arrangementMode() == "standard" }) { problems.append("arrangement \(arrangementMode())") }
+        if !app.navigationBars.buttons["Find in Scrollback"].firstMatch.waitForExistence(timeout: 3) {
+            problems.append("Find not in the nav bar")
+        }
+        if !element(labelContains: "· Live").exists { problems.append("not Live") }
+        if app.keyboards.firstMatch.exists != keyboardBefore { problems.append("keyboard \(keyboardBefore) -> \(!keyboardBefore)") }
+        shot("duo-l9-flat")
+        detail = "keyboard kept=\(keyboardBefore)"
+        finish("L9", problems)
+    }
+
+    /// L10 (Duo): from laptop mode to book: the book arrangement with the terminal on the trailing page.
+    func testL10_DuoLaptopToBook() throws {
+        guard isDuo else { throw XCTSkip("iPhone Duo only") }
+        var problems = duoLaptopSetup()
+        try requirePose("laptop") { $0.division == "horizontal" }
+        try requirePose("book") { $0.division == "vertical" }
+        if !waitFor(5, { self.arrangementMode() == "book" }) { problems.append("arrangement \(arrangementMode())") }
+        let term = terminal("shell").firstMatch.frame
+        if let fold = foldFrame() {
+            if !(term.minX > fold.maxX) { problems.append("terminal \(term) not on the trailing page of \(fold)") }
+            detail = "terminal=\(term) fold=\(fold)"
+        }
+        if controls.exists { problems.append("laptop.controls in book") }
+        shot("duo-l10-book")
+        finish("L10", problems)
+    }
+
     // MARK: Helpers
+
+    /// The Duo rows' start: the toggle on in Settings (the Duo reports a hinge), studio added, "shell" Live.
+    private func duoLaptopSetup() -> [String] {
+        launch(reset: true, extra: ["-uitest-scripted"])
+        var problems: [String] = []
+        openSettings()
+        if !toggle.waitForExistence(timeout: 5) || !setToggle(true) { problems.append("toggle did not turn on") }
+        closeSettings()
+        addStudio()
+        openShell()
+        return problems
+    }
+
+    /// Settings from a session: laptop mode shows the detail alone, so the sidebar (with the gear) comes back first.
+    private func setToggleInSettings(_ on: Bool) {
+        let gear = app.navigationBars["Macs"].buttons["Settings"]
+        if !gear.exists {
+            let sidebar = app.buttons.matching(NSPredicate(
+                format: "identifier == 'ToggleSidebar' OR label IN {'Show Sidebar'}")).firstMatch
+            XCTAssertTrue(sidebar.waitForExistence(timeout: 5), "no Show Sidebar")
+            // A coordinate tap: iOS 26 glass toolbar buttons give no hit point (isHittable false).
+            sidebar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        openSettings()
+        if !setToggle(on) { XCTFail("toggle did not turn \(on ? "on" : "off")") }
+        closeSettings()
+    }
 
     private var header: XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label ==[c] 'iPhone Duo'")).firstMatch

@@ -264,13 +264,15 @@ struct DuoContinuityTests {
         #expect(await wait { terminal.isFirstResponder })
         posture.update(Self.reading(hosted.window.bounds.size, folded: true))
         let split = try #require(Self.split(hosted.window.rootViewController))
+        // On this narrow host window the system may already show the detail alone; leaving must restore it as it was.
+        let before = split.displayMode
 
         var frames: [CGRect] = []
         for on in [true, false, true] {
             laptop.set(on)
             #expect(await wait(.seconds(5)) { posture.surfaceMode == (on ? .laptop : .standard) })
             // Laptop shows the detail column alone (U-11) and hosts the laptop key bar instead of the accessory.
-            #expect(await wait(.seconds(5)) { (split.displayMode == .secondaryOnly) == on })
+            #expect(await wait(.seconds(5)) { split.displayMode == (on ? .secondaryOnly : before) })
             #expect(await wait(.seconds(5)) { terminal.keyBarHostedDirectly == on })
             try await Task.sleep(for: .milliseconds(300))
             #expect(terminal.isFirstResponder)

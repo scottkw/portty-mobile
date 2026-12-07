@@ -18,6 +18,8 @@ struct WorkspaceRoot: View {
     @State private var sidebarEdge: CGFloat = 0
     @State private var bookSidebarWidth: CGFloat?
     @State private var bookCheckPending = false
+    /// Laptop mode (UI-SPEC U-11): the visibility before the detail column was shown alone.
+    @State private var columnsBeforeLaptop: NavigationSplitViewVisibility?
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(DemoMode.self) private var demoMode: DemoMode?
@@ -116,6 +118,7 @@ struct WorkspaceRoot: View {
             #endif
         }
         .onChange(of: posture.rootArrangement.mode == .book) { _, book in bookChanged(book) }
+        .onChange(of: posture.surfaceMode == .laptop) { _, laptop in laptopChanged(laptop) }
         .onChange(of: workspace.surface) { _, surface in
             if window.surface != surface { window.surface = surface }
         }
@@ -255,6 +258,23 @@ struct WorkspaceRoot: View {
             bookSidebarWidth = nil
             if let before = columnsBeforeBook { columns = before }
             columnsBeforeBook = nil
+        }
+    }
+
+    /// Entering laptop mode shows the detail column alone; leaving it restores what the user had. Showing the sidebar
+    /// from laptop mode flickers the mode out and back within a few milliseconds (the detail is laid out again), so a
+    /// leave counts only once the mode stays out, and a return while still remembered collapses nothing.
+    private func laptopChanged(_ laptop: Bool) {
+        if laptop {
+            guard columnsBeforeLaptop == nil else { return }
+            columnsBeforeLaptop = columns
+            columns = .detailOnly
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                guard posture.surfaceMode != .laptop, let before = columnsBeforeLaptop else { return }
+                columns = before
+                columnsBeforeLaptop = nil
+            }
         }
     }
 
