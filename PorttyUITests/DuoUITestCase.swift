@@ -225,10 +225,11 @@ class DuoUITestCase: PorttyUITestCase {
         closeSettings()
         tapWhenReady(app.buttons["Try Demo Mode"])
         tapWhenReady(app.buttons["Desktop, demo-studio"].firstMatch, timeout: 20)
-        let status = element("desktop.status").firstMatch
-        if !waitFor(15, { status.exists && status.label == "Desktop · Live" }) {
-            problems.append("desktop never Live: \(status.exists ? status.label : "no status")")
-        }
+        // Vertical bars (the Duo's inner display in landscape) drop the principal that holds desktop.status; the stage's
+        // value is the same status word.
+        let status = element("desktop.status").firstMatch, stage = element("desktop.stage").firstMatch
+        let line = { status.exists ? status.label : stage.exists ? "Desktop · \(stage.value as? String ?? "")" : "no status" }
+        if !waitFor(15, { line() == "Desktop · Live" }) { problems.append("desktop never Live: \(line())") }
         guard probe.waitForExistence(timeout: 5) else { return problems + ["dry input is off"] }
         // The real Duo rows ask for the pose afterwards.
         if fold, !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
