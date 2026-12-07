@@ -18,7 +18,8 @@
 #       webTerminalURL) appear only inside `#if DEBUG` blocks under Portty/Diagnostics/
 #   (e) Portty/Desktop/ViewerWebView.swift loads the bundled page: it has loadHTMLString( and PorttyViewer, and no .load(
 #   (f) no Release build configuration in Portty.xcodeproj/project.pbxproj lists DEBUG in
-#       SWIFT_ACTIVE_COMPILATION_CONDITIONS (read only)
+#       SWIFT_ACTIVE_COMPILATION_CONDITIONS, and no AppStore configuration (the App Review build, CONTEXT D-01) lists
+#       DEBUG or DIAGNOSTICS there (read only; DIAGNOSTICS stays legal in Release, the internal TestFlight build)
 # Comments count as matches on purpose: the rule is about the whole file.
 # Usage: scripts/check-backend-boundary.sh [--root DIR]
 set -euo pipefail
@@ -37,7 +38,8 @@ VIEWER_WEB="Portty/Desktop/ViewerWebView.swift"
 # Directories that do not exist under --root are skipped.
 DIRS=()
 for d in Portty PorttyKit/Sources PorttyShare; do [ -d "$ROOT/$d" ] && DIRS+=("$d"); done
-[ ${#DIRS[@]} -gt 0 ] || { echo "BOUNDARY OK"; exit 0; }
+# A fixture with no Swift directories still gets check (f) on its project file; scanning "." finds nothing there.
+[ ${#DIRS[@]} -gt 0 ] || DIRS=(.)
 
 FAIL=0
 # scan <label> <regex> <allowed-relative-paths-separated-by-|-or-empty> <dir>...
@@ -109,9 +111,16 @@ if [ -f "$ROOT/$VIEWER_WEB" ]; then
 fi
 # (f)
 PBX="Portty.xcodeproj/project.pbxproj"
-[ -f "$ROOT/$PBX" ] && fail "DEBUG in a Release build configuration" "$(awk -v f="$PBX" '
-  /\/\* Release \*\/ = \{/ { rel = 1 } /\/\* Debug \*\/ = \{/ { rel = 0 }
-  rel && /SWIFT_ACTIVE_COMPILATION_CONDITIONS/ && /(^|[^A-Za-z_])DEBUG([^A-Za-z_]|$)/ { print f ":" NR ": " $0 }' "$ROOT/$PBX")"
+cond_scan() { # cond_scan <mode> <regex>: SWIFT_ACTIVE_COMPILATION_CONDITIONS lines of <mode> blocks that match <regex>
+  awk -v f="$PBX" -v want="$1" -v re="$2" '
+    /\/\* Release \*\/ = \{/ { m = "Release" } /\/\* AppStore \*\/ = \{/ { m = "AppStore" } /\/\* Debug \*\/ = \{/ { m = "" }
+    /^\t\t\};/ { m = "" }
+    m == want && /SWIFT_ACTIVE_COMPILATION_CONDITIONS/ && $0 ~ re { print f ":" NR ": " $0 }' "$ROOT/$PBX"
+}
+if [ -f "$ROOT/$PBX" ]; then
+  fail "DEBUG in a Release build configuration" "$(cond_scan Release '(^|[^A-Za-z_])DEBUG([^A-Za-z_]|$)')"
+  fail "DEBUG or DIAGNOSTICS in an AppStore build configuration" "$(cond_scan AppStore '(^|[^A-Za-z_])(DEBUG|DIAGNOSTICS)([^A-Za-z_]|$)')"
+fi
 
 [ "$FAIL" -eq 0 ] || exit 1
 echo "BOUNDARY OK"
