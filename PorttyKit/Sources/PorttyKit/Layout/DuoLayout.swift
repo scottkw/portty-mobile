@@ -112,6 +112,8 @@ public enum DuoLayout {
     public static let minimumUpper: CGFloat = 120
     public static let minimumLowerTerminal: CGFloat = 120
     public static let minimumLowerDesktop: CGFloat = 188
+    /// A book page narrower than this is no page: the fold is treated as absent (a stale or edge frame).
+    public static let minimumPage: CGFloat = 120
 
     public static func foldAxis(_ input: DuoInput) -> DuoFoldAxis {
         classify(input, sane(input.regions)).axis
@@ -146,6 +148,8 @@ public enum DuoLayout {
             } else {
                 content = left.width > right.width ? left : right
             }
+            // A stale frame or a fold across most of the container: never shrink the surface to nothing.
+            guard content.width >= minimumPage else { break }
             return DuoArrangement(mode: .book, content: content, fold: fold, keepOut: keepOut)
         case .horizontal:
             guard let fold else { break }
@@ -155,6 +159,8 @@ public enum DuoLayout {
             guard input.surface == .terminal || input.surface == .desktop else {
                 return DuoArrangement(mode: .standard, content: c, fold: fold, keepOut: keepOut)
             }
+            // A stale frame at the top edge: keep the whole container rather than a surface 0 points high.
+            guard upper.height >= minimumUpper else { break }
             let minimumLower = input.surface == .desktop ? minimumLowerDesktop : minimumLowerTerminal
             if input.laptopModeEnabled, input.horizontal == .regular,
                upper.height >= minimumUpper, lower.height >= minimumLower {

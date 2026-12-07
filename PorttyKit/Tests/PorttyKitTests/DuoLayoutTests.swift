@@ -215,6 +215,19 @@ struct DuoLayoutTests {
         #expect(centred.content.minX > Self.verticalFold.maxX)
     }
 
+    /// WR-01: a fold that would leave the surface (almost) nothing is treated as no fold, never a 0-point surface.
+    @Test(arguments: [DuoSurface.terminal, .desktop, .placeholder])
+    func edgeFoldNeverLeavesAnEmptySurface(surface: DuoSurface) {
+        let top = CGRect(x: 0, y: 0, width: 900, height: 40)
+        // Spans the height and leaves pages of 0 and 49 points.
+        let wideBook = CGRect(x: 0, y: 0, width: 850, height: 600)
+        for (fold, laptop) in [(top, false), (top, true), (wideBook, false)] {
+            let arrangement = DuoLayout.arrangement(Self.input([Self.division(fold)], laptop: laptop, surface: surface))
+            #expect(arrangement.mode == .standard)
+            #expect(arrangement.content == Self.box)
+        }
+    }
+
     @Test(arguments: [DuoSurface.none, .terminal, .desktop])
     func shuffledSameArrangement(surface: DuoSurface) {
         let regions = [
