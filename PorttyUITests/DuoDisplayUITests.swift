@@ -241,8 +241,8 @@ final class DuoDisplayUITests: DuoUITestCase {
         return offered
     }
 
-    /// addTypedMac for the Duo: its outer display draws bars vertically (the + is not in the Macs bar) and is short
-    /// (the keyboard hides the sheet's Add Mac button, so the field's own submit adds it).
+    /// addTypedMac for the Duo: its outer display draws bars vertically (the + is not in the Macs bar), and in every
+    /// pose the keyboard can hide the sheet's Add Mac button, so the field's own submit adds it.
     private func addMac(_ name: String, session: String) {
         let menu = app.buttons["Add"].firstMatch, plain = app.buttons["Add Mac"].firstMatch
         let deadline = Date().addingTimeInterval(10)
@@ -261,10 +261,12 @@ final class DuoDisplayUITests: DuoUITestCase {
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Type a Mac name")).firstMatch)
         let field = app.textFields.firstMatch
         tapWhenReady(field)
-        field.typeText(name)
-        let add = app.collectionViews.buttons["Add Mac"].firstMatch
-        if add.exists && add.isHittable { add.tap() } else { field.typeText("\n") }
-        XCTAssertTrue(sessionRow(session).waitForExistence(timeout: 30), "\(session) never listed")
+        // Return runs the same add as the sheet's Add Mac button. That button can sit under the soft keyboard (open
+        // pose: 472 vs keyboard top 442) while XCUITest still calls it hittable, so a tap lands on the keyboard.
+        field.typeText(name + "\n")
+        let listed = sessionRow(session).waitForExistence(timeout: 30)
+        if !listed { print(app.debugDescription) }  // the script redacts names from the log
+        XCTAssertTrue(listed, "\(session) never listed")
     }
 
     /// regular means the sidebar, compact means the stack (the laptop pose may collapse the sidebar, U-11).
