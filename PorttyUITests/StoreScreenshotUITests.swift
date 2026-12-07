@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Plan 07-03 (STORE-05): the App Store screenshots, captured in Demo Mode only (no Mac, no tailnet, no network).
@@ -5,7 +6,7 @@ import XCTest
 /// names that must never appear on screen). Each scene starts from a clean launch (`-uitest-reset`, so the app lock is
 /// off) and enters Demo Mode through the real Try Demo Mode button. No scene opens Settings.
 @MainActor
-final class StoreScreenshotUITests: PorttyUITestCase {
+final class StoreScreenshotUITests: DuoUITestCase {
     override func tearDown() {
         if isPad { XCUIDevice.shared.orientation = .portrait }
     }
@@ -26,12 +27,18 @@ final class StoreScreenshotUITests: PorttyUITestCase {
         XCTAssertTrue(terminal(session).waitForExistence(timeout: 20), "terminal missing")
         XCTAssertTrue(element(labelContains: "· Live").waitForExistence(timeout: 20), "never Live")
         sleep(2)  // past the replay grace
+        // The iPad and the Duo raise their software keyboard for a writable session and it would cover half the shot; the phone
+        // keeps only the key bar, which is a feature worth showing.
+        if isPad || isDuo, app.buttons["Hide Keyboard"].exists {
+            app.buttons["Hide Keyboard"].firstMatch.tap()
+            sleep(1)
+        }
     }
 
     private func openDesktop() {
         tapWhenReady(app.buttons["Desktop, demo-studio"].firstMatch, timeout: 20)
         let status = element("desktop.status")
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(45)  // the first web view of a run can take a while
         while !(status.exists && status.label == "Desktop · Live"), Date() < deadline { usleep(250_000) }
         XCTAssertTrue(status.exists && status.label == "Desktop · Live", "demo desktop never Live")
         sleep(3)  // the page draws the demo desktop after the status flips
@@ -50,7 +57,15 @@ final class StoreScreenshotUITests: PorttyUITestCase {
         }
         let dir = env("PORTTY_UI_SHOTS")
         XCTAssertFalse(dir.isEmpty, "PORTTY_UI_SHOTS not set")
-        let data = XCUIScreen.main.screenshot().pngRepresentation
+        // The raw capture of a landscape screen is a portrait pixel buffer plus an EXIF orientation tag; viewers that
+        // ignore the tag would show it sideways. Draw it upright (opaque, so no alpha either) before saving.
+        let shot = XCUIScreen.main.screenshot().image
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = shot.scale
+        format.opaque = true
+        let data = UIGraphicsImageRenderer(size: shot.size, format: format).pngData { _ in
+            shot.draw(in: CGRect(origin: .zero, size: shot.size))
+        }
         XCTAssertNoThrow(try data.write(to: URL(fileURLWithPath: dir).appending(path: "\(name).png")))
     }
 
@@ -62,32 +77,33 @@ final class StoreScreenshotUITests: PorttyUITestCase {
     // MARK: iPhone (portrait)
 
     func testS01_DemoHostList() throws {
-        guard !isPad else { throw XCTSkip("iPhone only") }
+        guard !isPad, !isDuo else { throw XCTSkip("iPhone only") }
         enterDemo()
         scene("S01", "01-host-list")
     }
 
     func testS02_DemoBuildSession() throws {
-        guard !isPad else { throw XCTSkip("iPhone only") }
+        guard !isPad, !isDuo else { throw XCTSkip("iPhone only") }
         enterDemo()
         openSession("build")
         scene("S02", "02-terminal-build")
     }
 
     func testS03_DemoDesktop() throws {
-        guard !isPad else { throw XCTSkip("iPhone only") }
+        guard !isPad, !isDuo else { throw XCTSkip("iPhone only") }
         enterDemo()
         openDesktop()
         scene("S03", "03-desktop")
     }
 
-    func testS04_DemoShellSession() throws {
-        guard !isPad else { throw XCTSkip("iPhone only") }
+    /// The server session: short lines that fit the phone's width (the shell's opening line is wider than 80 columns
+    /// of a phone screen and would show clipped).
+    func testS04_DemoServerSession() throws {
+        guard !isPad, !isDuo else { throw XCTSkip("iPhone only") }
         enterDemo()
-        openSession("shell")
-        typeInTerminal("help\n")
-        sleep(1)
-        scene("S04", "04-terminal-shell")
+        openSession("server")
+        sleep(4)  // a few live lines after the opening log
+        scene("S04", "04-terminal-server")
     }
 
     // MARK: iPad (landscape, sidebar beside the detail)
@@ -111,5 +127,40 @@ final class StoreScreenshotUITests: PorttyUITestCase {
         enterDemo()
         openSession("server")
         scene("S13", "13-sidebar-server")
+    }
+
+    // MARK: iPhone Duo (Simulator only; run through `UI_NO_MAC=1 UI_POSE_SECS=180 scripts/ui-sim.sh duo`, then
+    // `scripts/store-shots.sh duo-import`). Standard (closed, outer display) and flat-open (inner display) layouts
+    // only, never laptop mode. XCUITest cannot move the hinge: a scene that needs a pose asks for it through
+    // requirePose, which writes a POSE-REQUEST line for whoever sets the pose in the Simulator.
+
+    /// The window is the whole display: about 466 pt wide on the outer display, 669 or 951 pt on the inner one.
+    private func duoPose(_ name: String, inner: Bool) throws {
+        try requirePose(name) { inner ? $0.window.width >= 600 : $0.window.width < 500 }
+        sleep(2)  // the layout settles after a posture change
+    }
+
+    func testS21_DuoOuterTerminal() throws {
+        guard isDuo else { throw XCTSkip("iPhone Duo only") }
+        enterDemo()
+        try duoPose("closed", inner: false)
+        openSession("build")
+        scene("S21", "store-shots-duo-outer-21-terminal")
+    }
+
+    func testS22_DuoInnerSplit() throws {
+        guard isDuo else { throw XCTSkip("iPhone Duo only") }
+        enterDemo()
+        try duoPose("open-turned", inner: true)
+        openSession("build")
+        scene("S22", "store-shots-duo-inner-22-split")
+    }
+
+    func testS23_DuoInnerDesktop() throws {
+        guard isDuo else { throw XCTSkip("iPhone Duo only") }
+        enterDemo()
+        try duoPose("open-turned", inner: true)
+        openDesktop()
+        scene("S23", "store-shots-duo-inner-23-desktop")
     }
 }

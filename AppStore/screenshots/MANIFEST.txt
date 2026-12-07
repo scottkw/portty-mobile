@@ -6,4 +6,11 @@
 #   iphone-6.1 (iPhone 17, Dynamic Island medium): 1206x2622 or 1179x2556 portrait, 2622x1206 or 2556x1179 landscape. Delivered: 1206x2622.
 #   ipad-13 (iPad Pro 13-inch M5): 2064x2752 or 2048x2732 portrait, 2752x2064 or 2732x2048 landscape.
 #   duo-outer: 1398x2034 portrait, 2034x1398 landscape.   duo-inner: 2007x2853 portrait, 2853x2007 landscape.
-01-host-list.jpg | iphone-6.1 | 1206x2622 | alpha no | 85dffd7e88756d6b29c316f3e5446ddf58df6527832d1316ba932185a5e3d02f | reviewed: demo only, no personal name, no Diagnostics, light
+21-terminal.jpg | duo-outer | 1398x2034 | alpha no | b284485912753cce054801410e5c53622b4a17bec2de2107a726a607b518fd39 | reviewed: demo only, no personal name, no Diagnostics, light; standard closed layout, outer display, no laptop mode
+11-sidebar-terminal.jpg | ipad-13 | 2752x2064 | alpha no | 70614f74a6e05508e7cc54a557590668f26eb9265c35d81567f604a1af5760f7 | reviewed: demo only, no personal name, no Diagnostics, light; iPad status bar shows the real date
+12-sidebar-desktop.jpg | ipad-13 | 2752x2064 | alpha no | 700675251c9dc1c0a9928bf0c0f76baf59fabc93601fc5e9bbd3db1b9c6e3815 | reviewed: demo only, no personal name, no Diagnostics, light; the demo desktop menu bar shows the Simulator host wall-clock time (no timezone); iPad status bar shows the real date
+13-sidebar-server.jpg | ipad-13 | 2752x2064 | alpha no | c4b538cdc8915a050b8d09bdbff30b7d6794921ca14740c3ed5ecf83a8292291 | reviewed: demo only, no personal name, no Diagnostics, light; iPad status bar shows the real date
+01-host-list.jpg | iphone-6.1 | 1206x2622 | alpha no | e8f826e2a3f8fad85c9878befcd606085d47921fd672e5bb15165c6d75080dd4 | reviewed: demo only, no personal name, no Diagnostics, light
+02-terminal-build.jpg | iphone-6.1 | 1206x2622 | alpha no | 40d26e38e445dd8102f2d687cfa1b31f3c9931b66ad5cb6241fe05a236da8eb7 | reviewed: demo only, no personal name, no Diagnostics, light
+03-desktop.jpg | iphone-6.1 | 1206x2622 | alpha no | 1e48ab28bea68bd70012406fedaac28d4f6f53c40a8f537732b6a54a78b0ff6e | reviewed: demo only, no personal name, no Diagnostics, light; the demo desktop menu bar shows the Simulator host wall-clock time (no timezone)
+04-terminal-server.jpg | iphone-6.1 | 1206x2622 | alpha no | a73413326c6e1bc2989299817b6beb520bc71511fce8c908141857745f6f6187 | reviewed: demo only, no personal name, no Diagnostics, light
