@@ -177,7 +177,8 @@ final class DuoLaptopUITests: DuoUITestCase {
             if !esc.exists { problems.append("keyboard up: no laptop key bar") }
             if esc.exists, key.maxY > kb.minY { problems.append("key bar \(key) under the keyboard \(kb)") }
             if term.maxY > kb.minY { problems.append("terminal \(term) under the keyboard \(kb)") }
-            detail += " keyboard=\(kb) fold=\(fold) row=\(controls.exists ? "shown" : "in nav bar")"
+            // The frames above detail are from before the keyboard; these are with it up.
+            detail += " keyboard=\(kb) esc up=\(key) terminal up=\(term) fold=\(fold) row=\(controls.exists ? "shown" : "in nav bar")"
             shot("duo-l8-keyboard")
         } else {
             detail += " no software keyboard (Hardware Keyboard Simulation on)"
