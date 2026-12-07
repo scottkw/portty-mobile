@@ -164,7 +164,7 @@ final class DuoLaptopUITests: DuoUITestCase {
         if !waitFor(10, { self.arrangementMode() == "laptop" }) { problems.append("arrangement \(arrangementMode())") }
         problems += laptopProblems()
         shot("duo-l8-laptop")
-        let fold = foldFrame() ?? .zero
+        let fold = settledFoldFrame() ?? .zero
         if let show = [controls.buttons["Show Keyboard"], app.buttons["Show Keyboard"].firstMatch].first(where: \.exists) {
             show.tap()
         }
@@ -219,13 +219,13 @@ final class DuoLaptopUITests: DuoUITestCase {
         try requirePose("book") { $0.division == "vertical" }
         if !waitFor(5, { self.arrangementMode() == "book" }) { problems.append("arrangement \(arrangementMode())") }
         // The mode flips as the window starts to rotate and the list column slides back: frames read during that
-        // animation are transformed (06-06 run: 635 wide in a 951-point window), so wait for the settled frame.
-        let shell = terminal("shell").firstMatch
-        if let fold = foldFrame() {
-            let width = app.windows.firstMatch.frame.width
-            let settled = waitFor(5) { let f = shell.frame; return f.minX > fold.maxX && f.maxX <= width + 1 }
-            if !settled { problems.append("terminal \(shell.frame) not on the trailing page of \(fold)") }
-            detail = "terminal=\(shell.frame) fold=\(fold)"
+        // animation are transformed, so read the fold and the terminal only once each has settled.
+        if let fold = settledFoldFrame() {
+            let term = settledFrame(terminal("shell").firstMatch)
+            if !(term.minX > fold.maxX) { problems.append("terminal \(term) not on the trailing page of \(fold)") }
+            detail = "terminal=\(term) fold=\(fold)"
+        } else {
+            problems.append("fold never settled: \(foldFrame().map { "\($0)" } ?? "none")")
         }
         if controls.exists { problems.append("laptop.controls in book") }
         shot("duo-l10-book")
@@ -414,7 +414,7 @@ final class DuoLaptopUITests: DuoUITestCase {
     /// The L1 geometry: terminal above the fold, controls row and key bar below it inside laptop.lower, Find once.
     private func laptopProblems() -> [String] {
         var problems: [String] = []
-        guard let fold = foldFrame() else { return ["no duo.fold"] }
+        guard let fold = settledFoldFrame() else { return ["fold never settled: \(foldFrame().map { "\($0)" } ?? "none")"] }
         let terminal = terminal("shell").firstMatch
         for (what, e) in [("laptop.lower", lower), ("laptop.controls", controls), ("keybar.escape", esc), ("terminal", terminal)]
         where !e.waitForExistence(timeout: 5) {
@@ -424,6 +424,7 @@ final class DuoLaptopUITests: DuoUITestCase {
             print(app.debugDescription)
             return problems
         }
+        _ = settledFrame(terminal)
         if !lower.frame.insetBy(dx: -1, dy: -1).contains(esc.frame) { problems.append("keybar.escape \(esc.frame) outside \(lower.frame)") }
         for (what, e) in [("terminal", terminal), ("laptop.controls", controls), ("keybar.escape", esc), ("laptop.lower", lower)]
         where !apart(e.frame, fold) {

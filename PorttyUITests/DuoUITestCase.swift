@@ -83,6 +83,39 @@ class DuoUITestCase: PorttyUITestCase {
         return fold.exists ? fold.frame : nil
     }
 
+    /// The fold once a pose change has finished animating: a band about 40 points thick that spans the window, read
+    /// the same twice 0.3 s apart. Mid-rotation reads are transformed (real Duo: (-6.7, 291.5, 538.8, 398.6)).
+    func settledFoldFrame(timeout: TimeInterval = 5) -> CGRect? {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last: CGRect?
+        repeat {
+            let window = app.windows.firstMatch.frame
+            if let f = foldFrame(), abs(min(f.width, f.height) - 40) <= 2,
+               (abs(f.minX - window.minX) <= 1 && abs(f.width - window.width) <= 1)
+                || (abs(f.minY - window.minY) <= 1 && abs(f.height - window.height) <= 1) {
+                if let last, last.equalTo(f) { return f }
+                last = f
+            } else {
+                last = nil
+            }
+            usleep(300_000)
+        } while Date() < deadline
+        return nil
+    }
+
+    /// The element's frame once two reads 0.3 s apart match (the last read if it never settles).
+    func settledFrame(_ element: XCUIElement, timeout: TimeInterval = 5) -> CGRect {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = element.frame
+        while Date() < deadline {
+            usleep(300_000)
+            let now = element.frame
+            if now.equalTo(last) { return now }
+            last = now
+        }
+        return last
+    }
+
     func occlusionFrames() -> [CGRect] {
         app.descendants(matching: .any).matching(identifier: "duo.occlusion").allElementsBoundByIndex.map(\.frame)
     }
