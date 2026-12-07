@@ -101,8 +101,11 @@ class DuoUITestCase: PorttyUITestCase {
 
     /// Fails when the element touches or overlaps the fold (touching edges count: DUO-01 adjacency).
     func assertStrictGap(_ element: XCUIElement, from fold: CGRect, _ what: String) {
-        let f = element.frame
-        let apart = f.maxX < fold.minX || f.minX > fold.maxX || f.maxY < fold.minY || f.minY > fold.maxY
-        XCTAssertTrue(apart, "\(what) \(f) touches or overlaps the fold \(fold)")
+        XCTAssertTrue(apart(element.frame, fold), "\(what) \(element.frame) touches or overlaps the fold \(fold)")
+    }
+
+    /// Strictly apart: a shared edge counts as touching.
+    func apart(_ f: CGRect, _ fold: CGRect) -> Bool {
+        f.maxX < fold.minX || f.minX > fold.maxX || f.maxY < fold.minY || f.minY > fold.maxY
     }
 }

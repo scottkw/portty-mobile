@@ -122,8 +122,23 @@ public enum DuoLayout {
             .map(\.frame)
         switch axis {
         case .vertical:
-            // Plan 06-03 confines surfaces to one side; the root keeps the system split view (D-06, D-10).
-            return DuoArrangement(mode: .book, content: c, fold: fold, keepOut: keepOut)
+            guard let fold else { break }
+            // The root keeps the system split view, which lays out the pages itself (D-06, D-10).
+            guard input.surface != .none else {
+                return DuoArrangement(mode: .book, content: c, fold: fold, keepOut: keepOut)
+            }
+            // A surface takes the larger fold-free page; a tie goes to the trailing page (D-04, D-10).
+            // Regions are read with a fixed layout direction, so x always grows rightwards.
+            let left = CGRect(x: c.minX, y: c.minY, width: max(0, fold.minX - foldGap - c.minX), height: c.height)
+            let rightX = fold.maxX + foldGap
+            let right = CGRect(x: rightX, y: c.minY, width: max(0, c.maxX - rightX), height: c.height)
+            let content: CGRect
+            if abs(left.width - right.width) <= 1 {
+                content = input.isRightToLeft ? left : right
+            } else {
+                content = left.width > right.width ? left : right
+            }
+            return DuoArrangement(mode: .book, content: content, fold: fold, keepOut: keepOut)
         case .horizontal:
             guard let fold else { break }
             let upper = CGRect(x: c.minX, y: c.minY, width: c.width, height: max(0, fold.minY - foldGap - c.minY))

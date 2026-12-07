@@ -45,13 +45,38 @@ struct DuoLayoutTests {
         #expect(arrangement.keepOut.isEmpty)
     }
 
-    @Test(arguments: [DuoSurface.none, .terminal, .desktop])
-    func activeVerticalIsBook(surface: DuoSurface) {
-        let input = Self.input([DuoRegion(kind: .division, frame: Self.verticalFold, isActive: true)], laptop: true,
-                               surface: surface)
+    @Test func activeVerticalWithNoSurfaceIsBookOverTheWholeContainer() {
+        let input = Self.input([DuoRegion(kind: .division, frame: Self.verticalFold, isActive: true)], laptop: true)
         #expect(DuoLayout.foldAxis(input) == .vertical)
         #expect(DuoLayout.arrangement(input) == DuoArrangement(
             mode: .book, content: Self.box, fold: Self.verticalFold, keepOut: [Self.verticalFold]))
+    }
+
+    /// A detail column cut by the fold near its leading edge: the surface goes to the larger, trailing part.
+    @Test(arguments: [DuoSurface.terminal, .desktop])
+    func bookSurfaceTakesTheLargerPart(surface: DuoSurface) {
+        let fold = CGRect(x: 60, y: -50, width: 40, height: 700)
+        let input = Self.input([DuoRegion(kind: .division, frame: fold, isActive: true)], surface: surface)
+        let arrangement = DuoLayout.arrangement(input)
+        #expect(arrangement.mode == .book)
+        #expect(arrangement.content == CGRect(x: 101, y: 0, width: 799, height: 600))
+        #expect(arrangement.content.minX > fold.maxX)
+        // A fold near the trailing edge gives the leading part.
+        let late = CGRect(x: 800, y: 0, width: 40, height: 600)
+        let other = DuoLayout.arrangement(Self.input([DuoRegion(kind: .division, frame: late, isActive: true)],
+                                                     surface: surface))
+        #expect(other.content == CGRect(x: 0, y: 0, width: 799, height: 600))
+        #expect(other.content.maxX < late.minX)
+    }
+
+    /// A centred fold: the right part, or the left part in right-to-left.
+    @Test(arguments: [false, true])
+    func bookTieGoesToTheTrailingPage(rtl: Bool) {
+        var input = Self.input([DuoRegion(kind: .division, frame: Self.verticalFold, isActive: true)], surface: .terminal)
+        input.isRightToLeft = rtl
+        let content = DuoLayout.arrangement(input).content
+        #expect(content == (rtl ? CGRect(x: 0, y: 0, width: 429, height: 600) : CGRect(x: 471, y: 0, width: 429, height: 600)))
+        #expect(rtl ? content.maxX < Self.verticalFold.minX : content.minX > Self.verticalFold.maxX)
     }
 
     @Test(arguments: [DuoSurface.terminal, .desktop])

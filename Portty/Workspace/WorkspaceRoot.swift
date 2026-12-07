@@ -9,6 +9,13 @@ struct WorkspaceRoot: View {
     @State private var workspace: WorkspaceModel
     /// This window's iPhone Duo posture (Phase 6), read once here for the split, the stack and every hoisted sheet.
     @State private var posture = DuoPostureModel()
+    @State private var columns = NavigationSplitViewVisibility.automatic
+    /// Book pose (D-10, UI-SPEC Book pose): the visibility before book, the sidebar's trailing edge in window
+    /// coordinates, and the width from the fold that overrides the Phase 4 widths for this pose only.
+    @State private var columnsBeforeBook: NavigationSplitViewVisibility?
+    @State private var sidebarEdge: CGFloat = 0
+    @State private var bookSidebarWidth: CGFloat?
+    @State private var bookCheckPending = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(DemoMode.self) private var demoMode: DemoMode?
@@ -104,6 +111,7 @@ struct WorkspaceRoot: View {
             guestLinks?.reloadPending()
             #endif
         }
+        .onChange(of: posture.rootArrangement.mode == .book) { _, book in bookChanged(book) }
         .onChange(of: workspace.surface) { _, surface in
             if window.surface != surface { window.surface = surface }
         }
@@ -114,13 +122,18 @@ struct WorkspaceRoot: View {
     }
 
     private var split: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             HostListView(directory: directory, selection: Binding(
                 get: { workspace.surface },
                 // A vanished row may clear the selection; only Back to Macs clears the surface.
                 set: { if let ref = $0 { workspace.open(ref) } }))
                 .accessibilityIdentifier("workspace.sidebar")
-                .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 400)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: {
+                    sidebarEdge = $0
+                    checkBookSidebar()
+                }
+                .navigationSplitViewColumnWidth(
+                    min: bookSidebarWidth ?? 280, ideal: bookSidebarWidth ?? 320, max: bookSidebarWidth ?? 400)
         } detail: {
             Group {
                 if let ref = workspace.surface {
@@ -216,6 +229,30 @@ struct WorkspaceRoot: View {
             if let guestLinks { GuestPasteSheet(guestLinks: guestLinks, workspace: workspace) }
         #endif
         }
+    }
+
+    /// Entering book shows both columns; leaving it restores the Phase 4 widths and visibility.
+    private func bookChanged(_ book: Bool) {
+        if book {
+            columnsBeforeBook = columns
+            columns = .all
+            bookCheckPending = true
+            checkBookSidebar()
+        } else {
+            bookCheckPending = false
+            bookSidebarWidth = nil
+            if let before = columnsBeforeBook { columns = before }
+            columnsBeforeBook = nil
+        }
+    }
+
+    /// Once per entry into book (so it cannot oscillate): a sidebar edge that misses the fold is moved to it.
+    /// shortcut: left-to-right only (the leading page is on the left); mirror for right-to-left if Portty localizes.
+    private func checkBookSidebar() {
+        guard bookCheckPending, sidebarEdge > 0, let fold = posture.rootArrangement.fold else { return }
+        bookCheckPending = false
+        let gap = DuoLayout.foldGap
+        if !(fold.minX - 3 * gap ... fold.minX).contains(sidebarEdge) { bookSidebarWidth = fold.minX - gap }
     }
 
     /// The sheet's onDismiss runs `next` once this sheet has gone, as Settings > Help does.

@@ -70,7 +70,10 @@ struct TerminalScreen: View {
 
     var body: some View {
         let presentation = model.presentation
-        content(model)
+        // Banners, toasts, Jump to Bottom and the find bar follow the confined content (D-04).
+        DuoSurfaceLayout(surface: .terminal, background: Color(uiColor: model.terminalView.nativeBackgroundColor)) { _ in
+            content(model)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
