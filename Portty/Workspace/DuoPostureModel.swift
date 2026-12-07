@@ -104,6 +104,7 @@ final class DuoPostureModel {
             laptop: laptopModeEnabled, surface: surface, isRightToLeft: isRightToLeft))
     }
 
+    #if DEBUG
     /// `h=… v=… division=… occlusions=… hinge=… bars=… window=WxH`, read by DuoUITestCase.
     var debugSummary: String {
         let root = input(container: windowRect, regions: usableRegions, laptop: false, surface: .none)
@@ -113,6 +114,7 @@ final class DuoPostureModel {
             + "bars=\(reading.verticalBars ? "vertical" : "horizontal") "
             + "window=\(Int(reading.window.width.rounded()))x\(Int(reading.window.height.rounded()))"
     }
+    #endif
 
     private var windowRect: CGRect { CGRect(origin: .zero, size: reading.window) }
 
