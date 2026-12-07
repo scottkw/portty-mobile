@@ -6,7 +6,8 @@
 #   (3) Duo files never use the main screen, the idiom, the interface or device orientation or a model identifier
 #   (4) Duo files never hard-code a Duo display dimension (tests may)
 # Comments count as matches on purpose: the rule is about the whole file.
-# Usage: scripts/check-duo-gating.sh [--root DIR]
+# Usage: scripts/check-duo-gating.sh [--root DIR | selfcheck]
+#   selfcheck plants each Duo API name in a temp Portty/Foo.swift and fails unless the gate rejects every one.
 set -euo pipefail
 
 # The token lists, one ERE each.
@@ -19,6 +20,19 @@ ALLOWED_API="Portty/Workspace/DuoPostureAdapter.swift|Portty/Diagnostics/DuoProb
 # Globs, expanded under the root.
 DUO_FILES='Portty/Workspace/Duo*.swift Portty/Workspace/LaptopMode.swift Portty/Terminal/LaptopTerminalLower.swift
   Portty/Desktop/LaptopDesktopLower.swift Portty/Diagnostics/DuoProbeView.swift PorttyKit/Sources/PorttyKit/Layout/*.swift'
+
+if [ "${1:-}" = selfcheck ]; then
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  mkdir -p "$tmp/Portty"
+  "$0" --root "$tmp" > /dev/null || { echo "selfcheck: an empty root failed" >&2; exit 1; }
+  for name in reservedRegions onHingeChange UIHingeInteraction ReservedRegion DeviceHinge ArrangementView; do
+    echo "let x = $name.self" > "$tmp/Portty/Foo.swift"
+    ! "$0" --root "$tmp" 2> /dev/null > /dev/null || { echo "selfcheck: '$name' outside the adapter passed" >&2; exit 1; }
+  done
+  echo "DUO GATING SELFCHECK OK"
+  exit 0
+fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ $# -ge 1 ]; then
