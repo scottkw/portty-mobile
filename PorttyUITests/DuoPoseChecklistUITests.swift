@@ -119,12 +119,23 @@ final class DuoPoseChecklistUITests: DuoUITestCase {
         let closedOutcome = newWindowOutcome(&problems)
         try requirePose("open") { $0.division == "inactive" && $0.horizontal == "regular" }
         let before = windowCount
-        openInNewWindow(sessionRow("shell"))
+        openInNewWindow(frontRow("shell"))
         if !waitForWindowCount(before + 1) { problems.append("open: windowCount \(before) -> \(windowCount)") }
         if app.alerts.count > 0 { problems.append("open: alert shown") }
         shot("duo-c11-windows-open")
-        detail = "closed: \(closedOutcome); open: \(before) -> \(windowCount)"
+        let titles = app.descendants(matching: .any).matching(identifier: "workspace.windowTitle").allElementsBoundByIndex
+            .map { $0.value as? String ?? "" }
+        detail = "closed: \(closedOutcome); open: \(before) -> \(windowCount); window titles \(titles)"
         finish("C11", problems)
+    }
+
+    /// Every scene is in the tree at the same frame, the one in front first (a tap at a shared point reached window 0
+    /// with 2 and 3 windows), and a window can come forward with its sidebar collapsed: use that window's row.
+    private func frontRow(_ session: String) -> XCUIElement {
+        let front = app.windows.firstMatch
+        let row = front.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", session + ",")).firstMatch
+        if !row.waitForExistence(timeout: 3), front.buttons["Show Sidebar"].exists { front.buttons["Show Sidebar"].tap() }
+        return row
     }
 
     /// Touch and hold "shell"; choose "Open in New Window" if offered. Returns what happened.
