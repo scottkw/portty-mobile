@@ -15,6 +15,7 @@ final class AccessibilityLayoutUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait  // a failed landscape row skips its defer and left the next rows rotated
     }
 
     // MARK: 02-10 host list
@@ -29,13 +30,16 @@ final class AccessibilityLayoutUITests: XCTestCase {
 
         var problems: [String] = []
         var seen = Set<String>()
-        for page in 0..<12 {
+        // Page until a swipe no longer moves the list: a tall Can't reach explanation at this size can fill a page
+        // with labels already seen, so "no new labels" stopped short of studio.
+        for page in 0..<20 {
             shot("h10-hostlist-ax5-p\(page)")
-            problems += layoutProblems(in: app.collectionViews.firstMatch, page: "page \(page)")
-            let labels = Set(app.staticTexts.allElementsBoundByIndex.filter(isOnScreen).map(\.label))
-            if labels.isSubset(of: seen) && page > 0 { break }
-            seen.formUnion(labels)
-            app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+            problems += layoutProblems(in: frontList(), page: "page \(page)")  // the iPad sidebar, not the detail
+            let onScreen = app.staticTexts.allElementsBoundByIndex.filter(isOnScreen)
+            seen.formUnion(onScreen.map(\.label))
+            let before = onScreen.first.map { "\($0.label) \($0.frame)" }
+            frontList().swipeUp(velocity: .slow)
+            if app.staticTexts.allElementsBoundByIndex.first(where: isOnScreen).map({ "\($0.label) \($0.frame)" }) == before { break }
         }
         let states = ["Ready", "Nothing shared", "Can't reach"].filter { label in seen.contains(label) }
         let longName = seen.contains(Self.typedMacs[2])
@@ -43,7 +47,9 @@ final class AccessibilityLayoutUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'shell,'")).firstMatch
         var removeShown = false
         if scrollTo(row) {
-            row.swipeLeft()
+            // By frame: iOS 26 can give this on-screen row no hit point, so row.swipeLeft() would miss.
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
             removeShown = app.buttons["Remove Mac"].waitForExistence(timeout: 3)
             shot("h10-remove-mac-ax5")
             if removeShown {
@@ -173,31 +179,32 @@ final class AccessibilityLayoutUITests: XCTestCase {
         let enabledFull = connect.isEnabled
         let secretDots = isDots(field("Client secret", secure: true).value, count: 13)
         shot("h15-oauth-dots")
-        app.buttons["BackButton"].tap()
+        back()
         tapOption("Tailscale API key")
         type("tskey-api-uitest-not-real", into: field("API key", secure: true))
         let keyDots = isDots(field("API key", secure: true).value, count: 25)
         shot("h15-apikey-dots")
-        app.buttons["BackButton"].tap()
+        back()
         tapOption("Tailscale OAuth client")
         let survived = (field("Client ID").value as? String) == "uitest-id-1234"
             && isDots(field("Client secret", secure: true).value, count: 13)
-        app.buttons["BackButton"].tap()
+        back()
         tapOption("Type a Mac name")
         let name = app.textFields.firstMatch
         type("my mac", into: name)
         app.collectionViews.buttons["Add Mac"].tap()
         let spaceError = app.staticTexts["Use the full name, like my-mac.tailnet.ts.net."].waitForExistence(timeout: 3)
         shot("h15-typed-name-error")
-        app.buttons["BackButton"].tap()
+        back()
         // Connect the API key (Tailscale is faked): the sheet closes and the 5-day key banner shows.
         tapOption("Tailscale API key")
         app.buttons["Connect Tailscale"].tap()
+        dismissSavePassword()
         let banner = app.staticTexts["Tailscale key expires in 5 days"].waitForExistence(timeout: 10)
         shot("h15-key-banner")
         // With no Macs listed, the empty state sat over the banner and took the Replace Key tap (fixed in HostListView).
         let bannerProblems = layoutProblems(in: app.collectionViews.firstMatch, page: "banner")
-        app.buttons["Replace Key"].tap()
+        tapWhenReady(app.buttons["Replace Key"])
         let replaceForm = field("API key", secure: true).waitForExistence(timeout: 5)
         shot("h15-replace-key-form")
         app.buttons["Cancel"].tap()
@@ -311,8 +318,31 @@ final class AccessibilityLayoutUITests: XCTestCase {
 
     private func navBottom() -> CGFloat { app.navigationBars.firstMatch.frame.maxY }
 
-    /// On-screen texts and buttons inside `container`: each fits the window horizontally, is hittable, and no two
-    /// overlap (pairs where one frame holds the other are a control and its own label).
+    /// The frontmost list: a sheet's list over the iPad sidebar (the tree order of the two is not stable), else the last.
+    private func frontList() -> XCUIElement {
+        let lists = app.collectionViews.allElementsBoundByIndex
+        return lists.last { $0.identifier != "workspace.sidebar" } ?? lists.last ?? app.collectionViews.firstMatch
+    }
+
+    /// Hittable, or wholly inside the frontmost list (frontList()), below its own bar and
+    /// above the keyboard: iOS 26 reports some on-screen list buttons as not hittable (hit point {-1, -1}), so frames
+    /// decide, as in FirstRunUITests.
+    private func reachable(_ e: XCUIElement) -> Bool {
+        guard e.exists else { return false }
+        if e.isHittable { return true }
+        let list = frontList()
+        var area = list.frame.intersection(app.windows.firstMatch.frame)
+        let top = app.navigationBars.allElementsBoundByIndex.filter { $0.frame.intersects(list.frame) }.map(\.frame.maxY).max() ?? area.minY
+        let keyboard = app.keyboards.firstMatch
+        let bottom = keyboard.exists ? min(area.maxY, keyboard.frame.minY) : area.maxY
+        area = CGRect(x: area.minX, y: max(area.minY, top), width: area.width, height: bottom - max(area.minY, top))
+        return area.insetBy(dx: -1, dy: -1).contains(e.frame)
+    }
+
+    /// On-screen texts and buttons inside `container` (frames wholly inside the visible list, below the bar): each fits
+    /// the window horizontally and no two overlap (pairs where one frame holds the other are a control and its own
+    /// label). No isHittable check: iOS 26 reports bordered list buttons as not hittable though taps land
+    /// (FirstRunUITests checks frames for the same reason); rows that need the tap make it.
     private func layoutProblems(in container: XCUIElement, page: String) -> [String] {
         let window = app.windows.firstMatch.frame
         let view = container.frame.intersection(window)
@@ -321,7 +351,6 @@ final class AccessibilityLayoutUITests: XCTestCase {
         var problems: [String] = []
         for e in elements {
             if e.frame.minX < window.minX - 0.5 || e.frame.maxX > window.maxX + 0.5 { problems.append("\(page): '\(e.label)' off the edge") }
-            if e.elementType == .button && !e.isHittable { problems.append("\(page): button '\(e.label)' not hittable") }
         }
         for (i, a) in elements.enumerated() {
             for b in elements[(i + 1)...] {
@@ -335,7 +364,7 @@ final class AccessibilityLayoutUITests: XCTestCase {
     }
 
     private func settingsPages(_ name: String) -> [String] {
-        let list = app.collectionViews.allElementsBoundByIndex.last ?? app.collectionViews.firstMatch  // the sheet's
+        let list = frontList()  // the sheet's
         var problems: [String] = []
         sleep(1)  // let the pop back from a form settle; mid-animation rows read as not hittable
         for page in 0..<4 {
@@ -349,18 +378,19 @@ final class AccessibilityLayoutUITests: XCTestCase {
         return problems
     }
 
-    /// Scrolls the frontmost list (a sheet's list comes last in the tree) until `e` is hittable: up first, then back
+    /// Scrolls the frontmost list (frontList()) until `e` is reachable: up first, then back
     /// down in short drags, since a long swipe down at the top would dismiss the sheet. At accessibility sizes a
     /// list loads only the rows near the screen, so an off-screen row does not exist until scrolled to.
     private func scrollTo(_ e: XCUIElement) -> Bool {
-        let list = app.collectionViews.allElementsBoundByIndex.last ?? app.collectionViews.firstMatch
-        for _ in 0..<6 where !(e.exists && e.isHittable) { list.swipeUp(velocity: .slow) }
-        for _ in 0..<8 where !(e.exists && e.isHittable) {
+        dismissSavePassword(wait: 0)
+        let list = frontList()
+        for _ in 0..<6 where !reachable(e) { list.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !reachable(e) {
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 220)), withVelocity: .slow,
                         thenHoldForDuration: 0.2)
         }
-        return e.exists && e.isHittable
+        return reachable(e)
     }
 
     private func reopenSettings() {
@@ -383,6 +413,7 @@ final class AccessibilityLayoutUITests: XCTestCase {
         // Return submits the form (its onSubmit); Settings still holds its own Connect Tailscale row underneath.
         app.typeText("\n")
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10), "Settings did not come back")
+        dismissSavePassword()
     }
 
     private func removePrompt(button: String, title: String, message: String, keep: String, confirm: String, shotName: String) -> Bool {
@@ -405,6 +436,24 @@ final class AccessibilityLayoutUITests: XCTestCase {
         confirmButton?.tap()
         print("PORTTY-UI-NOTE|\(button) dialog: title \(titleShown), message \(messageShown), kept \(kept), cancel button \(keepShown ? "shown" : "absent (popover, tap outside keeps)")")
         return titleShown && messageShown && kept
+    }
+
+    /// Back to the Add Macs options; on iPhone a tap while the keyboard animates can miss, so retry once.
+    private func back() {
+        let option = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tailscale OAuth client'")).firstMatch  // the first option
+        let button = app.buttons["BackButton"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "no Back button")
+        button.tap()
+        dismissSavePassword()
+        if !option.waitForExistence(timeout: 3), button.exists { button.tap() }
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "Back did not return to the options")
+    }
+
+    /// Leaving a form with a secure field can bring up the system's Save Password? sheet (signed builds), sometimes
+    /// late; keep it out. `wait: 0` only clears one already up.
+    private func dismissSavePassword(wait: TimeInterval = 2) {
+        let prompt = app.sheets["Save Password?"]
+        if wait > 0 ? prompt.waitForExistence(timeout: wait) : prompt.exists { app.buttons["Not Now"].tap() }
     }
 
     private func tapOption(_ title: String) {
@@ -439,10 +488,12 @@ final class AccessibilityLayoutUITests: XCTestCase {
     }
 
     private func tapWhenReady(_ element: XCUIElement, timeout: TimeInterval = 10) {
+        dismissSavePassword(wait: 0)
         _ = element.waitForExistence(timeout: timeout)
-        if !(element.exists && element.isHittable), !scrollTo(element) { print(app.debugDescription) }
+        if !reachable(element), !scrollTo(element) { print(app.debugDescription) }
         XCTAssertTrue(element.exists, "\(element) missing")
-        element.tap()
+        // Reachable by frame only: tap the frame, since tap() aims at the missing hit point and lands nowhere.
+        if element.isHittable { element.tap() } else { element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
     }
 
     private func waitForNonExistence(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
