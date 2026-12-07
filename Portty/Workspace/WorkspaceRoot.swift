@@ -272,7 +272,8 @@ struct WorkspaceRoot: View {
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 guard posture.surfaceMode != .laptop, let before = columnsBeforeLaptop else { return }
-                columns = before
+                // Left into book: book keeps both columns and gives back these when it ends, not laptop's detail only.
+                if columnsBeforeBook != nil { columnsBeforeBook = before } else { columns = before }
                 columnsBeforeLaptop = nil
             }
         }

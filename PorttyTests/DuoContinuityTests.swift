@@ -284,6 +284,61 @@ struct DuoContinuityTests {
         #expect(hosted.workspace.terminalModel(for: Self.ref) === hosted.model)
     }
 
+    /// L9 without the pose: laptop mode to flat open hands the key bar back to the accessory and keeps the keyboard
+    /// state, shown or hidden.
+    @Test(arguments: [true, false]) func laptopToFlatKeepsKeyboard(shown: Bool) async throws {
+        let recorder = SentRecorder()
+        let posture = DuoPostureModel(synthetic: nil)
+        let laptop = try Self.laptopPreference()
+        laptop.set(true)
+        let hosted = try await hostLive(recorder, posture: posture, laptop: laptop)
+        defer { close(hosted) }
+        let terminal = hosted.model.terminalView
+        #expect(await wait { terminal.isFirstResponder })
+        let size = hosted.window.bounds.size
+        posture.update(Self.reading(size, folded: true))
+        #expect(await wait(.seconds(5)) { posture.surfaceMode == .laptop && terminal.keyBarHostedDirectly })
+        if !shown {
+            _ = terminal.resignFirstResponder()
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        posture.update(Self.reading(size, folded: false))
+        #expect(await wait(.seconds(5)) { posture.surfaceMode == .standard && !terminal.keyBarHostedDirectly })
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(terminal.isFirstResponder == shown)
+        #expect(dials(recorder) == 1)
+    }
+
+    /// L10 without the pose: laptop mode to book shows both columns, and leaving book afterwards gives back the columns
+    /// from before laptop mode, not laptop's detail-only view.
+    @Test func laptopToBookThenFlatRestoresColumns() async throws {
+        let posture = DuoPostureModel(synthetic: nil)
+        let laptop = try Self.laptopPreference()
+        laptop.set(true)
+        let hosted = try await hostLive(SentRecorder(), posture: posture, laptop: laptop)
+        defer { close(hosted) }
+        let split = try #require(Self.split(hosted.window.rootViewController))
+        let size = hosted.window.bounds.size
+        let flat = Self.reading(size, folded: false)
+        posture.update(flat)
+        try await Task.sleep(for: .milliseconds(300))
+        let before = split.displayMode
+        posture.update(Self.reading(size, folded: true))
+        #expect(await wait(.seconds(5)) { posture.surfaceMode == .laptop && split.displayMode == .secondaryOnly })
+        var book = flat
+        book.regions = [DuoRegion(kind: .division, frame: CGRect(x: (size.width - 40) / 2, y: 0, width: 40, height: size.height),
+                                  isActive: true)]
+        book.hinge = .partiallyOpen
+        posture.update(book)
+        #expect(await wait(.seconds(5)) { posture.rootArrangement.mode == .book && split.displayMode != .secondaryOnly })
+        // Past laptop's 0.25 s leave delay.
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(split.displayMode != .secondaryOnly)
+        posture.update(flat)
+        #expect(await wait(.seconds(5)) { posture.surfaceMode == .standard && split.displayMode == before },
+                "display mode \(split.displayMode.rawValue), before laptop \(before.rawValue)")
+    }
+
     private static func hasSplit(_ controller: UIViewController?) -> Bool {
         guard let controller else { return false }
         return controller is UISplitViewController || controller.children.contains { hasSplit($0) }
