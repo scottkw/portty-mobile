@@ -111,15 +111,20 @@ public enum DuoLayout {
     public static let minimumLowerDesktop: CGFloat = 188
 
     public static func foldAxis(_ input: DuoInput) -> DuoFoldAxis {
-        classify(input).axis
+        classify(input, sane(input.regions)).axis
     }
 
     public static func arrangement(_ input: DuoInput) -> DuoArrangement {
         let c = input.container
-        let (axis, fold) = classify(input)
-        let keepOut = input.regions
+        // Region frames are untrusted numbers (RESEARCH Security V5): a bad container lays out nothing.
+        guard isSane(c), c.size.width > 0, c.size.height > 0 else { return DuoArrangement(mode: .standard, content: .zero) }
+        let regions = sane(input.regions)
+        let (axis, fold) = classify(input, regions)
+        // Sorted, so the OS's array order never shows.
+        let keepOut = regions
             .filter { $0.isActive && $0.frame.intersects(c) }
             .map(\.frame)
+            .sorted { ($0.minY, $0.minX, $0.size.width) < ($1.minY, $1.minX, $1.size.width) }
         switch axis {
         case .vertical:
             guard let fold else { break }
@@ -165,18 +170,37 @@ public enum DuoLayout {
         regions.map { DuoRegion(kind: $0.kind, frame: $0.frame.offsetBy(dx: -frame.minX, dy: -frame.minY), isActive: $0.isActive) }
     }
 
-    private static func classify(_ input: DuoInput) -> (axis: DuoFoldAxis, fold: CGRect?) {
+    private static func isSane(_ r: CGRect) -> Bool {
+        !r.isNull && r.origin.x.isFinite && r.origin.y.isFinite && r.size.width.isFinite && r.size.height.isFinite
+    }
+
+    /// Drops regions with a non-finite component or a negative size (CGRect.width would hide the sign).
+    private static func sane(_ regions: [DuoRegion]) -> [DuoRegion] {
+        regions.filter { isSane($0.frame) && $0.frame.size.width >= 0 && $0.frame.size.height >= 0 }
+    }
+
+    private static func classify(_ input: DuoInput, _ regions: [DuoRegion]) -> (axis: DuoFoldAxis, fold: CGRect?) {
         let c = input.container
-        let divisions = input.regions.filter { $0.kind == .division }
+        let divisions = regions.filter { $0.kind == .division }
         guard !divisions.isEmpty else { return (.none, nil) }
-        var axis = DuoFoldAxis.inactive
         // Inactive divisions carry a non-empty frame (the margins) but never shape the layout.
-        for division in divisions where division.isActive && division.frame.intersects(c) {
-            let f = division.frame
-            if f.minX <= c.minX + foldGap, f.maxX >= c.maxX - foldGap { return (.horizontal, f) }
-            if f.minY <= c.minY + foldGap, f.maxY >= c.maxY - foldGap { return (.vertical, f) }
-            axis = .partial
+        let active = divisions.filter { $0.isActive && $0.frame.intersects(c) }.map(\.frame)
+        guard !active.isEmpty else { return (.inactive, nil) }
+        let wide = active.filter { $0.minX <= c.minX + foldGap && $0.maxX >= c.maxX - foldGap }
+        let tall = active.filter { $0.minY <= c.minY + foldGap && $0.maxY >= c.maxY - foldGap }
+        // Several spanning divisions are one fold, their union (order-independent).
+        switch (wide.isEmpty, tall.isEmpty) {
+        case (true, true): return (.partial, nil)
+        case (false, true): return (.horizontal, union(wide))
+        case (true, false): return (.vertical, union(tall))
+        case (false, false):
+            // Conflicting axes (never seen on a Duo): the union's longer side names the fold's axis.
+            let fold = union(wide + tall)
+            return (fold.width > fold.height ? .horizontal : .vertical, fold)
         }
-        return (axis, nil)
+    }
+
+    private static func union(_ frames: [CGRect]) -> CGRect {
+        frames.dropFirst().reduce(frames[0]) { $0.union($1) }
     }
 }

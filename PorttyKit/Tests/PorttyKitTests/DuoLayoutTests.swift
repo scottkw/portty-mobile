@@ -295,7 +295,7 @@ struct DuoLayoutTests {
         // Occlusions never change the mode.
         let book = DuoLayout.arrangement(Self.input(regions + [Self.division(Self.verticalFold)], surface: .terminal))
         #expect(book.mode == .book)
-        #expect(book.keepOut == [active, Self.verticalFold])
+        #expect(book.keepOut == [Self.verticalFold, active])  // sorted by minY, then minX
     }
 
     /// Decision D-03 dropped the hinge gate: there is no hinge input, the active division alone decides.
