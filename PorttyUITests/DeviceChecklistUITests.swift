@@ -33,6 +33,8 @@ final class DeviceChecklistUITests: XCTestCase {
     func test01_DiagnosticsEmptyHostHint() {
         launch(reset: true)
         app.navigationBars["Macs"].buttons["Settings"].tap()
+        // Settings grew in Phases 5 to 7: the Diagnostics link sits below the fold, so scroll to it first.
+        for _ in 0..<8 where !app.buttons["Diagnostics"].exists { app.swipeUp() }
         tapWhenReady(app.buttons["Diagnostics"])
         let hint = app.staticTexts["Enter your Mac's MagicDNS name above to run the checks."]
         XCTAssertTrue(hint.waitForExistence(timeout: 5), "empty-host hint missing")
