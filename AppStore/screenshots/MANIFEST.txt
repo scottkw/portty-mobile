@@ -1,0 +1,9 @@
+# Store screenshots (plan 07-03). Written by scripts/store-shots.sh; one line per delivered image:
+# file | class | WxH | alpha | sha256 | review
+# Every image is a Demo Mode screenshot (no real Mac, no host, tailnet or device name), light appearance, 9:41 status bar,
+# no frames or captions. A review line is written by hand after the image was looked at, never by the script.
+# Apple's accepted pixel sizes (07-RESEARCH Store Listing Facts, checked 2026-12-07; 1 to 10 images per set, JPEG or PNG, no alpha):
+#   iphone-6.1 (iPhone 17, Dynamic Island medium): 1206x2622 or 1179x2556 portrait, 2622x1206 or 2556x1179 landscape. Delivered: 1206x2622.
+#   ipad-13 (iPad Pro 13-inch M5): 2064x2752 or 2048x2732 portrait, 2752x2064 or 2732x2048 landscape.
+#   duo-outer: 1398x2034 portrait, 2034x1398 landscape.   duo-inner: 2007x2853 portrait, 2853x2007 landscape.
+01-host-list.jpg | iphone-6.1 | 1206x2622 | alpha no | 85dffd7e88756d6b29c316f3e5446ddf58df6527832d1316ba932185a5e3d02f | reviewed: demo only, no personal name, no Diagnostics, light
