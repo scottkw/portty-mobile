@@ -24,8 +24,22 @@ final class DuoPostureModel {
     /// Sticky for the scene (06-SPIKE-RESULTS Decision D-16): a hinge status or any division was reported once.
     /// Occlusions never count: a plain iPhone on iOS 27.x reports its Dynamic Island as one.
     private(set) var hingeAvailable = false
-    /// Set by an open surface (plan 06-03 on); the DEBUG readout prefers it to the root arrangement.
-    var surfaceMode: DuoArrangement.Mode?
+    /// Set by an open surface (plan 06-03 on); the DEBUG readout prefers it to the root arrangement, and laptop mode
+    /// collapses the sidebar and moves the terminal controls on it (plan 06-05).
+    private(set) var surfaceMode: DuoArrangement.Mode?
+    @ObservationIgnored private var surfaceOwner: UUID?
+
+    func setSurfaceMode(_ mode: DuoArrangement.Mode, owner: UUID) {
+        surfaceOwner = owner
+        if surfaceMode != mode { surfaceMode = mode }
+    }
+
+    /// Only the surface that set the mode clears it: when surfaces swap, the new one may appear before the old one goes.
+    func clearSurfaceMode(owner: UUID) {
+        guard surfaceOwner == owner else { return }
+        surfaceOwner = nil
+        surfaceMode = nil
+    }
 
     #if DEBUG
     /// `-uitest-fold horizontal|vertical|inactive` (D-18): a synthetic fold across the middle of the window, so the

@@ -60,7 +60,12 @@ final class KeyBar: UIInputView {
             stack.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor, constant: -8),
         ])
 
-        terminalView.onModifiersChanged = { [weak self] in self?.refreshArmed() }
+        // Chained: a terminal has two bars, the input accessory and laptop mode's (plan 06-05).
+        let previous = terminalView.onModifiersChanged
+        terminalView.onModifiersChanged = { [weak self] in
+            previous?()
+            self?.refreshArmed()
+        }
     }
 
     @available(*, unavailable)

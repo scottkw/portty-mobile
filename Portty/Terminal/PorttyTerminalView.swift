@@ -35,10 +35,20 @@ final class PorttyTerminalView: TerminalView {
         didSet { if oldValue != isReadOnly { applyInputViews() } }
     }
 
+    /// Laptop mode's own bar (plan 06-05), a subview of the lower region. A second instance: UIKit applies input-view
+    /// changes on a delayed task that still held the accessory bar after it moved, and crashed adding it back.
+    var laptopKeyBar: KeyBar?
+
+    /// Laptop mode: no input accessory, so only the lower region's bar shows. The host adds `laptopKeyBar` only after
+    /// this turns true and removes it before it turns false.
+    var keyBarHostedDirectly = false {
+        didSet { if oldValue != keyBarHostedDirectly { applyInputViews() } }
+    }
+
     private func applyInputViews() {
         // An empty input view keeps the view focusable for select, copy and find without raising the keyboard.
         inputView = isReadOnly ? UIView(frame: .zero) : nil
-        inputAccessoryView = isReadOnly ? nil : keyBar
+        inputAccessoryView = isReadOnly || keyBarHostedDirectly ? nil : keyBar
         reloadInputViews()
     }
 

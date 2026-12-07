@@ -214,7 +214,8 @@ struct WorkspaceRoot: View {
         case .addMacs:
             AddMacsSheet(directory: directory) { workspace.settingsAfterAdd = true }
         case .settings:
-            SettingsView(directory: directory) { workspace.afterSettings = $0 }
+            // The Duo section reads this window's posture.
+            SettingsView(directory: directory) { workspace.afterSettings = $0 }.environment(posture)
         case .replace(let kind):
             // Replace mode: the stored credential stays until Tailscale accepts the new one.
             NavigationStack {

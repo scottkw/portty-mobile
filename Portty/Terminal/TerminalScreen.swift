@@ -74,9 +74,22 @@ struct TerminalScreen: View {
     var body: some View {
         let presentation = model.presentation
         let title = SurfaceTitle.terminal(session: route.sessionName, mac: route.macName, status: presentation.statusWord)
+        let background = Color(uiColor: model.terminalView.nativeBackgroundColor)
+        // Plan 06-05: in laptop mode the trailing controls live in the lower region's row instead of the nav bar.
+        let laptop = posture?.surfaceMode == .laptop
         // Banners, toasts, Jump to Bottom and the find bar follow the confined content (D-04).
-        DuoSurfaceLayout(surface: .terminal, background: Color(uiColor: model.terminalView.nativeBackgroundColor)) { _ in
+        DuoSurfaceLayout(surface: .terminal, background: background) { _ in
             content(model)
+        } lower: { arrangement in
+            if laptop, arrangement.mode == .laptop {
+                LaptopTerminalLower(
+                    terminal: model.terminalView, showsKeyBar: !model.isReadOnly, showsRow: true, background: background
+                ) {
+                    EmptyView()
+                } controls: {
+                    trailingControls(model, inRow: true)
+                }
+            }
         }
         .navigationBarTitleDisplayMode(.inline)
         // Vertical bars draw these and drop the principal (RESEARCH Pitfall 3); horizontal bars show the principal.
@@ -98,8 +111,10 @@ struct TerminalScreen: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                trailingControls(model)
+            if !laptop {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    trailingControls(model, inRow: false)
+                }
             }
         }
         .toolbarColorScheme(model.prefersDarkChrome ? .dark : .light, for: .navigationBar)
@@ -109,13 +124,14 @@ struct TerminalScreen: View {
         }
     }
 
-    /// Trailing toolbar in UI-SPEC order: Find, soft-keyboard toggle (not in read-only), overflow menu.
+    /// Trailing toolbar in UI-SPEC order: Find, soft-keyboard toggle (not in read-only), overflow menu. Shown either in
+    /// the nav bar or in laptop mode's controls row (`inRow`, 44-point targets), never both.
     @ViewBuilder
-    private func trailingControls(_ model: TerminalSessionModel) -> some View {
+    private func trailingControls(_ model: TerminalSessionModel, inRow: Bool) -> some View {
         Button {
             if find == nil { openFind() } else { closeFind() }
         } label: {
-            Image(systemName: "magnifyingglass")
+            Image(systemName: "magnifyingglass").rowTarget(inRow)
         }
         .accessibilityLabel("Find in Scrollback")
         .help("Find in Scrollback")
@@ -124,7 +140,7 @@ struct TerminalScreen: View {
             Button {
                 model.toggleKeyboard()
             } label: {
-                Image(systemName: model.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
+                Image(systemName: model.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard").rowTarget(inRow)
             }
             .accessibilityLabel(label)
             .help(label)
@@ -150,7 +166,7 @@ struct TerminalScreen: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis.circle").rowTarget(inRow)
         }
         .accessibilityLabel("Terminal Options")
         .help("Terminal Options")
@@ -292,6 +308,14 @@ struct TerminalScreen: View {
 
     private func announce(_ text: String) {
         AccessibilityNotification.Announcement(text).post()
+    }
+}
+
+private extension View {
+    /// Laptop mode's controls row: 44-point targets (UI-SPEC); the nav bar sizes its own items.
+    @ViewBuilder
+    func rowTarget(_ inRow: Bool) -> some View {
+        if inRow { font(.title3).frame(width: 44, height: 44).contentShape(Rectangle()) } else { self }
     }
 }
 

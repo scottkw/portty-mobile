@@ -70,8 +70,8 @@ struct SettingsCredentialRow: Equatable {
     }
 }
 
-/// Settings sheet: the Tailscale credential, the terminal font size, the app lock, Guest Links (guest builds only), Help,
-/// Diagnostics (Diagnostics builds only) and licences.
+/// Settings sheet: the Tailscale credential, the terminal font size, laptop mode (iPhone Duo only), the app lock, Guest
+/// Links (guest builds only), Help, Diagnostics (Diagnostics builds only) and licences.
 struct SettingsView: View {
     let directory: HostDirectory
     /// Records what Help asked for; the window runs it once this sheet has gone.
@@ -81,6 +81,9 @@ struct SettingsView: View {
     @State private var removing: TailscaleCredential.Kind?
     @State private var removeFailed = false
     @Environment(\.dismiss) private var dismiss
+    /// Optional: previews and hosted tests have no window posture, so they show no iPhone Duo section.
+    @Environment(DuoPostureModel.self) private var posture: DuoPostureModel?
+    @Environment(LaptopModePreference.self) private var laptopPreference: LaptopModePreference?
     #if GUEST_LINKS
     @Environment(GuestLinks.self) private var guestLinks: GuestLinks?
     @State private var confirmingDeleteAll = false
@@ -90,6 +93,21 @@ struct SettingsView: View {
     /// The stored per-device size, or the UI-SPEC default 14 pt when none is stored (sessions then follow the Mac).
     static func fontSize(defaults: UserDefaults = .standard) -> Int {
         TerminalFontSize.deviceSize(defaults: defaults) ?? FitMaths.defaultFontSize
+    }
+
+    /// UI-SPEC U-14: after Terminal, only on a Duo; the system Toggle look.
+    private var duoSection: some View {
+        let preference = laptopPreference ?? .shared
+        return Section {
+            Toggle("Laptop mode (Experimental)", isOn: Binding(get: { preference.isEnabled }, set: { preference.set($0) }))
+                .accessibilityIdentifier("settings.laptopMode.toggle")
+                .accessibilityLabel("Laptop mode, Experimental")
+                .accessibilityHint("Moves the controls below the fold when your iPhone Duo is partly folded and propped up.")
+        } header: {
+            Text("iPhone Duo")
+        } footer: {
+            Text("With your iPhone Duo partly folded and propped up, the session sits above the fold and the controls sit below it.")
+        }
     }
 
     private enum Route: Hashable {
@@ -109,6 +127,9 @@ struct SettingsView: View {
                     Text("Terminal")
                 } footer: {
                     Text("Pinch in a session to change this too.")
+                }
+                if LaptopMode.isToggleVisible(hingeAvailable: posture?.hingeAvailable ?? false) {
+                    duoSection
                 }
                 securitySection
                 // UI-SPEC U-21: Guest Links between the app lock and Help.

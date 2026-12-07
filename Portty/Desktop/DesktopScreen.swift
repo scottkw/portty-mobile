@@ -117,7 +117,8 @@ struct DesktopScreen: View {
     private func screen(_ presentation: DesktopPresentation) -> some View {
         let title = SurfaceTitle.desktop(mac: host.displayName, statusLine: statusLine(presentation))
         // The workspace-owned web view is only re-framed, so a pose change never reconnects; the page re-fits (A-5).
-        return DuoSurfaceLayout(surface: .desktop, background: .black) { _ in stage(presentation) }
+        // Laptop mode for the desktop (the pad below the fold) is plan 06-06; until then the stage stays standard.
+        return DuoSurfaceLayout(surface: .desktop, laptopModeEnabled: false, background: .black) { _ in stage(presentation) }
         .navigationBarTitleDisplayMode(.inline)
         // Vertical bars draw these and drop the principal; tests then read the status from desktop.stage's value.
         .navigationTitle(title.title)

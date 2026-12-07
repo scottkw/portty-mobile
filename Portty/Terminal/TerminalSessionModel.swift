@@ -110,6 +110,7 @@ final class TerminalSessionModel: TerminalViewDelegate {
         container = GridScrollContainer(terminalView: terminalView)
         terminalView.terminalDelegate = self
         terminalView.keyBar = KeyBar(terminalView: terminalView, haptics: haptics)
+        terminalView.laptopKeyBar = KeyBar(terminalView: terminalView, haptics: haptics)
         terminalView.onBlockedInput = { [weak self] in self?.toast = "This session is read-only." }
         terminalView.onCopied = { [weak self] in self?.toast = "Copied" }
         terminalView.onPaste = { [weak self] bytes in
@@ -249,7 +250,9 @@ final class TerminalSessionModel: TerminalViewDelegate {
     private func applyPalette() {
         TerminalTheme.apply(palette, to: terminalView)
         container.backgroundColor = terminalView.nativeBackgroundColor
-        terminalView.keyBar?.apply(background: terminalView.nativeBackgroundColor, foreground: terminalView.nativeForegroundColor)
+        for bar in [terminalView.keyBar, terminalView.laptopKeyBar] {
+            bar?.apply(background: terminalView.nativeBackgroundColor, foreground: terminalView.nativeForegroundColor)
+        }
         prefersDarkChrome = palette.prefersDarkChrome
     }
 
