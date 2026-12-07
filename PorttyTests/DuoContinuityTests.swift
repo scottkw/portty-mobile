@@ -112,7 +112,9 @@ struct DuoContinuityTests {
         let terminal = hosted.model.terminalView
         #expect(await wait { terminal.isFirstResponder })
         _ = terminal.resignFirstResponder()
-        #expect(await wait { !terminal.isFirstResponder })
+        #expect(!terminal.isFirstResponder)
+        // A user's hide and a fold never share a run-loop turn; the container settles the hide on the next one.
+        try await Task.sleep(for: .milliseconds(200))
 
         await swap(hosted, to: .compact)
         #expect(!terminal.isFirstResponder)

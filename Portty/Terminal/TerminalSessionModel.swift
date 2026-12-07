@@ -34,6 +34,8 @@ final class TerminalSessionModel: TerminalViewDelegate {
     private(set) var pasteWarning = false
     /// Whether the terminal is first responder, for the toolbar keyboard toggle.
     private(set) var keyboardShown = false
+    /// The terminal took focus on its first appearance; a later rebuild (a Duo fold) never raises a hidden keyboard.
+    @ObservationIgnored var hasAutoFocused = false
     /// The user scrolled back into the scrollback; the screen shows Jump to Bottom.
     private(set) var showsJumpToBottom = false
     /// Session ended, and the user chose Show Last Screen.
@@ -114,7 +116,10 @@ final class TerminalSessionModel: TerminalViewDelegate {
             self?.container.resumeAutoFollow()
             self?.outbound.continuation.yield(.paste(bytes))
         }
-        terminalView.onFocusChanged = { [weak self] focused in self?.keyboardShown = focused }
+        terminalView.onFocusChanged = { [weak self] focused in
+            self?.keyboardShown = focused
+            self?.container.terminalFocusChanged(focused)
+        }
         terminalView.onMouseReportingChanged = { [weak self] active in self?.container.mouseReportingActive = active }
         terminalView.font = TerminalTheme.font(macFamily: nil, size: fontSize)
         // Web viewer parity (RESEARCH Pattern 12).

@@ -7,7 +7,9 @@ private struct TerminalHost: UIViewRepresentable {
 
     func makeUIView(context: Context) -> TerminalSlot {
         let terminal = model.terminalView
-        if !model.isReadOnly, model.presentation.finalContent == nil {
+        // First appearance only (D-17); after that GridScrollContainer keeps whatever focus the user left.
+        if !model.hasAutoFocused, !model.isReadOnly, model.presentation.finalContent == nil {
+            model.hasAutoFocused = true
             DispatchQueue.main.async { _ = terminal.becomeFirstResponder() }
         }
         return TerminalSlot(container: model.container)

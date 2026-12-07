@@ -38,6 +38,8 @@ final class GridScrollContainer: UIScrollView {
     /// The finger spread must change this much (or the font two whole points) before a pinch counts as a zoom.
     static let pinchDeadBand = 0.1
     private var lastBoundsSize = CGSize.zero
+    /// The terminal was first responder when the container left its window (a Duo fold rebuilds the screen).
+    private var focusOnReattach = false
 
     init(terminalView: TerminalView) {
         self.terminalView = terminalView
@@ -79,6 +81,32 @@ final class GridScrollContainer: UIScrollView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    // MARK: Window moves
+
+    /// Fed every terminal focus change. UIKit resigns a focused terminal just before an ancestor leaves the window (a
+    /// Duo fold rebuilds the screen), so only a resign that leaves the container in its window is the user hiding it.
+    func terminalFocusChanged(_ focused: Bool) {
+        if focused {
+            focusOnReattach = true
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, window != nil, !terminalView.isFirstResponder else { return }
+            focusOnReattach = false
+        }
+    }
+
+    /// Next run loop: becoming first responder inside SwiftUI's update hung the app (debug terminal-resign-hang).
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, focusOnReattach, !terminalView.isFirstResponder else { return }
+        focusOnReattach = false
+        DispatchQueue.main.async { [weak self] in
+            guard let self, window != nil else { return }
+            _ = terminalView.becomeFirstResponder()
+        }
+    }
 
     // MARK: Geometry
 
