@@ -145,13 +145,15 @@ serve() { # answer requests until the test process ($1) exits
   done
 }
 
+# Captured listing, not a live pipe: grep -q can SIGPIPE portty and pipefail would flip the answer (and recreate a duplicate).
+spike_listed() { grep -q "\"name\": *\"$SESSION\"" <<<"$(portty list --local --json)"; }
 recreate_spike() { # same mechanism as plan 02-03: new in /tmp, rename, share; then the checklist grid
   local id
   id=$(portty new /tmp | tail -1 | tr -d '[:space:]')
   [ -n "$id" ] || { echo "RECREATE FAILED: portty new returned no id" >&2; return 1; }
   portty rename "$id" "$SESSION" > /dev/null
   portty share "$SESSION" > /dev/null
-  portty list --local --json | grep -q "\"name\": *\"$SESSION\"" || { echo "RECREATE FAILED: $SESSION not listed" >&2; return 1; }
+  spike_listed || { echo "RECREATE FAILED: $SESSION not listed" >&2; return 1; }
   echo "recreated and shared $SESSION"
   sleep 2
   capfix claim "$MAC" "$SESSION" 220 50 | redact
@@ -200,7 +202,7 @@ run_device() {
   xcrun simctl ui "$udid" appearance light
   xcrun simctl ui "$udid" content_size large  # contentsize default, whatever the run left behind
   if [ "${UI_KILL:-0}" = 1 ]; then
-    if ! portty list --local --json | grep -q "\"name\": *\"$SESSION\""; then
+    if ! spike_listed; then
       recreate_spike
     fi
   fi
@@ -218,7 +220,7 @@ case "$WHICH" in
 esac
 
 # The checklist grid at the end, whatever happened above, only when asked (UI_RESET_GRID=1).
-if [ "${UI_RESET_GRID:-0}" = 1 ] && [ "${UI_NO_MAC:-0}" != 1 ] && portty list --local --json | grep -q "\"name\": *\"$SESSION\""; then
+if [ "${UI_RESET_GRID:-0}" = 1 ] && [ "${UI_NO_MAC:-0}" != 1 ] && spike_listed; then
   capfix claim "$MAC" "$SESSION" 220 50 | redact
 fi
 rm -f /tmp/p.txt /tmp/pmkeys.bin /tmp/pmvim.txt /tmp/pmctr /tmp/pmsrc.txt
