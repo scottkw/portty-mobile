@@ -159,7 +159,7 @@ fi
 for f in "$FIELDS" "$DESC"; do
   [ -f "$f" ] || continue
   h=$(grep -niw Duo "$f" | grep -iwE 'tested|verified|certified' || true)
-  [ -z "$h" ] || while IFS= read -r l; do fail "Duo hardware-testing claim" "${f#"$ROOT"/}:$l"; done <<< "$h"
+  [ -z "$h" ] || while IFS= read -r l; do fail "Duo hardware-testing claim" "${f#"$ROOT"/}:${l%%:*}"; done <<< "$h"
 done
 
 if [ -f "$NOTES" ]; then
@@ -167,7 +167,7 @@ if [ -f "$NOTES" ]; then
     grep -qF "$p" "$NOTES" || fail "review notes missing \"$p\"" "$EN/review-notes.txt"
   done
   h=$(grep -niE '^[[:space:]]*(username|password|account)' "$NOTES" || true)
-  [ -z "$h" ] || while IFS= read -r l; do fail "account line in review notes" "$EN/review-notes.txt:$l"; done <<< "$h"
+  [ -z "$h" ] || while IFS= read -r l; do fail "account line in review notes" "$EN/review-notes.txt:${l%%:*}"; done <<< "$h"
 fi
 
 [ "$FAIL" -eq 0 ] || exit 1
