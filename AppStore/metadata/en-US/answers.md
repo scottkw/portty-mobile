@@ -37,7 +37,7 @@ Confirmed by the user on 2026-12-07: **exempt-os-no-report**. Encryption is limi
 
 Apple asks every developer to declare trader status, even without EU distribution. This is a legal self-assessment by the user: a trader must publish an address, phone number and email on the product page; a non-trader declares "This is not a trader account". No contact detail is written in this repo.
 
-Status: DSA_STATUS_PENDING (plan 07-10 records the user's choice).
+Status: not a trader (declared by the user in App Store Connect, 2026-12-07).
 
 ## Pricing and availability
 
