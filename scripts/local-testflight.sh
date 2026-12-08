@@ -2,6 +2,7 @@
 # Local signed archive + export (+ altool validate, + upload) for internal TestFlight and the App Review candidate.
 # Usage: [CONFIGURATION=Release|AppStore] [GUEST_LINKS=on|off] scripts/local-testflight.sh export|validate|upload
 #   validate = export + altool --validate-app, no upload.
+#   export and validate write to <folder>-export / <folder>-validate, so they never touch the uploaded build's folder.
 # CONFIGURATION defaults to Release (build/testflight). AppStore (build/testflight-AppStore) is the App Review build:
 # always guest links off, and the exported IPA is audited by scripts/check-release-build.sh before any altool call.
 # GUEST_LINKS defaults to off, so a build made with no flag argument is review-safe (no guest code, no share
@@ -104,6 +105,8 @@ esac
 # (5) Signed archive and export; signing comes from the Release configuration (Pitfall 7).
 echo "Configuration: $CONFIGURATION"
 echo "Guest links: $GUEST_LINKS"
+# Only an upload replaces $OUT: it holds the uploaded build's uploaded-build-number and audit.log, which check-review-ready.sh reads.
+[ "$MODE" = upload ] || OUT="$OUT-$MODE"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 xcodebuild archive -project Portty.xcodeproj -scheme Portty -configuration "$CONFIGURATION" \
