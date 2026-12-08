@@ -13,6 +13,8 @@
 #        as a review build) and tells the tests (PORTTY_UI_GUEST_LINKS=off, read by GuestFlagOffUITests). Default: on.
 #        UI_RUNTIME=<version> (for example 26.5) picks only Simulators of that iOS runtime (the iOS 26 gating run);
 #        unset picks the highest runtime holding the device name.
+#        UI_RESET_GRID=1 claims portty-mobile-spike back to 220x50 at the end (after checklist rows that resize it);
+#        off by default so a run that never touched that session leaves it alone.
 #        UI_POSE_SECS (default 0) is how long a Duo row waits for a pose it asked for. A test's `pose <name>` request
 #        (closed, closed-turned, open, open-turned, book, laptop) only appends "POSE-REQUEST <name> <time>" to
 #        build/ui/pose-requests.txt and prints it to stderr for whoever sets the pose in Device Hub; it touches no Mac.
@@ -215,8 +217,8 @@ case "$WHICH" in
   *) echo "usage: $0 [iphone|ipad|se|both|duo] [xcodebuild args]" >&2; exit 1 ;;
 esac
 
-# The checklist grid at the end, whatever happened above; desktop-only runs (no checklist session) skip it.
-if [ "${UI_NO_MAC:-0}" != 1 ] && portty list --local --json | grep -q "\"name\": *\"$SESSION\""; then
+# The checklist grid at the end, whatever happened above, only when asked (UI_RESET_GRID=1).
+if [ "${UI_RESET_GRID:-0}" = 1 ] && [ "${UI_NO_MAC:-0}" != 1 ] && portty list --local --json | grep -q "\"name\": *\"$SESSION\""; then
   capfix claim "$MAC" "$SESSION" 220 50 | redact
 fi
 rm -f /tmp/p.txt /tmp/pmkeys.bin /tmp/pmvim.txt /tmp/pmctr /tmp/pmsrc.txt
