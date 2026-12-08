@@ -7,7 +7,7 @@
 #            https://portty.app/privacy and /support pages serve their <h1>; the release checklist's RC1 and RC2 rows
 #            record a pass on iPhone and iPad
 #   submit - beta, plus: a "Verdict: SIGNED OFF (release candidate build <n>" line (anchored, so "NOT SIGNED OFF"
-#            never passes); a "Beta App Review | approved" release-log row naming <n>; check-metadata.sh --final;
+#            never passes); a "Beta App Review | approved" (or "| waived", the user's logged decision) release-log row naming <n>; check-metadata.sh --final;
 #            each App Store Connect entry step's final row (exact step-cell prefix, so per-step rows don't count);
 #            AppStore/screenshots/MANIFEST.txt has all four classes and every image reviewed
 # Usage: scripts/check-review-ready.sh beta|submit
@@ -78,8 +78,8 @@ if [ "$LEVEL" = submit ]; then
   N=${CANDIDATE:-none}
   has "^Verdict: SIGNED OFF \(release candidate build $N([^0-9]|$)" "$CHECKLIST" ||
     missing "release checklist has no \"Verdict: SIGNED OFF (release candidate build $N\" line"
-  [ -f "$LOG" ] && grep -F '| Beta App Review | approved' "$LOG" | grep -qE "(^|[^0-9])$N([^0-9]|$)" ||
-    missing "release log has no \"Beta App Review | approved\" row for build $N"
+  [ -f "$LOG" ] && grep -E '\| Beta App Review \| (approved|waived)' "$LOG" | grep -qE "(^|[^0-9])$N([^0-9]|$)" ||
+    missing "release log has no \"Beta App Review | approved\" (or waived) row for build $N"
   if ! OUT=$("$ROOT/scripts/check-metadata.sh" --final 2>&1); then
     missing "scripts/check-metadata.sh --final fails"
     printf '%s\n' "$OUT" | grep 'METADATA VIOLATION' | sed 's/^/    /' || true
