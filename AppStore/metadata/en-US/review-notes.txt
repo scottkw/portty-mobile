@@ -24,4 +24,4 @@ IPHONE DUO
 On iPhone Duo only, Settings shows a "Laptop mode (Experimental)" toggle, off by default. iPhone Duo layouts, including laptop mode, were verified in the Simulator only.
 
 SUPPORTING EVIDENCE
-Supporting videos of the app connected to real Macs running Portty over Tailscale, recorded in the iOS Simulator: one shows a terminal session, one shows a Mac desktop. Both are attached in App Review Information.
+Supporting videos of the app connected to real Macs running Portty over Tailscale, recorded in the iOS Simulator: a terminal session first, then a Mac desktop. They are attached in App Review Information as one video.

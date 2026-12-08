@@ -42,6 +42,6 @@ Status: not a trader (declared by the user in App Store Connect, 2026-12-07).
 ## Pricing and availability
 
 - Price: **Free** (Tier 0). No in-app purchases, no subscriptions.
-- Availability: all 175 countries or regions, Public distribution (entered 2026-12-08).
+- Availability: 174 countries or regions (all except China mainland), Public distribution (entered 2026-12-08; China mainland dropped by the user: AIGC declaration and security assessment required there, and the app depends on Tailscale).
 - Not offered on Apple Silicon Macs or Apple Vision Pro (user decision 2026-12-08: untested there, and Mac users have the Portty Mac app).
 - Version release: **manual release** after approval; the user presses Release (CONTEXT D-15).
