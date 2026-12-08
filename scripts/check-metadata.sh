@@ -133,12 +133,12 @@ FILES=()
 for d in "$EN" AppStore/review; do
   [ -d "$ROOT/$d" ] && while IFS= read -r f; do FILES+=("$f"); done < <(cd "$ROOT" && find "$d" -type f | sort)
 done
-# hits <label> <grep args...>: one violation per matching file:line.
+# hits <label> <grep args...>: one violation per matching file:line; the matched text is never printed.
 hits() {
   local label=$1 h
   shift
   h=$(cd "$ROOT" && grep -nH "$@" "${FILES[@]}" 2>/dev/null || true)
-  [ -z "$h" ] || while IFS= read -r l; do fail "$label" "$l"; done <<< "$h"
+  [ -z "$h" ] || while IFS= read -r l; do fail "$label" "$(cut -d: -f1,2 <<< "$l")"; done <<< "$h"
 }
 if [ ${#FILES[@]} -gt 0 ]; then
   for f in "${FILES[@]}"; do

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Backend boundary gate. Exits 1 and lists file:line for each violation, prints "BOUNDARY OK" otherwise.
+# Backend boundary gate. Exits 1 and lists file:line (never the line text) for each violation, prints "BOUNDARY OK" otherwise.
 #   - URLSession / Network framework types only in Portty/Backend/LiveMacBackend.swift (the Macs) and
 #     Portty/Backend/LiveTailscaleDirectory.swift (api.tailscale.com)
 #   - WKWebView only in Portty/Diagnostics/DesktopWebView.swift (Debug-only spike tooling) and
@@ -19,7 +19,9 @@
 #   (e) Portty/Desktop/ViewerWebView.swift loads the bundled page: it has loadHTMLString( and PorttyViewer, and no .load(
 #   (f) no Release build configuration in Portty.xcodeproj/project.pbxproj lists DEBUG in
 #       SWIFT_ACTIVE_COMPILATION_CONDITIONS, and no AppStore configuration (the App Review build, CONTEXT D-01) lists
-#       DEBUG or DIAGNOSTICS there (read only; DIAGNOSTICS stays legal in Release, the internal TestFlight build)
+#       DEBUG or DIAGNOSTICS there (read only; DIAGNOSTICS stays legal in Release, the internal TestFlight build).
+#       Also reads OTHER_SWIFT_FLAGS (-DDEBUG) and the multi-line array form, and fails if either configuration is missing.
+#   (g) no tracked file names a real tailnet (*.ts.net) or tailnet IP; only the fake fixture names pass
 # Comments count as matches on purpose: the rule is about the whole file.
 # Usage: scripts/check-backend-boundary.sh [--root DIR]
 set -euo pipefail
@@ -53,7 +55,7 @@ scan() {
   [ -n "${IGNORE:-}" ] && hits=$(printf '%s\n' "$hits" | awk -v ig="$IGNORE" -v re="$regex" '{ l = $0; gsub(ig, "", l); if (l ~ re) print }')
   if [ -n "$hits" ]; then
     echo "BOUNDARY VIOLATION: $label" >&2
-    printf '%s\n' "$hits" >&2
+    printf '%s\n' "$hits" | cut -d: -f1,2 >&2
     FAIL=1
   fi
 }
@@ -67,7 +69,7 @@ IGNORE='(^|[^A-Za-z0-9.-])my-mac[.]tailnet[.]ts[.]net' scan "MagicDNS name in so
 fail() { # fail <label> <hits>
   [ -n "$2" ] || return 0
   echo "BOUNDARY VIOLATION: $1" >&2
-  printf '%s\n' "$2" >&2
+  printf '%s\n' "$2" | cut -d: -f1,2 >&2
   FAIL=1
 }
 # outside_debug <ERE> <file>...: file:line for each matching line that no open `#if DEBUG` branch encloses.
@@ -111,15 +113,32 @@ if [ -f "$ROOT/$VIEWER_WEB" ]; then
 fi
 # (f)
 PBX="Portty.xcodeproj/project.pbxproj"
-cond_scan() { # cond_scan <mode> <regex>: SWIFT_ACTIVE_COMPILATION_CONDITIONS lines of <mode> blocks that match <regex>
+cond_scan() { # cond_scan <mode> <regex>: SWIFT_ACTIVE_COMPILATION_CONDITIONS / OTHER_SWIFT_FLAGS of <mode> blocks matching <regex>
+  # A setting runs to its ";", so the multi-line array form ( "$(inherited)", DEBUG, ) counts; -DX in the flags counts as X.
   awk -v f="$PBX" -v want="$1" -v re="$2" '
     /\/\* Release \*\/ = \{/ { m = "Release" } /\/\* AppStore \*\/ = \{/ { m = "AppStore" } /\/\* Debug \*\/ = \{/ { m = "" }
     /^\t\t\};/ { m = "" }
-    m == want && /SWIFT_ACTIVE_COMPILATION_CONDITIONS/ && $0 ~ re { print f ":" NR ": " $0 }' "$ROOT/$PBX"
+    m == want && !cap && /(SWIFT_ACTIVE_COMPILATION_CONDITIONS|OTHER_SWIFT_FLAGS)[[:space:]]*=/ { cap = 1; at = NR; txt = "" }
+    cap { txt = txt " " $0; if ($0 ~ /;/) { cap = 0; gsub(/-D/, " ", txt); if (txt ~ re) print f ":" at } }' "$ROOT/$PBX"
 }
 if [ -f "$ROOT/$PBX" ]; then
+  # A renamed configuration would leave nothing to scan, so both must exist.
+  for mode in Release AppStore; do
+    grep -qF "/* $mode */ = {" "$ROOT/$PBX" || fail "no $mode build configuration to check" "$PBX"
+  done
   fail "DEBUG in a Release build configuration" "$(cond_scan Release '(^|[^A-Za-z_])DEBUG([^A-Za-z_]|$)')"
   fail "DEBUG or DIAGNOSTICS in an AppStore build configuration" "$(cond_scan AppStore '(^|[^A-Za-z_])(DEBUG|DIAGNOSTICS)([^A-Za-z_]|$)')"
+fi
+
+# (g) Tracked files carry no real tailnet name or tailnet IP. Allowed: the fake tailnets used in docs and test
+# fixtures, and the 100.64.0.x fixture range plus Tailscale's well-known 100.100.100.100. Locations only.
+if git -C "$ROOT" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  FAKE_NETS='tailnet|tail1234|tail0000|example|evil|studio|c|xxx'
+  fail "real tailnet name in a tracked file" "$(git -C "$ROOT" grep -noIE '[A-Za-z0-9-]+[.]ts[.]net' |
+    grep -vE "(^|[.:])($FAKE_NETS)[.]ts[.]net$" || true)"
+  fail "tailnet IP outside the fixture range in a tracked file" "$(git -C "$ROOT" grep -noIE \
+    '(^|[^0-9.])100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.][0-9]+[.][0-9]+' |
+    grep -vE ':[^0-9]?100[.](64[.]0[.][0-9]+|100[.]100[.]100|127[.]255[.]255)$' || true)"
 fi
 
 [ "$FAIL" -eq 0 ] || exit 1
