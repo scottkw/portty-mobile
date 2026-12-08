@@ -45,7 +45,9 @@ struct AddMacsSheet: View {
                 .navigationTitle("Add Macs")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .close) { dismiss() }.accessibilityIdentifier("addMacs.close")
+                    }
                 }
         }
         .presentationDetents([.medium, .large])

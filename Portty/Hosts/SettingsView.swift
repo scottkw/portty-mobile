@@ -171,8 +171,8 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("settings.close")
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .close) { dismiss() }.accessibilityIdentifier("settings.close")
                 }
             }
             .navigationDestination(for: Route.self) { route in

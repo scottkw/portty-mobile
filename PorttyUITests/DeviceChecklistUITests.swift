@@ -73,7 +73,7 @@ final class DeviceChecklistUITests: XCTestCase {
         // Nothing saved: the option list still offers both credential kinds.
         let stillOffered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tailscale OAuth client'")).firstMatch.exists
             && app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tailscale API key'")).firstMatch.exists
-        app.buttons["Cancel"].tap()
+        app.buttons["addMacs.close"].tap()
         let detail = "invalid API key -> \(keyShown ? "refusal copy shown" : "got: \(keyOther)"); invalid OAuth client -> \(clientShown ? "refusal copy shown" : "got: \(clientOther)"); nothing saved: \(stillOffered ? "yes" : "no")"
         report("2-3", keyShown && clientShown && stillOffered ? "pass" : "fail", detail)
         XCTAssertTrue(keyShown && clientShown && stillOffered, detail)
