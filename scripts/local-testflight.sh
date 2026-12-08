@@ -68,7 +68,7 @@ for entry in "${PROFILES[@]}"; do
     exit 1
   fi
   # Both bundles name explicit groups under the team prefix (the app's and the shared guest-link group).
-  plutil -extract Entitlements.keychain-access-groups json -o - - <<<"$PROFILE_PLIST" | grep -qF "\"$TEAM.*\"" || {
+  grep -qF "\"$TEAM.*\"" <<<"$(plutil -extract Entitlements.keychain-access-groups json -o - - <<<"$PROFILE_PLIST")" || {
     echo "$FILE does not allow the team's keychain groups" >&2
     exit 1
   }
@@ -80,19 +80,13 @@ for entry in "${PROFILES[@]}"; do
   echo "Installed profile: Name='$NAME' UUID=$UUID"
 done
 
-# (3) Distribution identity must already be in the login keychain.
-# PORTTY_SIGNING_IDENTITY, else the one valid Apple Distribution identity of the profile's team. The name is never echoed.
-IDENTITIES="$(security find-identity -v -p codesigning)"
-IDENTITY="${PORTTY_SIGNING_IDENTITY:-}"
-if [ -z "$IDENTITY" ]; then
-  MATCHES="$(grep -F 'Apple Distribution' <<<"$IDENTITIES" | grep -F "($TEAM)" || true)"
-  [ -n "$MATCHES" ] && [ "$(wc -l <<<"$MATCHES")" -eq 1 ] || {
-    echo "Expected exactly one valid Apple Distribution identity for team $TEAM in the keychain (or set PORTTY_SIGNING_IDENTITY)" >&2
-    exit 1
-  }
-  IDENTITY="$(sed -E 's/^[^"]*"([^"]*)".*/\1/' <<<"$MATCHES")"
-fi
-grep -qF "$IDENTITY" <<<"$IDENTITIES" || { echo "The signing identity is not a valid identity in the keychain" >&2; exit 1; }
+# (3) Distribution identity must already be in the login keychain: exactly one valid Apple Distribution identity of
+# the profile's team, because the project and ExportOptions.plist sign with plain "Apple Distribution". Never echoed.
+MATCHES="$(security find-identity -v -p codesigning | grep -F 'Apple Distribution' | grep -F "($TEAM)" || true)"
+[ -n "$MATCHES" ] && [ "$(wc -l <<<"$MATCHES")" -eq 1 ] || {
+  echo "Expected exactly one valid Apple Distribution identity for team $TEAM in the keychain" >&2
+  exit 1
+}
 
 # (4) UTC epoch minutes: rises every run, independent of GitHub run numbers.
 BUILD_NUMBER="${BUILD_NUMBER:-$(($(date -u +%s) / 60))}"
