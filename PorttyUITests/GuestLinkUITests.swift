@@ -224,7 +224,7 @@ final class GuestLinkUITests: PorttyUITestCase {
         deleteAll.tap()
         let disabled = !app.staticTexts["Delete all guest links?"].waitForExistence(timeout: 2)
         let emptied = closed && savedCount().contains("0") && disabled
-        tapWhenReady(app.buttons["Close Settings"])
+        tapWhenReady(app.buttons["settings.close"])
         let sectionGone = waitForNonExistence(sharedHeader, timeout: 5)
         let ok = opened && one && asked && kept && emptied && sectionGone
         let detail = "Saved links \(one ? "1" : "wrong: \(savedCount())"), Delete All \(asked ? "asks first" : "did not ask"), "

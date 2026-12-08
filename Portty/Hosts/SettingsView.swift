@@ -92,6 +92,11 @@ struct SettingsView: View {
 
     /// Guideline 5.1.1(i): the privacy policy is linked in the app (CONTEXT D-08). A Link opens Safari, not a web view.
     static let privacyPolicyURL = URL(string: "https://portty.app/privacy")!
+    /// "1.0.0 (29944997)": testers and reviewers can tell which build they have.
+    static let versionText: String = {
+        let info = Bundle.main.infoDictionary!
+        return "\(info["CFBundleShortVersionString"] as! String) (\(info["CFBundleVersion"] as! String))"
+    }()
 
     /// The stored per-device size, or the UI-SPEC default 14 pt when none is stored (sessions then follow the Mac).
     static func fontSize(defaults: UserDefaults = .standard) -> Int {
@@ -151,6 +156,15 @@ struct SettingsView: View {
                     #endif
                     NavigationLink("Acknowledgements") { AcknowledgementsView() }
                     Link("Privacy Policy", destination: Self.privacyPolicyURL)
+                } footer: {
+                    VStack(spacing: 8) {
+                        Image("AppIconDisplay").resizable().frame(width: 60, height: 60)
+                            .clipShape(RoundedRectangle(cornerRadius: 13.5, style: .continuous))
+                            .accessibilityHidden(true)
+                        Text("Portty \(Self.versionText)").accessibilityIdentifier("settings.version")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 24)
                 }
             }
             .onChange(of: fontSize) { _, size in TerminalFontSize.setDeviceSize(size) }
@@ -158,7 +172,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Close Settings") { dismiss() }
+                    Button("Done") { dismiss() }.accessibilityIdentifier("settings.close")
                 }
             }
             .navigationDestination(for: Route.self) { route in

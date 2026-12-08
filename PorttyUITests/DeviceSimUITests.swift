@@ -136,7 +136,7 @@ final class DeviceSimUITests: PorttyUITestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         tapWhenReady(toggle.switches.firstMatch)
         let on = waitFor { (toggle.value as? String) == "1" }
-        app.buttons["Close Settings"].tap()
+        app.buttons["settings.close"].tap()
         addTypedMac("studio.example")
         tapWhenReady(sessionRow("shell"), timeout: 20)
         XCTAssertTrue(live.waitForExistence(timeout: 20), "never Live")

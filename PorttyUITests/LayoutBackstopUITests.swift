@@ -45,7 +45,7 @@ final class LayoutBackstopUITests: PorttyUITestCase {
             while (toggle.value as? String) != "1" && Date() < deadline { usleep(200_000) }
         }
         let on = (toggle.value as? String) == "1"
-        app.buttons["Close Settings"].tap()
+        app.buttons["settings.close"].tap()
         sleep(1)  // let the setting reach cfprefsd before the kill
         app.terminate()
 

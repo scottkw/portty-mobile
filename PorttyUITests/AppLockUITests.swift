@@ -19,7 +19,7 @@ final class AppLockUITests: PorttyUITestCase {
         let on = waitFor { (toggle.value as? String) == "1" }
         if !on { print(app.debugDescription) }
         let label = toggle.label
-        app.buttons["Close Settings"].tap()
+        app.buttons["settings.close"].tap()
         XCTAssertTrue(waitForNonExistence(toggle, timeout: 5))
         XCTAssertEqual(label, "Require Face ID")
         return on
@@ -41,7 +41,7 @@ final class AppLockUITests: PorttyUITestCase {
         guard button.waitForExistence(timeout: 5) else { return false }
         button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         guard app.navigationBars["Settings"].waitForExistence(timeout: 3) else { return false }
-        app.buttons["Close Settings"].tap()
+        app.buttons["settings.close"].tap()
         _ = waitForNonExistence(app.navigationBars["Settings"], timeout: 5)
         return true
     }

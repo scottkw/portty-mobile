@@ -243,7 +243,7 @@ class DuoUITestCase: PorttyUITestCase {
     }
 
     func closeSettings() {
-        tapWhenReady(app.buttons["Close Settings"])
+        tapWhenReady(app.buttons["settings.close"])
         _ = waitForNonExistence(app.navigationBars["Settings"], timeout: 5)
     }
 

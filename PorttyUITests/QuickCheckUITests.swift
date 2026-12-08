@@ -163,7 +163,7 @@ final class QuickCheckUITests: PorttyUITestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         tapWhenReady(toggle.switches.firstMatch)
         let lockOn = waitFor { (toggle.value as? String) == "1" }
-        app.buttons["Close Settings"].tap()
+        app.buttons["settings.close"].tap()
         XCTAssertTrue(waitForNonExistence(toggle, timeout: 5))
         openSession(match, reset: false)
         sleep(1)  // let the setting and the history reach cfprefsd before the kill

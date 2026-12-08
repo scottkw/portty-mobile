@@ -394,7 +394,7 @@ final class AccessibilityLayoutUITests: XCTestCase {
     }
 
     private func reopenSettings() {
-        app.buttons["Close Settings"].tap()
+        app.buttons["settings.close"].tap()
         XCTAssertTrue(app.navigationBars["Macs"].waitForExistence(timeout: 5))
         sleep(1)
         openSettings()
