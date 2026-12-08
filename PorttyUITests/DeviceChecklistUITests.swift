@@ -12,6 +12,11 @@ final class DeviceChecklistUITests: XCTestCase {
     let app = XCUIApplication()
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
+    /// These rows drive the real Mac; without the harness's Mac name (scripts/ui-sim.sh) they never run.
+    override func setUpWithError() throws {
+        try XCTSkipIf((ProcessInfo.processInfo.environment["PORTTY_UI_MAC"] ?? "").isEmpty, "real-Mac rows run only from scripts/ui-sim.sh")
+    }
+
     override func setUp() {
         continueAfterFailure = false
         Self.skipQuiescence()

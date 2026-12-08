@@ -32,7 +32,8 @@
       <Testables>
          <TestableReference
             skipped = "NO"
-            parallelizable = "NO">
+            parallelizable = "NO"
+            useTestSelectionWhitelist = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "A10000000000000000000032"
@@ -40,6 +41,11 @@
                BlueprintName = "PorttyUITests"
                ReferencedContainer = "container:Portty.xcodeproj">
             </BuildableReference>
+            <SelectedTests>
+               <Test
+                  Identifier = "ReleaseComplianceUITests">
+               </Test>
+            </SelectedTests>
          </TestableReference>
       </Testables>
    </TestAction>
