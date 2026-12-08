@@ -42,5 +42,6 @@ Status: not a trader (declared by the user in App Store Connect, 2026-12-07).
 ## Pricing and availability
 
 - Price: **Free** (Tier 0). No in-app purchases, no subscriptions.
-- Availability: all territories where the account can sell free apps (O-5 default; the user confirms at entry).
+- Availability: all 175 countries or regions, Public distribution (entered 2026-12-08).
+- Not offered on Apple Silicon Macs or Apple Vision Pro (user decision 2026-12-08: untested there, and Mac users have the Portty Mac app).
 - Version release: **manual release** after approval; the user presses Release (CONTEXT D-15).
