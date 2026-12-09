@@ -13,3 +13,6 @@ DesktopViewer/node_modules/
 # Private planning and agent notes; kept local, never published.
 .planning/
 .claude/CLAUDE.md
+
+# macOS Finder metadata
+.DS_Store
