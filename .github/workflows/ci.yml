@@ -31,6 +31,7 @@ jobs:
       - run: scripts/check-backend-boundary.sh
       - run: scripts/check-duo-gating.sh
       - run: scripts/check-duo-gating.sh selfcheck
+      # Serial tests: in parallel, many async waits timed out on the hosted runner (first public runs).
       # Ad hoc signing (no identity or profile needed) embeds the application-identifier entitlement the
       # Simulator Keychain requires; REQUIRE_KEYCHAIN makes KeychainCredentialStoreTests fail rather than skip.
       - name: xcodebuild test (iPhone 17 Simulator)
@@ -38,7 +39,7 @@ jobs:
           TEST_RUNNER_REQUIRE_KEYCHAIN=1 xcodebuild test -project Portty.xcodeproj -scheme Portty \
             -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
             -derivedDataPath build/dd \
-            -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation \
+            -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/Test.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=-
       - name: Scripted Diagnostics run (offline)
         run: scripts/diag-sim.sh scripted
